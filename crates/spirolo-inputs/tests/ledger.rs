@@ -336,3 +336,11 @@ fn the_default_run_id_is_the_reports_128_bit_xxh3_in_lowercase_hex() {
         content_run_id(b"{\"numTotalTests\": 2}\n")
     );
 }
+
+#[test]
+fn a_run_id_whose_hash_starts_with_zero_bits_keeps_its_leading_zeros() {
+    // The reference library's id for these bytes starts with a zero nibble.
+    let id = content_run_id(b"{\"numTotalTests\": 40}\n");
+
+    assert_eq!(id, "0202e3ddd5e44dd139841defcb2986a1");
+}
