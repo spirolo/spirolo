@@ -226,13 +226,16 @@ fn a_run_without_a_runner_home_is_written_without_that_key_and_reads_back_withou
 #[test]
 fn bytes_that_are_not_a_run_file_give_one_unreadable_diagnostic_and_no_rows() {
     // A vitest report committed where a run file belongs, a run file cut off mid-write,
-    // and a run file whose test has an outcome the format does not have.
+    // a run file whose test has an outcome the format does not have, and one without its
+    // tree hash.
     let cut = &RUN_FILE[..RUN_FILE.len() / 2];
     let unknown_outcome = RUN_FILE.replace("\"passed_on_retry\"", "\"flaky\"");
+    let no_tree_hash = RUN_FILE.replace("  \"tree_hash\": \"abc123\",\n", "");
     for bytes in [
         r#"{"numTotalTests": 1, "testResults": []}"#,
         cut,
         &unknown_outcome,
+        &no_tree_hash,
     ] {
         let tables = read_run_file(".spirolo/runs/run-1.json", bytes.as_bytes(), &[]);
 
