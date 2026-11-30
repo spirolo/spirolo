@@ -240,6 +240,19 @@ fn a_sidecar_gives_its_fields_and_ignores_keys_it_does_not_know() {
 }
 
 #[test]
+fn a_sidecar_that_gives_only_a_tree_hash_reads_with_every_other_field_absent() {
+    let sidecar = read_sidecar(br#"{"tree_hash": "abc123"}"#);
+
+    assert_eq!(
+        sidecar,
+        Ok(Sidecar {
+            tree_hash: Some("abc123".to_owned()),
+            ..Sidecar::default()
+        })
+    );
+}
+
+#[test]
 fn a_sidecar_that_is_not_an_object_of_that_shape_is_an_error() {
     // Not JSON, a string, a tree hash that is a number, and a home without its runner.
     let bad: [&[u8]; 4] = [
