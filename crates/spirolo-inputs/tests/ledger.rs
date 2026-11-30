@@ -176,6 +176,54 @@ fn a_run_file_reads_back_into_its_rows_each_joined_to_its_test_case_or_kept_unjo
 }
 
 #[test]
+fn a_run_without_a_runner_home_is_written_without_that_key_and_reads_back_without_one() {
+    let context = RunContext {
+        runner_home: None,
+        ..context()
+    };
+    let row = Run {
+        runner_home: None,
+        ..run(
+            "src/cart.test.ts",
+            &["cart", "adds an item"],
+            RunOutcome::Passed,
+            Some(30),
+            None,
+        )
+    };
+    // The layout run files had before runner homes, which older ledgers still hold.
+    let expected = r#"{
+  "version": 1,
+  "run_id": "run-1",
+  "tree_hash": "abc123",
+  "condition": "idle",
+  "started_at_ms": 1790848800000,
+  "report": "reports/vitest.json",
+  "tests": [
+    {
+      "file": "src/cart.test.ts",
+      "title_path": [
+        "cart",
+        "adds an item"
+      ],
+      "attempt": 0,
+      "outcome": "passed",
+      "duration_ms": 30,
+      "retries": null
+    }
+  ]
+}
+"#;
+
+    let bytes = RunFile::new(&context, std::slice::from_ref(&row)).to_json();
+    let tables = read_run_file(".spirolo/runs/run-1.json", expected.as_bytes(), &[]);
+
+    assert_eq!(bytes, expected);
+    assert_eq!(tables.runs, vec![row]);
+    assert_eq!(tables.diagnostics, vec![]);
+}
+
+#[test]
 fn bytes_that_are_not_a_run_file_give_one_unreadable_diagnostic_and_no_rows() {
     // A vitest report committed where a run file belongs, a run file cut off mid-write,
     // and a run file whose test has an outcome the format does not have.
