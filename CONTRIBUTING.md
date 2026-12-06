@@ -46,7 +46,8 @@ Test inputs (the files in a `fixtures/` folder and the strings inside tests) fol
 
 - An input may be written by hand for the test when it holds no output of another tool (a small
   project that the test runs Spirolo on), or when it was compared with what the real tool writes
-  for the same case. The pull request names that tool and its version.
+  for the same case, in a run of that tool or in its published schema or documentation. The pull
+  request names that tool and its version.
 - Output captured from another project is committed only when that project's licence allows it
   and the output holds nothing private.
 - Never shape an input to make the code pass. An input that the real tool would not write is a
