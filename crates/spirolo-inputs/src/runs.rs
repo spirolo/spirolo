@@ -50,7 +50,9 @@ pub struct RunTables {
 /// level is not an object yields a single `run_report_unreadable` diagnostic and no rows.
 /// Below that, each file result and each of its results is read on its own: one that does
 /// not fit the schema is not recorded, with one `run_record_unreadable` warning naming its
-/// index (and a result's file), and the rest is kept.
+/// index (and a result's file), and the rest is kept. A negative `duration` or `startTime`
+/// is one `run_time_unreadable` warning: the row is kept with no duration, or every row with
+/// no start, never 0.
 #[must_use]
 pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCase]) -> RunTables {
     let root: VitestRoot = match serde_json::from_slice(bytes) {
@@ -197,6 +199,12 @@ fn vitest_duration(
 /// `Error` twins) with no final failure means passed on retry.
 /// Vitest 4's synthetic failed testcase named after the file/suite becomes a file-level
 /// row with an empty title path; skipped sibling tests read as failed, as in the JSON reader.
+///
+/// A `time` that is not a number, or is NaN, infinite or negative, is one
+/// `run_time_unreadable` warning, and the row is kept with no duration, never 0. A suite
+/// `timestamp` whose date or time of day does not exist is one such warning too, and is not
+/// read as the run's start; one in a shape the reader does not place is not read either,
+/// with no warning.
 #[must_use]
 pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase]) -> RunTables {
     let text = String::from_utf8_lossy(bytes);
