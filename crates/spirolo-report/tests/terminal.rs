@@ -121,14 +121,24 @@ const PATH_SHOWN: &str = "src/p\\u{1b}[31m\\u{9}\\u{202e}q.ts";
 fn the_impact_view_prints_paths_and_diagnostics_as_visible_escapes() {
     let impact = spirolo_rules::Impact {
         changed: vec![PATH.to_owned()],
-        selected: vec![spirolo_rules::Selected {
-            rank: 1,
-            file: PATH.to_owned(),
-            distance: Some(0),
-            paired: false,
-            last_failed: false,
-            median_ms: None,
-        }],
+        selected: vec![
+            spirolo_rules::Selected {
+                rank: 1,
+                file: PATH.to_owned(),
+                distance: Some(0),
+                paired: false,
+                last_failed: false,
+                median_ms: None,
+            },
+            spirolo_rules::Selected {
+                rank: 2,
+                file: "src/b.ts".to_owned(),
+                distance: Some(0),
+                paired: false,
+                last_failed: false,
+                median_ms: None,
+            },
+        ],
         unreached: vec![PATH.to_owned()],
         diagnostics: vec![diagnostic("runs_unreadable", Severity::Warning)],
     };
@@ -137,6 +147,15 @@ fn the_impact_view_prints_paths_and_diagnostics_as_visible_escapes() {
     assert!(
         human.contains(&format!("1  {PATH_SHOWN}  changed\n")),
         "no escaped selected row in:\n{human}"
+    );
+    // The path column is as wide as the path it prints, escapes included.
+    assert!(
+        human.contains(&format!(
+            "2  {:<1$}  changed\n",
+            "src/b.ts",
+            PATH_SHOWN.len()
+        )),
+        "plain row not aligned with the escaped one in:\n{human}"
     );
     assert!(
         human.contains(&format!("\n  {PATH_SHOWN}\n")),
@@ -147,15 +166,26 @@ fn the_impact_view_prints_paths_and_diagnostics_as_visible_escapes() {
 #[test]
 fn the_hotspots_view_prints_paths_and_diagnostics_as_visible_escapes() {
     let hotspots = spirolo_rules::Hotspots {
-        hotspots: vec![spirolo_rules::Hotspot {
-            file: PATH.to_owned(),
-            churn: 2,
-            churn_known: true,
-            complexity: 3,
-            weakness: 0.5,
-            referenced: None,
-            score: 3.0,
-        }],
+        hotspots: vec![
+            spirolo_rules::Hotspot {
+                file: PATH.to_owned(),
+                churn: 2,
+                churn_known: true,
+                complexity: 3,
+                weakness: 0.5,
+                referenced: None,
+                score: 3.0,
+            },
+            spirolo_rules::Hotspot {
+                file: "src/b.ts".to_owned(),
+                churn: 1,
+                churn_known: true,
+                complexity: 2,
+                weakness: 0.5,
+                referenced: None,
+                score: 1.0,
+            },
+        ],
         diagnostics: vec![diagnostic("churn_unreadable", Severity::Info)],
     };
     let human = spirolo_report::render_hotspots_human(&hotspots);
@@ -163,6 +193,14 @@ fn the_hotspots_view_prints_paths_and_diagnostics_as_visible_escapes() {
     assert!(
         human.contains(&format!("1  {PATH_SHOWN}  3.00 = 2 × 3 × 0.50\n")),
         "no escaped hotspot row in:\n{human}"
+    );
+    assert!(
+        human.contains(&format!(
+            "2  {:<1$}  1.00 = 1 × 2 × 0.50\n",
+            "src/b.ts",
+            PATH_SHOWN.len()
+        )),
+        "plain row not aligned with the escaped one in:\n{human}"
     );
 }
 
