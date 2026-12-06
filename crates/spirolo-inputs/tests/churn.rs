@@ -3,7 +3,9 @@
 //!
 //! Every log here is written by hand in the shape git documents for `--numstat`
 //! (`added<TAB>deleted<TAB>path`, `-` for a binary file, `{old => new}` for a rename), on
-//! invented paths.
+//! invented paths. The quoted paths are written as git 2.43.0 writes them with its default
+//! `core.quotePath`, checked against `git log --numstat --format=` in a scratch repository
+//! holding files and renames with those names.
 
 use spirolo_inputs::{read_numstat, ChurnTable};
 use spirolo_model::{Churn, Diagnostic, Severity};
@@ -183,4 +185,108 @@ fn a_path_with_its_closing_brace_before_its_opening_brace_is_a_plain_path() {
         }]
     );
     assert_eq!(table.diagnostics, vec![]);
+}
+
+/// With its default `core.quotePath`, git quotes a path that holds a byte above 0x7F and writes
+/// each such byte as a three-digit octal escape: `héllo.ts` is `"h\303\251llo.ts"`.
+#[test]
+fn a_quoted_path_reads_its_octal_escapes_as_utf8() {
+    let table = read_numstat("churn.txt", b"1\t2\t\"h\\303\\251llo.ts\"\n");
+
+    assert_eq!(table.churn, vec![churn("héllo.ts", 1, 2)]);
+    assert_eq!(table.diagnostics, vec![]);
+}
+
+/// Git writes a tab, a newline and the other C control characters it names as `\t`, `\n`, ...,
+/// and a quote and a backslash as `\"` and `\\`; other control bytes are octal (`\177`).
+#[test]
+fn a_quoted_path_reads_its_named_escapes_as_the_characters_they_name() {
+    let table = read_numstat(
+        "churn.txt",
+        b"0\t0\t\"c\\a\\b\\t\\n\\v\\f\\r\\\"\\\\.ts\"\n\
+          1\t0\t\"tab\\tq\\\"b\\\\\\\\s.ts\"\n\
+          0\t0\t\"del\\177.ts\"\n",
+    );
+
+    assert_eq!(table.diagnostics, vec![]);
+    assert_eq!(
+        table.churn,
+        vec![
+            churn("c\u{7}\u{8}\t\n\u{b}\u{c}\r\"\\.ts", 0, 0),
+            churn("del\u{7f}.ts", 0, 0),
+            churn("tab\tq\"b\\\\s.ts", 1, 0),
+        ]
+    );
+}
+
+/// When either side of a rename needs quotes, git writes no `{old => new}` group: it writes
+/// both paths whole, `old => new`, and quotes each side that needs it on its own, whether the
+/// paths share a prefix or a suffix or not.
+#[test]
+fn a_rename_whose_paths_git_quotes_counts_toward_its_new_path() {
+    let table = read_numstat(
+        "churn.txt",
+        b"3\t1\t\"src/dir/h\\303\\251llo.ts\" => \"src/dir/w\\303\\266rld.ts\"\n\
+          2\t2\t\"pl\\303\\251.ts\" => \"\\303\\244/pl\\303\\251.ts\"\n\
+          1\t0\tplain.ts => \"pl\\303\\251.ts\"\n\
+          0\t4\t\"\\303\\244/plain.ts\" => b/plain.ts\n",
+    );
+
+    assert_eq!(table.diagnostics, vec![]);
+    assert_eq!(
+        table.churn,
+        vec![
+            churn("b/plain.ts", 0, 4),
+            churn("plé.ts", 1, 0),
+            churn("src/dir/wörld.ts", 3, 1),
+            churn("ä/plé.ts", 2, 2),
+        ]
+    );
+}
+
+/// Renaming a file whose name is not UTF-8 (`menü.ts` in Latin-1) to its UTF-8 spelling: the
+/// old side does not read as UTF-8, but the line counts toward the new path, which does.
+#[test]
+fn a_rename_from_a_path_that_is_not_utf8_counts_toward_its_new_path() {
+    let table = read_numstat(
+        "churn.txt",
+        b"1\t0\t\"men\\374.ts\" => \"men\\303\\274.ts\"\n",
+    );
+
+    assert_eq!(table.diagnostics, vec![]);
+    assert_eq!(table.churn, vec![churn("menü.ts", 1, 0)]);
+}
+
+/// The diagnostic the reader gives for line `line` of `churn.txt` when its path is quoted and
+/// does not decode.
+fn undecodable(line: usize, text: &str) -> Diagnostic {
+    Diagnostic {
+        message: format!("line {line} has a quoted path that does not decode: `{text}`"),
+        ..unreadable(line, text)
+    }
+}
+
+/// `\9` is an escape git never writes, and `\374` alone (`ü` in Latin-1, as git writes a file
+/// name that is not UTF-8) is not UTF-8.
+#[test]
+fn a_quoted_path_that_does_not_decode_is_a_diagnostic_and_the_lines_around_it_still_count() {
+    let table = read_numstat(
+        "churn.txt",
+        b"4\t2\tsrc/price.ts\n\
+          1\t1\t\"bad\\9.ts\"\n\
+          3\t0\t\"men\\374.ts\"\n\
+          2\t2\t\"src/h\\303\\251llo.ts\"\n",
+    );
+
+    assert_eq!(
+        table.churn,
+        vec![churn("src/héllo.ts", 2, 2), churn("src/price.ts", 4, 2)]
+    );
+    assert_eq!(
+        table.diagnostics,
+        vec![
+            undecodable(2, "1\t1\t\"bad\\9.ts\""),
+            undecodable(3, "3\t0\t\"men\\374.ts\""),
+        ]
+    );
 }

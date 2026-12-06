@@ -20,8 +20,9 @@ pub struct ChurnTable {
 /// Read `git log --numstat` output. `path` names the input in diagnostics.
 ///
 /// Commit headers and messages (`git log --numstat` without `--format=`) and blank lines are
-/// skipped. Any other line that is not `added<TAB>deleted<TAB>path` is a
-/// `churn_line_unreadable` diagnostic, and the lines around it still count.
+/// skipped. Any other line that is not `added<TAB>deleted<TAB>path`, or whose path git quoted
+/// and that does not decode, is a `churn_line_unreadable` diagnostic, and the lines around it
+/// still count.
 #[must_use]
 pub fn read_numstat(path: &str, bytes: &[u8]) -> ChurnTable {
     let text = String::from_utf8_lossy(bytes);
@@ -32,19 +33,16 @@ pub fn read_numstat(path: &str, bytes: &[u8]) -> ChurnTable {
             continue;
         }
         let Some((added, deleted, file)) = numstat_line(line) else {
-            diagnostics.push(Diagnostic {
-                code: "churn_line_unreadable".to_owned(),
-                severity: Severity::Warning,
-                file: Some(path.to_owned()),
-                span: None,
-                message: format!(
-                    "line {} is not `added<TAB>deleted<TAB>path`: `{line}`",
-                    index + 1
-                ),
-            });
+            let reason = "is not `added<TAB>deleted<TAB>path`";
+            diagnostics.push(unreadable(path, index, reason, line));
             continue;
         };
-        let sum = sums.entry(new_path(file)).or_default();
+        let Some(file) = new_path(file) else {
+            let reason = "has a quoted path that does not decode";
+            diagnostics.push(unreadable(path, index, reason, line));
+            continue;
+        };
+        let sum = sums.entry(file).or_default();
         sum.0 += added;
         sum.1 += deleted;
     }
@@ -58,6 +56,17 @@ pub fn read_numstat(path: &str, bytes: &[u8]) -> ChurnTable {
             })
             .collect(),
         diagnostics,
+    }
+}
+
+/// The `churn_line_unreadable` diagnostic for the line at `index` of the input `path`.
+fn unreadable(path: &str, index: usize, reason: &str, line: &str) -> Diagnostic {
+    Diagnostic {
+        code: "churn_line_unreadable".to_owned(),
+        severity: Severity::Warning,
+        file: Some(path.to_owned()),
+        span: None,
+        message: format!("line {} {reason}: `{line}`", index + 1),
     }
 }
 
@@ -93,16 +102,83 @@ fn count(field: &str) -> Option<u64> {
 /// `prefix{old => new}suffix` when the paths share a prefix or suffix, and as `old => new`
 /// otherwise; an empty side (`a/{b => }/c`) leaves a doubled slash, which is collapsed.
 /// Braces that close before they open (`a}b{c`) are not a rename group: the path is read as is.
-fn new_path(file: &str) -> String {
+///
+/// A path git quotes (see [`quoted`]) is unquoted, and the path counted is read as UTF-8. When
+/// either side of a rename needs quotes, git writes both paths whole, `old => new`, and quotes
+/// each side that needs it on its own. `None` when a quoted path does not decode, or when the
+/// path counted is not UTF-8.
+fn new_path(file: &str) -> Option<String> {
+    if file.starts_with('"') {
+        return match quoted(file)? {
+            (path, "") => String::from_utf8(path).ok(),
+            (_, rest) => side(rest.strip_prefix(" => ")?),
+        };
+    }
+    // A path git does not quote holds no `"`, so the first ` => "` ends the old side.
+    if let Some(at) = file.find(" => \"") {
+        return side(&file[at + 4..]);
+    }
     if let (Some(open), Some(close)) = (file.find('{'), file.rfind('}')) {
         let group = file.get(open + 1..close);
         if let Some((_, new)) = group.and_then(|group| group.split_once(" => ")) {
             let joined = format!("{}{new}{}", &file[..open], &file[close + 1..]);
-            return joined.replace("//", "/");
+            return Some(joined.replace("//", "/"));
         }
     }
     match file.split_once(" => ") {
-        Some((_, new)) => new.to_owned(),
-        None => file.to_owned(),
+        Some((_, new)) => Some(new.to_owned()),
+        None => Some(file.to_owned()),
     }
+}
+
+/// One side of a rename written whole: a path git quoted, or a path as is.
+fn side(text: &str) -> Option<String> {
+    if !text.starts_with('"') {
+        return Some(text.to_owned());
+    }
+    match quoted(text)? {
+        (path, "") => String::from_utf8(path).ok(),
+        _ => None,
+    }
+}
+
+/// The bytes of the path `text` starts with, quoted as git quotes a path that holds a byte above
+/// 0x7F, a control character, `"` or `\` (its default `core.quotePath`), and what follows the
+/// closing quote. Git's C-style escapes are decoded: `\a \b \t \n \v \f \r \" \\` and `\ooo`,
+/// three octal digits for one byte.
+fn quoted(text: &str) -> Option<(Vec<u8>, &str)> {
+    let mut bytes = Vec::new();
+    let mut rest = text.bytes().enumerate().skip(1);
+    while let Some((at, byte)) = rest.next() {
+        if byte == b'"' {
+            return Some((bytes, &text[at + 1..]));
+        }
+        if byte != b'\\' {
+            bytes.push(byte);
+            continue;
+        }
+        let escaped = match rest.next()?.1 {
+            b'a' => 0x07,
+            b'b' => 0x08,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 0x0b,
+            b'f' => 0x0c,
+            b'r' => b'\r',
+            byte @ (b'"' | b'\\') => byte,
+            first @ b'0'..=b'7' => {
+                let mut value = first - b'0';
+                for _ in 0..2 {
+                    let (_, digit) = rest
+                        .next()
+                        .filter(|(_, digit)| matches!(digit, b'0'..=b'7'))?;
+                    value = value.checked_mul(8)?.checked_add(digit - b'0')?;
+                }
+                value
+            }
+            _ => return None,
+        };
+        bytes.push(escaped);
+    }
+    None
 }
