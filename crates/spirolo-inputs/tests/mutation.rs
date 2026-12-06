@@ -360,8 +360,8 @@ fn a_test_definition_without_its_name_is_skipped_with_one_diagnostic_and_the_oth
 fn a_file_whose_mutants_are_not_an_array_is_skipped_with_one_diagnostic_and_other_files_are_kept() {
     let report = format!(
         r#"{{"files": {{
-            "src/add.ts": {{"language": "typescript", "source": "", "mutants": {{"0": {}}}}},
-            "src/sub.ts": {{"language": "typescript", "source": "", "mutants": [{}]}}
+            "src/add.ts": {{"language": "typescript", "mutants": {{"0": {}}}}},
+            "src/sub.ts": {{"language": "typescript", "mutants": [{}]}}
         }}}}"#,
         mutant("0", "Killed", &[], &[]),
         mutant("1", "Survived", &[], &[])
@@ -473,7 +473,7 @@ fn each_status_the_schema_names_is_read_and_one_it_does_not_name_reads_as_pendin
 }
 
 #[test]
-fn a_mutant_whose_file_has_no_source_keeps_its_line_and_column_with_zero_offsets() {
+fn a_mutant_whose_file_has_no_source_keeps_its_line_and_column_with_zero_offsets_silently() {
     let report = r#"{"files": {"src/add.ts": {"mutants": [
         {"id": "0", "status": "NoCoverage",
          "location": {"start": {"line": 2, "column": 30}, "end": {"line": 2, "column": 35}}}
@@ -498,50 +498,55 @@ fn a_mutant_whose_file_has_no_source_keeps_its_line_and_column_with_zero_offsets
             report: PATH.to_owned(),
         }]
     );
+    assert_eq!(tables.diagnostics, vec![no_per_test()]);
 }
 
-/// A column past its line's end is clamped to the line's length with its newline, so it
-/// lands on the first byte of the next line; a line past the last is clamped to the
-/// source's length; `"column": 0`, below the schema's minimum of 1, reads as column 1; and
-/// an end before its start is kept as an inverted span.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// A report whose one file `src/add.ts` has the source `"ab\ncd\n"` and one mutant `0`
+/// from `start` to `end`, each a `"line": …, "column": …` pair.
+fn located(start: &str, end: &str) -> String {
+    format!(
+        r#"{{"files": {{"src/add.ts": {{"source": "ab\ncd\n", "mutants": [
+            {{"id": "0", "status": "Survived",
+             "location": {{"start": {{{start}}}, "end": {{{end}}}}}}}
+        ]}}}}}}"#
+    )
+}
+
+/// The warning for mutant `0` of `src/add.ts` whose location is out of range, as the
+/// reader words it.
+fn out_of_range(reason: &str) -> Diagnostic {
+    warning(
+        "mutation_location_out_of_range",
+        PATH,
+        &format!(
+            "packages/shop/reports/mutation/mutation.json: the location of mutant `0` of file \
+             `src/add.ts` is out of range: {reason}"
+        ),
+    )
+}
+
+/// A column past the end of its line is not moved onto the next line: the row keeps the
+/// line and column the report gave, its offset sits at the end of that line, before the
+/// newline, and the reader says so once.
 #[test]
-fn a_location_outside_the_source_is_clamped_to_its_line_or_to_the_source() {
-    // Two lines of four bytes each, the newline included.
-    let report = r#"{"files": {"src/add.ts": {"source": "abc\ndef\n", "mutants": [
-        {"id": "past the line", "status": "Survived",
-         "location": {"start": {"line": 2, "column": 2}, "end": {"line": 1, "column": 99}}},
-        {"id": "past the source", "status": "Survived",
-         "location": {"start": {"line": 1, "column": 0}, "end": {"line": 7, "column": 1}}}
-    ]}}}"#;
+fn a_start_past_the_end_of_its_line_is_a_diagnostic_and_kept_at_the_end_of_that_line() {
+    let report = located(r#""line": 1, "column": 9"#, r#""line": 2, "column": 2"#);
     let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
 
-    let spans: Vec<(&str, Span)> = tables
-        .mutants
-        .iter()
-        .map(|mutant| (mutant.id.as_str(), mutant.span))
-        .collect();
     assert_eq!(
-        spans,
+        tables.mutants[0].span,
+        Span {
+            start: 2,
+            end: 4,
+            line: 1,
+            column: 9,
+        }
+    );
+    assert_eq!(
+        tables.diagnostics,
         vec![
-            (
-                "past the line",
-                Span {
-                    start: 5,
-                    end: 4,
-                    line: 2,
-                    column: 2,
-                }
-            ),
-            (
-                "past the source",
-                Span {
-                    start: 0,
-                    end: 8,
-                    line: 1,
-                    column: 0,
-                }
-            ),
+            out_of_range("start 1:9 is past the end of line 1"),
+            no_per_test()
         ]
     );
 }
@@ -748,5 +753,110 @@ fn a_report_that_is_not_at_its_expected_file_name_keeps_its_keys_as_they_are() {
     assert_eq!(
         files_read_from("packages/shop/old-reports/mutation/mutation.json", "{}"),
         unprefixed
+    );
+}
+
+/// A line past the last line of the source keeps its line and column, its offsets sit at
+/// the end of the source, and the reader says so once for the mutant, naming both ends.
+#[test]
+fn a_location_past_the_last_line_is_one_diagnostic_and_kept_at_the_end_of_the_source() {
+    let report = located(r#""line": 5, "column": 1"#, r#""line": 5, "column": 2"#);
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 6,
+            end: 6,
+            line: 5,
+            column: 1,
+        }
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            out_of_range(
+                "start 5:1 is outside the source, lines 1 to 2; \
+                 end 5:2 is outside the source, lines 1 to 2"
+            ),
+            no_per_test()
+        ]
+    );
+}
+
+/// The column just past a line's last character is where a mutant of that whole line
+/// ends: it is in range, so the reader is silent.
+#[test]
+fn an_end_one_column_past_the_last_character_of_its_line_is_in_range() {
+    let report = located(r#""line": 1, "column": 1"#, r#""line": 1, "column": 3"#);
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 0,
+            end: 2,
+            line: 1,
+            column: 1,
+        }
+    );
+    assert_eq!(tables.diagnostics, vec![no_per_test()]);
+}
+
+/// An end before its start is kept as the report gave it, with one diagnostic; the order
+/// is the report's lines and columns, so a report without a source says it too.
+#[test]
+fn a_span_that_ends_before_it_starts_is_one_diagnostic_with_or_without_a_source() {
+    let report = located(r#""line": 2, "column": 2"#, r#""line": 1, "column": 2"#);
+    let without_source = report.replace(r#""source": "ab\ncd\n", "#, "");
+    assert_ne!(report, without_source);
+
+    for (report, start, end) in [(report.as_str(), 4, 1), (without_source.as_str(), 0, 0)] {
+        let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+        assert_eq!(
+            tables.mutants[0].span,
+            Span {
+                start,
+                end,
+                line: 2,
+                column: 2,
+            },
+            "{report}"
+        );
+        assert_eq!(
+            tables.diagnostics,
+            vec![
+                out_of_range("end 1:2 comes before start 2:2"),
+                no_per_test()
+            ],
+            "{report}"
+        );
+    }
+}
+
+/// A `\r\n` line ending is not part of the line either: the column on the `\r` is past the
+/// end of a line that ends in `\r\n`.
+#[test]
+fn a_carriage_return_before_the_newline_is_not_part_of_the_line() {
+    let report = located(r#""line": 1, "column": 1"#, r#""line": 1, "column": 4"#)
+        .replace(r"ab\ncd\n", r"ab\r\ncd\r\n");
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 0,
+            end: 2,
+            line: 1,
+            column: 1,
+        }
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            out_of_range("end 1:4 is past the end of line 1"),
+            no_per_test()
+        ]
     );
 }
