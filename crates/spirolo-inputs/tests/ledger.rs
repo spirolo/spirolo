@@ -176,6 +176,33 @@ fn a_run_file_reads_back_into_its_rows_each_joined_to_its_test_case_or_kept_unjo
 }
 
 #[test]
+fn a_run_file_whose_tests_are_out_of_order_reads_back_into_sorted_rows() {
+    // Its price test before its cart test, as a hand edit or a merge can leave a run file.
+    let bytes = br#"{
+  "version": 1,
+  "run_id": "run-1",
+  "tree_hash": "abc123",
+  "condition": "idle",
+  "started_at_ms": 1790848800000,
+  "report": "reports/vitest.json",
+  "runner_home": "vitest@shop",
+  "tests": [
+    { "file": "src/price.test.ts", "title_path": ["price", "adds tax"], "attempt": 0,
+      "outcome": "passed", "duration_ms": null, "retries": null },
+    { "file": "src/cart.test.ts", "title_path": ["cart", "adds an item"], "attempt": 0,
+      "outcome": "passed_on_retry", "duration_ms": 30, "retries": 1 }
+  ]
+}
+"#;
+
+    let tables = read_run_file(".spirolo/runs/run-1.json", bytes, &[]);
+
+    let expected = vec![report_rows().remove(1), report_rows().remove(2)];
+    assert_eq!(tables.runs, expected);
+    assert_eq!(tables.diagnostics, vec![]);
+}
+
+#[test]
 fn a_run_without_a_runner_home_is_written_without_that_key_and_reads_back_without_one() {
     let context = RunContext {
         runner_home: None,
