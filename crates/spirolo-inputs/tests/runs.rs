@@ -525,14 +525,18 @@ fn vitest_retries_are_counted_from_the_messages_of_the_failed_attempts() {
     );
 }
 
+/// Vitest writes `duration` in milliseconds, a float, or leaves it out or `null` when a test
+/// has none. A number reads as whole milliseconds, rounded; a negative one is no duration and
+/// one diagnostic naming the value; no `duration` is no duration and no diagnostic.
 #[test]
-fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zero() {
+fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_is_a_diagnostic() {
     let results = [
         vitest_result("a", "passed", "2.5", &[]),
         vitest_result("b", "passed", "2.49", &[]),
         vitest_result("c", "passed", "-3", &[]),
         vitest_result("d", "passed", "0", &[]),
         vitest_result("e", "passed", "null", &[]),
+        r#"{"title": "f", "status": "passed"}"#.to_owned(),
     ]
     .join(",");
     let tables = read_vitest_json(
@@ -551,10 +555,50 @@ fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zer
         vec![
             ("a", Some(3), Some(STARTED)),
             ("b", Some(2), Some(STARTED)),
-            ("c", Some(0), Some(STARTED)),
+            ("c", None, Some(STARTED)),
             ("d", Some(0), Some(STARTED)),
             ("e", None, Some(STARTED)),
+            ("f", None, Some(STARTED)),
         ]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_time_unreadable",
+            "report.json",
+            "report.json: test \"c\" in src/price.test.ts has duration -3, which is not a \
+             duration in milliseconds; its row is kept with no duration",
+        )]
+    );
+}
+
+/// The report's `startTime` is the start of every row. A negative one names no instant vitest
+/// could have started at: the rows are kept with no start and the report has one diagnostic.
+#[test]
+fn a_negative_vitest_start_time_is_one_diagnostic_and_the_rows_have_no_start() {
+    let report = r#"{"startTime": -5, "testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "failed", "message": "hook threw",
+         "assertionResults": [
+            {"title": "a", "status": "passed", "duration": 1},
+            {"title": "b", "status": "passed", "duration": 1}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
+
+    let starts: Vec<(&str, Option<u64>)> = tables
+        .runs
+        .iter()
+        .map(|run| (run.title.as_str(), run.started_at_ms))
+        .collect();
+    assert_eq!(starts, vec![("", None), ("a", None), ("b", None)]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_time_unreadable",
+            "report.json",
+            "report.json: the report's startTime -5 is not a time in milliseconds since the Unix \
+             epoch; its rows are kept with no start",
+        )]
     );
 }
 
@@ -1019,13 +1063,19 @@ fn junit_retry_children_read_as_passed_on_retry_unless_the_case_still_failed() {
 /// The start of the run a report gives when its one suite is stamped `timestamp`, and the
 /// duration of its one case when the case's `time` is `time`.
 fn junit_start_and_duration(timestamp: &str, time: &str) -> (Option<u64>, Option<u64>) {
+    let tables = junit_report(timestamp, time);
+    (tables.runs[0].started_at_ms, tables.runs[0].duration_ms)
+}
+
+/// What the reader gives for a report whose one suite is stamped `timestamp` and whose one
+/// case takes `time`.
+fn junit_report(timestamp: &str, time: &str) -> RunTables {
     let report = format!(
         r#"<testsuite name="src/price.test.ts" timestamp="{timestamp}" tests="1">
   <testcase classname="src/price.test.ts" name="rounds" time="{time}"/>
 </testsuite>"#
     );
-    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
-    (tables.runs[0].started_at_ms, tables.runs[0].duration_ms)
+    read_junit_xml(&context("report.xml"), report.as_bytes(), &[])
 }
 
 #[test]
@@ -1035,6 +1085,7 @@ fn a_junit_suite_timestamp_in_utc_reads_as_milliseconds_since_the_unix_epoch() {
         ("1970-01-01T00:00:00.007Z", 7),
         ("2000-01-31T12:30:45Z", 949_321_845_000),
         ("2001-12-31T01:02:03.5Z", 1_009_760_523_500),
+        ("2000-02-29T00:00:00Z", 951_782_400_000),
         ("2024-02-29T23:59:59.999Z", 1_709_251_199_999),
         ("2024-03-01T00:00:00.0004Z", 1_709_251_200_000),
         ("2026-10-01T10:00:00.25Z", STARTED + 250),
@@ -1060,23 +1111,56 @@ fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_sta
         "",
     ];
     for stamp in stamps {
-        assert_eq!(junit_start_and_duration(stamp, "0").0, None, "{stamp:?}");
+        let tables = junit_report(stamp, "0");
+        assert_eq!(tables.runs[0].started_at_ms, None, "{stamp:?}");
+        assert_eq!(tables.diagnostics, vec![], "{stamp:?}");
     }
 }
 
-/// A negative or non-finite `time` (`NaN` and `inf` parse as numbers) reads as a duration
-/// of zero, not as no duration; only a `time` that parses as no number reads as none.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// A timestamp in the shape the reader places, `YYYY-MM-DDTHH:MM:SSZ`, whose date or time of
+/// day does not exist: a month outside 1 to 12, a day past the month's length, an hour over
+/// 23, a minute or a second over 59. It is not read as a start, and is one diagnostic.
 #[test]
-fn junit_seconds_read_as_whole_milliseconds_a_negative_or_non_finite_time_as_zero_a_word_as_none() {
+fn a_junit_suite_timestamp_that_does_not_exist_is_one_diagnostic_and_no_start() {
+    let stamps = [
+        "2026-13-01T00:00:00Z",
+        "2026-00-01T00:00:00Z",
+        "2026-02-30T00:00:00Z",
+        "2025-02-29T00:00:00Z",
+        "2100-02-29T00:00:00Z",
+        "2026-04-31T00:00:00Z",
+        "2026-10-00T00:00:00Z",
+        "2026-10-01T24:00:00Z",
+        "2026-10-01T10:60:00Z",
+        "2026-10-01T10:00:60Z",
+    ];
+    for stamp in stamps {
+        let tables = junit_report(stamp, "0");
+        assert_eq!(tables.runs[0].started_at_ms, None, "{stamp}");
+        assert_eq!(
+            tables.diagnostics,
+            vec![warning(
+                "run_time_unreadable",
+                "report.xml",
+                &format!(
+                    "report.xml: suite \"src/price.test.ts\" has timestamp {stamp:?}, which is \
+                     not a date and time that exist; it is not read as the run's start"
+                ),
+            )],
+        );
+    }
+}
+
+/// `time` is in seconds: Surefire's schema types it `xs:float`, and vitest (2.1.9 and 4)
+/// writes it as a plain decimal. It reads as whole milliseconds, rounded.
+#[test]
+fn junit_seconds_read_as_whole_milliseconds() {
     let times = [
         ("0.0026", Some(3)),
         ("0.0024", Some(2)),
         ("1.5", Some(1500)),
-        ("-1", Some(0)),
-        ("NaN", Some(0)),
-        ("inf", Some(0)),
-        ("fast", None),
+        ("1.2E1", Some(12_000)),
+        ("0", Some(0)),
     ];
     for (time, ms) in times {
         assert_eq!(
@@ -1085,6 +1169,62 @@ fn junit_seconds_read_as_whole_milliseconds_a_negative_or_non_finite_time_as_zer
             "{time}"
         );
     }
+}
+
+/// A `time` that is not a number, or is `NaN`, an infinity or negative, is no duration: each
+/// such row is kept with none and is one diagnostic naming the value as written. Vitest
+/// writes an infinite duration as `∞`. A case with no `time` has no duration and no
+/// diagnostic.
+#[test]
+fn a_junit_time_that_is_not_a_duration_is_one_diagnostic_per_row_and_no_duration() {
+    let report = r#"<testsuite name="src/price.test.ts" timestamp="2026-10-01T10:00:00Z">
+  <testcase classname="src/price.test.ts" name="a" time="NaN"/>
+  <testcase classname="src/price.test.ts" name="b" time="inf"/>
+  <testcase classname="src/price.test.ts" name="c" time="-1"/>
+  <testcase classname="src/price.test.ts" name="d" time="fast"/>
+  <testcase classname="src/price.test.ts" name="e" time="∞"/>
+  <testcase classname="src/price.test.ts" name="f"/>
+  <testcase classname="src/price.test.ts" name="g" time="0.002"/>
+</testsuite>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let durations: Vec<(&str, Option<u64>)> = tables
+        .runs
+        .iter()
+        .map(|run| (run.title.as_str(), run.duration_ms))
+        .collect();
+    assert_eq!(
+        durations,
+        vec![
+            ("a", None),
+            ("b", None),
+            ("c", None),
+            ("d", None),
+            ("e", None),
+            ("f", None),
+            ("g", Some(2)),
+        ]
+    );
+    let unreadable = |name: &str, time: &str| {
+        warning(
+            "run_time_unreadable",
+            "report.xml",
+            &format!(
+                "report.xml: test {name:?} in src/price.test.ts has time {time:?}, which is not \
+                 a duration in seconds; its row is kept with no duration"
+            ),
+        )
+    };
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            unreadable("a", "NaN"),
+            unreadable("b", "inf"),
+            unreadable("c", "-1"),
+            unreadable("d", "fast"),
+            unreadable("e", "∞"),
+        ]
+    );
 }
 
 /// Vitest (2.1.9 and 4 alike) records a failure outside the tests as a failed testcase

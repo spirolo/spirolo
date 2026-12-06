@@ -50,7 +50,9 @@ pub struct RunTables {
 /// level is not an object yields a single `run_report_unreadable` diagnostic and no rows.
 /// Below that, each file result and each of its results is read on its own: one that does
 /// not fit the schema is not recorded, with one `run_record_unreadable` warning naming its
-/// index (and a result's file), and the rest is kept.
+/// index (and a result's file), and the rest is kept. A negative `duration` or `startTime`
+/// is one `run_time_unreadable` warning: the row is kept with no duration, or every row with
+/// no start, never 0.
 #[must_use]
 pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCase]) -> RunTables {
     let root: VitestRoot = match serde_json::from_slice(bytes) {
@@ -67,6 +69,7 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
     }
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
+    let started_at_ms = vitest_start(context, root.start_time, &mut diagnostics);
     for (index, record) in root.test_results.iter().enumerate() {
         let file_result = match record {
             Record::Read(file_result) => file_result,
@@ -103,7 +106,7 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
                 duration_ms: None,
                 retries: None,
                 tree_hash: context.tree_hash.clone(),
-                started_at_ms: root.start_time.map(whole_ms),
+                started_at_ms,
                 condition: context.condition.clone(),
                 report: context.report.clone(),
                 runner_home: context.runner_home.clone(),
@@ -129,16 +132,17 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             }
             let mut title_path = result.ancestor_titles.clone();
             title_path.push(result.title.clone());
+            let title = title_path.join(" > ");
             runs.push(Run {
+                duration_ms: vitest_duration(context, result, &file, &title, &mut diagnostics),
                 file: file.clone(),
-                title: title_path.join(" > "),
+                title,
                 run_id: context.run_id.clone(),
                 attempt: context.attempt,
                 outcome,
-                duration_ms: result.duration.map(whole_ms),
                 retries: vitest_retries(result),
                 tree_hash: context.tree_hash.clone(),
-                started_at_ms: root.start_time.map(whole_ms),
+                started_at_ms,
                 condition: context.condition.clone(),
                 report: context.report.clone(),
                 runner_home: context.runner_home.clone(),
@@ -151,6 +155,41 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
     RunTables { runs, diagnostics }
 }
 
+/// The report's `startTime`, in milliseconds since the Unix epoch, as whole ones. No value is
+/// no start; a negative one is no start either and one `run_time_unreadable` warning.
+fn vitest_start(
+    context: &RunContext,
+    start_time: Option<f64>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    let ms = start_time?;
+    readable_time(whole_ms(ms), context, diagnostics, || {
+        format!(
+            "the report's startTime {ms} is not a time in milliseconds since the Unix epoch; its \
+             rows are kept with no start"
+        )
+    })
+}
+
+/// A result's `duration`, in milliseconds, as whole ones. A result vitest gives no
+/// duration (left out or `null`) has none; a negative one is none either and one
+/// `run_time_unreadable` warning.
+fn vitest_duration(
+    context: &RunContext,
+    result: &AssertionResult,
+    file: &str,
+    title: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    let ms = result.duration?;
+    readable_time(whole_ms(ms), context, diagnostics, || {
+        format!(
+            "test {title:?} in {file} has duration {ms}, which is not a duration in \
+             milliseconds; its row is kept with no duration"
+        )
+    })
+}
+
 /// Read one `JUnit` XML report (`testsuite`/`testcase`, as vitest 2.1's `junit` reporter
 /// writes it) into `Run` rows.
 ///
@@ -160,6 +199,12 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
 /// `Error` twins) with no final failure means passed on retry.
 /// Vitest 4's synthetic failed testcase named after the file/suite becomes a file-level
 /// row with an empty title path; skipped sibling tests read as failed, as in the JSON reader.
+///
+/// A `time` that is not a number, or is NaN, infinite or negative, is one
+/// `run_time_unreadable` warning, and the row is kept with no duration, never 0. A suite
+/// `timestamp` whose date or time of day does not exist is one such warning too, and is not
+/// read as the run's start; one in a shape the reader does not place is not read either,
+/// with no warning.
 #[must_use]
 pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase]) -> RunTables {
     let text = String::from_utf8_lossy(bytes);
@@ -167,10 +212,24 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
         Ok(document) => document,
         Err(error) => return unreadable(context, "JUnit XML", &error),
     };
+    let mut diagnostics = Vec::new();
     let started_at_ms = document
         .descendants()
         .filter(|node| node.has_tag_name("testsuite"))
-        .filter_map(|suite| suite.attribute("timestamp").and_then(utc_ms))
+        .filter_map(|suite| {
+            let stamp = suite.attribute("timestamp")?;
+            match utc_ms(stamp) {
+                Timestamp::At(ms) => Some(ms),
+                Timestamp::NotRead => None,
+                Timestamp::DoesNotExist => readable_time(None, context, &mut diagnostics, || {
+                    format!(
+                        "suite {:?} has timestamp {stamp:?}, which is not a date and time that \
+                         exist; it is not read as the run's start",
+                        suite.attribute("name").unwrap_or_default()
+                    )
+                }),
+            }
+        })
         .min();
     let failed_suites: HashSet<_> = document
         .descendants()
@@ -179,7 +238,6 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
         .map(|suite| suite.id())
         .collect();
     let mut runs = Vec::new();
-    let mut diagnostics = Vec::new();
     for case in document
         .descendants()
         .filter(|node| node.has_tag_name("testcase"))
@@ -225,10 +283,7 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
             run_id: context.run_id.clone(),
             attempt: context.attempt,
             outcome,
-            duration_ms: case
-                .attribute("time")
-                .and_then(|seconds| seconds.parse::<f64>().ok())
-                .map(|seconds| whole_ms(seconds * 1000.0)),
+            duration_ms: junit_duration(context, case, &file, &mut diagnostics),
             retries: junit_retries(case),
             tree_hash: context.tree_hash.clone(),
             started_at_ms,
@@ -246,6 +301,29 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
     }
     runs.sort();
     RunTables { runs, diagnostics }
+}
+
+/// A `testcase`'s `time`, in seconds, as whole milliseconds. A case with no `time` has no
+/// duration; one whose `time` is not a number, or is NaN, infinite or negative, has none
+/// either and is one `run_time_unreadable` warning.
+fn junit_duration(
+    context: &RunContext,
+    case: roxmltree::Node<'_, '_>,
+    file: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    let time = case.attribute("time")?;
+    let ms = time
+        .parse::<f64>()
+        .ok()
+        .and_then(|seconds| whole_ms(seconds * 1000.0));
+    readable_time(ms, context, diagnostics, || {
+        format!(
+            "test {:?} in {file} has time {time:?}, which is not a duration in seconds; its row \
+             is kept with no duration",
+            case.attribute("name").unwrap_or_default()
+        )
+    })
 }
 
 /// Vitest 4 records a failure outside tests as a synthetic testcase named after its file
@@ -303,27 +381,100 @@ fn junit_retries(case: roxmltree::Node<'_, '_>) -> Option<u32> {
     }
 }
 
-/// Milliseconds since the Unix epoch of a UTC timestamp as `JUnit` writers stamp a suite,
-/// `YYYY-MM-DDTHH:MM:SS[.fff]Z`. A timestamp with no `Z` names no zone, so it is not read.
-fn utc_ms(stamp: &str) -> Option<u64> {
-    let stamp = stamp.strip_suffix('Z')?;
-    let (date, time) = stamp.split_once('T')?;
-    let mut date = date.splitn(3, '-').map(str::parse::<i64>);
-    let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
-    let (clock, fraction) = time.split_once('.').unwrap_or((time, ""));
-    let mut clock = clock.splitn(3, ':').map(str::parse::<i64>);
-    let (hour, minute, second) = (
-        clock.next()?.ok()?,
-        clock.next()?.ok()?,
-        clock.next()?.ok()?,
-    );
-    let millis = if fraction.is_empty() {
-        0
-    } else {
-        format!("{fraction:0<3}").get(..3)?.parse::<i64>().ok()?
+/// What a suite's `timestamp` says about when the run started.
+enum Timestamp {
+    /// Milliseconds since the Unix epoch.
+    At(u64),
+    /// A value the reader chooses not to read, not a wrong one: a shape it does not place
+    /// (no zone, an offset, another layout) or an instant before the epoch.
+    NotRead,
+    /// The shape the reader places, naming a date or a time of day that does not exist.
+    DoesNotExist,
+}
+
+/// A UTC timestamp as `JUnit` writers stamp a suite, `YYYY-MM-DDTHH:MM:SS[.fff]Z`. A
+/// timestamp with no `Z` names no zone, so it is not read.
+fn utc_ms(stamp: &str) -> Timestamp {
+    let Some(parts) = UtcParts::parse(stamp) else {
+        return Timestamp::NotRead;
     };
+    if !parts.exists() {
+        return Timestamp::DoesNotExist;
+    }
+    let UtcParts {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        millis,
+    } = parts;
     let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    u64::try_from(seconds * 1000 + millis).ok()
+    u64::try_from(seconds * 1000 + millis).map_or(Timestamp::NotRead, Timestamp::At)
+}
+
+/// The fields of a timestamp in the shape [`utc_ms`] reads, as written.
+struct UtcParts {
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+    millis: i64,
+}
+
+impl UtcParts {
+    /// The fields of `stamp`, when it has the shape [`utc_ms`] reads; nothing here checks
+    /// that they name a real instant.
+    fn parse(stamp: &str) -> Option<Self> {
+        let stamp = stamp.strip_suffix('Z')?;
+        let (date, time) = stamp.split_once('T')?;
+        let mut date = date.splitn(3, '-').map(str::parse::<i64>);
+        let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
+        let (clock, fraction) = time.split_once('.').unwrap_or((time, ""));
+        let mut clock = clock.splitn(3, ':').map(str::parse::<i64>);
+        let (hour, minute, second) = (
+            clock.next()?.ok()?,
+            clock.next()?.ok()?,
+            clock.next()?.ok()?,
+        );
+        let millis = if fraction.is_empty() {
+            0
+        } else {
+            format!("{fraction:0<3}").get(..3)?.parse::<i64>().ok()?
+        };
+        Some(Self {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millis,
+        })
+    }
+
+    /// Whether the date and the time of day exist: a month from 1 to 12, a day within the
+    /// month's length, an hour up to 23, a minute and a second up to 59.
+    fn exists(&self) -> bool {
+        (1..=12).contains(&self.month)
+            && (1..=days_in_month(self.year, self.month)).contains(&self.day)
+            && (0..24).contains(&self.hour)
+            && (0..60).contains(&self.minute)
+            && (0..60).contains(&self.second)
+    }
+}
+
+/// The number of days in `month` (1 to 12) of a proleptic Gregorian `year`.
+const fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 /// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
@@ -400,15 +551,32 @@ fn vitest_retries(result: &AssertionResult) -> Option<u32> {
     }
 }
 
-/// Milliseconds as a report writes them (a float) to whole milliseconds, rounded; a
-/// negative or non-finite value reads as 0.
+/// Milliseconds as a report writes them (a float) to whole milliseconds, rounded; `None`
+/// for a value that is no span of time: NaN, an infinity or a negative number.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn whole_ms(ms: f64) -> u64 {
-    if ms.is_finite() && ms > 0.0 {
-        ms.round() as u64
-    } else {
-        0
+fn whole_ms(ms: f64) -> Option<u64> {
+    (ms.is_finite() && ms >= 0.0).then(|| ms.round() as u64)
+}
+
+/// A time value of the report as it reads; when it does not (`None`), one
+/// `run_time_unreadable` warning, whose `message` names the test (or suite) and the value as
+/// written and says what the row keeps instead.
+fn readable_time(
+    ms: Option<u64>,
+    context: &RunContext,
+    diagnostics: &mut Vec<Diagnostic>,
+    message: impl FnOnce() -> String,
+) -> Option<u64> {
+    if ms.is_none() {
+        diagnostics.push(Diagnostic {
+            code: "run_time_unreadable".to_owned(),
+            severity: Severity::Warning,
+            file: Some(context.report.clone()),
+            span: None,
+            message: format!("{}: {}", context.report, message()),
+        });
     }
+    ms
 }
 
 /// The warning for a record of the report that does not fit the schema and is not
