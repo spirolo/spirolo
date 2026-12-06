@@ -878,3 +878,28 @@ fn a_span_that_ends_where_it_starts_is_in_range() {
     );
     assert_eq!(tables.diagnostics, vec![no_per_test()]);
 }
+
+/// An end before its start on the same line is reversed too: the order is the line, then
+/// the column.
+#[test]
+fn a_span_that_ends_before_it_starts_on_its_line_is_one_diagnostic() {
+    let report = located(r#""line": 1, "column": 2"#, r#""line": 1, "column": 1"#);
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 1,
+            end: 0,
+            line: 1,
+            column: 2,
+        }
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            out_of_range("end 1:1 comes before start 1:2"),
+            no_per_test()
+        ]
+    );
+}
