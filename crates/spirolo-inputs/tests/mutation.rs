@@ -903,3 +903,28 @@ fn a_span_that_ends_before_it_starts_on_its_line_is_one_diagnostic() {
         ]
     );
 }
+
+/// A `"line": 0`, below the schema's minimum of 1, is a line the source does not have:
+/// its offset sits at the end of the source and the reader says so.
+#[test]
+fn a_line_0_is_outside_the_source() {
+    let report = located(r#""line": 0, "column": 1"#, r#""line": 1, "column": 2"#);
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 6,
+            end: 1,
+            line: 0,
+            column: 1,
+        }
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            out_of_range("start 0:1 is outside the source, lines 1 to 2"),
+            no_per_test()
+        ]
+    );
+}
