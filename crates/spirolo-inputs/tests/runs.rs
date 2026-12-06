@@ -365,6 +365,39 @@ fn a_vitest_result_without_its_title_or_status_is_skipped_alone_with_one_diagnos
     }
 }
 
+/// A file result without its `name` cannot be placed in the tree: its results are not
+/// recorded, with one warning naming the entry's index, and the other file's rows are kept.
+#[test]
+fn a_vitest_file_without_its_name_is_one_diagnostic_and_the_other_files_are_kept() {
+    let report = r#"{"startTime": 1790848800000, "testResults": [
+        {"status": "passed", "message": "",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "rounds half up", "status": "passed",
+            "duration": 1.6, "failureMessages": []}
+         ]},
+        {"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "adds", "status": "passed",
+            "duration": 2, "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 is not readable and its results are not \
+             recorded: missing field `name`",
+        )]
+    );
+}
+
 /// A report that leaves out what the reader can do without: no start time, a result with
 /// no duration, ancestors or messages.
 #[test]

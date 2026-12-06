@@ -56,7 +56,20 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
     };
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
-    for file_result in &root.test_results {
+    for (index, record) in root.test_results.iter().enumerate() {
+        let file_result = match record {
+            Record::Read(file_result) => file_result,
+            Record::Unreadable(error) => {
+                diagnostics.push(record_unreadable(
+                    context,
+                    &format!(
+                        "file result {index} is not readable and its results are not recorded: \
+                         {error}"
+                    ),
+                ));
+                continue;
+            }
+        };
         let Some(file) = relative(&context.root, &file_result.name) else {
             diagnostics.push(outside_root(
                 context,
@@ -447,7 +460,7 @@ struct VitestRoot {
     #[serde(default)]
     start_time: Option<f64>,
     #[serde(default)]
-    test_results: Vec<FileResult>,
+    test_results: Vec<Record<FileResult>>,
 }
 
 #[derive(Debug, Deserialize)]
