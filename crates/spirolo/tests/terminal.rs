@@ -75,7 +75,10 @@ fn stdout(args: &[&str], root: &Path) -> String {
 fn assert_escaped(out: &str) {
     assert!(!out.contains('\u{1b}'), "raw ESC in:\n{out}");
     assert!(!out.contains('\u{202e}'), "raw U+202E in:\n{out}");
-    assert!(out.contains("a\\u{1b}[31mred"), "no visible escape in:\n{out}");
+    assert!(
+        out.contains("a\\u{1b}[31mred"),
+        "no visible escape in:\n{out}"
+    );
 }
 
 #[test]
@@ -99,7 +102,14 @@ fn list_agent_keeps_a_title_with_control_characters_on_one_row() {
     };
     assert_eq!(fields("a\\u{1b}[31mred"), fields("plain title"));
     // Every row of the view still names its table: no title spilled onto a line of its own.
-    let tables = ["modules", "test_cases", "pairings", "handlers", "gates", "diagnostic"];
+    let tables = [
+        "modules",
+        "test_cases",
+        "pairings",
+        "handlers",
+        "gates",
+        "diagnostic",
+    ];
     for line in out.lines() {
         assert!(
             tables.contains(&line.split('\t').next().unwrap()),
@@ -114,7 +124,9 @@ fn list_prints_control_characters_in_a_diagnostic_as_visible_escapes() {
     let out = stdout(&["list"], &root);
     assert!(!out.contains('\u{1b}'), "raw ESC in:\n{out}");
     assert!(
-        out.contains(&format!("no source module paired with test file {PATH_SHOWN}")),
+        out.contains(&format!(
+            "no source module paired with test file {PATH_SHOWN}"
+        )),
         "no escaped diagnostic in:\n{out}"
     );
 }

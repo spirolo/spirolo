@@ -63,12 +63,14 @@ fn diagnostic(code: &str, severity: Severity) -> Diagnostic {
 
 #[test]
 fn the_check_view_prints_run_notes_and_the_resolution_warning_as_visible_escapes() {
-    let mut model = Model::default();
-    model.diagnostics = vec![
-        diagnostic("spirolorc_ignored", Severity::Warning),
-        diagnostic("module_resolution_failed", Severity::Warning),
-        diagnostic("tsconfig_unloadable", Severity::Warning),
-    ];
+    let model = Model {
+        diagnostics: vec![
+            diagnostic("spirolorc_ignored", Severity::Warning),
+            diagnostic("module_resolution_failed", Severity::Warning),
+            diagnostic("tsconfig_unloadable", Severity::Warning),
+        ],
+        ..Model::default()
+    };
     let human = spirolo_report::render_check_human(&model, Duration::ZERO, &[], &[]);
     assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
     for code in [
