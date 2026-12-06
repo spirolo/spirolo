@@ -110,3 +110,56 @@ fn the_baselined_check_view_prints_a_fallen_entry_as_visible_escapes() {
         "no escaped prune line in:\n{human}"
     );
 }
+
+/// A path holding ESC, a tab and U+202E, and the way the text views print it.
+const PATH: &str = "src/p\u{1b}[31m\t\u{202e}q.ts";
+const PATH_SHOWN: &str = "src/p\\u{1b}[31m\\u{9}\\u{202e}q.ts";
+
+#[test]
+fn the_impact_view_prints_paths_and_diagnostics_as_visible_escapes() {
+    let impact = spirolo_rules::Impact {
+        changed: vec![PATH.to_owned()],
+        selected: vec![spirolo_rules::Selected {
+            rank: 1,
+            file: PATH.to_owned(),
+            distance: Some(0),
+            paired: false,
+            last_failed: false,
+            median_ms: None,
+        }],
+        unreached: vec![PATH.to_owned()],
+        diagnostics: vec![diagnostic("runs_unreadable", Severity::Warning)],
+    };
+    let human = spirolo_report::render_impact_human(&impact);
+    assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
+    assert!(
+        human.contains(&format!("1  {PATH_SHOWN}  changed\n")),
+        "no escaped selected row in:\n{human}"
+    );
+    assert!(
+        human.contains(&format!("\n  {PATH_SHOWN}\n")),
+        "no escaped unreached row in:\n{human}"
+    );
+}
+
+#[test]
+fn the_hotspots_view_prints_paths_and_diagnostics_as_visible_escapes() {
+    let hotspots = spirolo_rules::Hotspots {
+        hotspots: vec![spirolo_rules::Hotspot {
+            file: PATH.to_owned(),
+            churn: 2,
+            churn_known: true,
+            complexity: 3,
+            weakness: 0.5,
+            referenced: None,
+            score: 3.0,
+        }],
+        diagnostics: vec![diagnostic("churn_unreadable", Severity::Info)],
+    };
+    let human = spirolo_report::render_hotspots_human(&hotspots);
+    assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
+    assert!(
+        human.contains(&format!("1  {PATH_SHOWN}  3.00 = 2 × 3 × 0.50\n")),
+        "no escaped hotspot row in:\n{human}"
+    );
+}

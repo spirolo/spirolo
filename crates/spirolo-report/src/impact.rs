@@ -6,6 +6,8 @@ use std::fmt::Write as _;
 
 use spirolo_rules::{Hotspots, Impact};
 
+use crate::terminal::escape_controls;
+
 /// One line per selected test file (rank, path, evidence), then the changed files no test
 /// reaches, then what could not be used from the input.
 pub fn render_impact_human(impact: &Impact) -> String {
@@ -16,14 +18,14 @@ pub fn render_impact_human(impact: &Impact) -> String {
         impact.changed.len(),
         plural(impact.changed.len()),
     );
-    let width = impact
+    let files: Vec<_> = impact
         .selected
         .iter()
-        .map(|selected| selected.file.len())
-        .max()
-        .unwrap_or(0);
+        .map(|selected| escape_controls(&selected.file))
+        .collect();
+    let width = files.iter().map(|file| file.len()).max().unwrap_or(0);
     let rank_width = impact.selected.len().to_string().len();
-    for selected in &impact.selected {
+    for (selected, file) in impact.selected.iter().zip(&files) {
         let mut evidence = Vec::new();
         if selected.distance == Some(0) {
             evidence.push("changed".to_owned());
@@ -44,18 +46,23 @@ pub fn render_impact_human(impact: &Impact) -> String {
             out,
             "{:>rank_width$}  {:<width$}  {}",
             selected.rank,
-            selected.file,
+            file,
             evidence.join(", "),
         );
     }
     if !impact.unreached.is_empty() {
         out.push_str("unreached (no test file reaches them):\n");
         for path in &impact.unreached {
-            let _ = writeln!(out, "  {path}");
+            let _ = writeln!(out, "  {}", escape_controls(path));
         }
     }
     for diagnostic in &impact.diagnostics {
-        let _ = writeln!(out, "warning: {} ({})", diagnostic.message, diagnostic.code);
+        let _ = writeln!(
+            out,
+            "warning: {} ({})",
+            escape_controls(&diagnostic.message),
+            diagnostic.code
+        );
     }
     out
 }
@@ -120,19 +127,19 @@ pub fn render_hotspots_human(hotspots: &Hotspots) -> String {
         "{count} hotspot{} (score = churn × complexity × weakness)\n",
         plural(count)
     );
-    let width = hotspots
+    let files: Vec<_> = hotspots
         .hotspots
         .iter()
-        .map(|hotspot| hotspot.file.len())
-        .max()
-        .unwrap_or(0);
+        .map(|hotspot| escape_controls(&hotspot.file))
+        .collect();
+    let width = files.iter().map(|file| file.len()).max().unwrap_or(0);
     let rank_width = count.to_string().len();
-    for (index, hotspot) in hotspots.hotspots.iter().enumerate() {
+    for (index, (hotspot, file)) in hotspots.hotspots.iter().zip(&files).enumerate() {
         let _ = writeln!(
             out,
             "{:>rank_width$}  {:<width$}  {:.2} = {} × {} × {:.2}",
             index + 1,
-            hotspot.file,
+            file,
             hotspot.score,
             hotspot.churn,
             hotspot.complexity,
@@ -140,7 +147,12 @@ pub fn render_hotspots_human(hotspots: &Hotspots) -> String {
         );
     }
     for diagnostic in &hotspots.diagnostics {
-        let _ = writeln!(out, "note: {} ({})", diagnostic.message, diagnostic.code);
+        let _ = writeln!(
+            out,
+            "note: {} ({})",
+            escape_controls(&diagnostic.message),
+            diagnostic.code
+        );
     }
     out
 }
