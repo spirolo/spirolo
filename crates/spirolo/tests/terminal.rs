@@ -46,14 +46,18 @@ fn project(name: &str) -> PathBuf {
     )
 }
 
-/// A test file path holding ESC, a tab and U+202E.
+/// A test file path holding ESC, a tab and U+202E. Windows refuses control characters in
+/// file names, so the tests that write it run on Unix only.
+#[cfg(unix)]
 const PATH: &str = "src/p\u{1b}[31m\t\u{202e}q.test.ts";
 
 /// [`PATH`] as the text views print it.
+#[cfg(unix)]
 const PATH_SHOWN: &str = "src/p\\u{1b}[31m\\u{9}\\u{202e}q.test.ts";
 
 /// A project whose one test file is [`PATH`] and holds two weak tests, so the diagnostics
 /// and findings that quote its path carry the control characters.
+#[cfg(unix)]
 fn path_project(name: &str) -> PathBuf {
     fixture(
         name,
@@ -119,6 +123,7 @@ fn list_agent_keeps_a_title_with_control_characters_on_one_row() {
 }
 
 #[test]
+#[cfg(unix)]
 fn list_prints_control_characters_in_a_diagnostic_as_visible_escapes() {
     let root = path_project("terminal-list-diagnostic");
     let out = stdout(&["list"], &root);
@@ -132,6 +137,7 @@ fn list_prints_control_characters_in_a_diagnostic_as_visible_escapes() {
 }
 
 #[test]
+#[cfg(unix)]
 fn list_agent_keeps_a_diagnostic_with_control_characters_on_one_row() {
     let root = path_project("terminal-list-agent-diagnostic");
     let out = stdout(&["list", "--agent"], &root);
@@ -154,6 +160,7 @@ fn check_prints_control_characters_in_a_title_as_visible_escapes() {
 }
 
 #[test]
+#[cfg(unix)]
 fn check_prints_control_characters_in_a_path_as_visible_escapes() {
     let root = path_project("terminal-check-path");
     let out = stdout(&["check", "--all"], &root);
@@ -195,6 +202,7 @@ fn check_agent_keeps_a_title_with_control_characters_on_one_row() {
 }
 
 #[test]
+#[cfg(unix)]
 fn check_agent_keeps_a_path_with_control_characters_in_one_field() {
     let root = path_project("terminal-check-agent-path");
     let out = stdout(&["check", "--all", "--agent"], &root);
@@ -207,6 +215,7 @@ fn check_agent_keeps_a_path_with_control_characters_in_one_field() {
 }
 
 #[test]
+#[cfg(unix)]
 fn check_prints_a_single_row_location_and_a_duplicate_partner_as_visible_escapes() {
     // One weak test in each of two files, with the same body: each file's row stands alone
     // under its location, and duplicate-test names the other file as the partner.
