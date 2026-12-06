@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use spirolo_model::{Diagnostic, JoinedCase, Run, RunOutcome, Severity, TestCase, TestKind};
 
 /// What the binary knows about a run that its report does not say.
@@ -85,7 +86,19 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
                 joined: None,
             });
         }
-        for result in &file_result.assertion_results {
+        for (index, record) in file_result.assertion_results.iter().enumerate() {
+            let result = match record {
+                Record::Read(result) => result,
+                Record::Unreadable(error) => {
+                    diagnostics.push(record_unreadable(
+                        context,
+                        &format!(
+                            "result {index} of {file} is not readable and is not recorded: {error}"
+                        ),
+                    ));
+                    continue;
+                }
+            };
             let mut outcome = vitest_outcome(result);
             if failed_outside_tests && outcome == RunOutcome::Skipped {
                 outcome = RunOutcome::Failed;
@@ -374,6 +387,18 @@ fn whole_ms(ms: f64) -> u64 {
     }
 }
 
+/// The warning for a record of the report that does not fit the schema and is not
+/// recorded; `message` names the record by its index, and its file when it has one.
+fn record_unreadable(context: &RunContext, message: &str) -> Diagnostic {
+    Diagnostic {
+        code: "run_record_unreadable".to_owned(),
+        severity: Severity::Warning,
+        file: Some(context.report.clone()),
+        span: None,
+        message: format!("{}: {message}", context.report),
+    }
+}
+
 /// A report's file path as a root-relative one. A relative path is taken as relative to
 /// the root already; an absolute one must lie under `root`, or it has no in-tree name.
 fn relative(root: &str, path: &str) -> Option<String> {
@@ -400,6 +425,22 @@ fn outside_root(context: &RunContext, path: &str, results: usize) -> Diagnostic 
     }
 }
 
+/// One record of the report read on its own: the schema's type when the record fits it,
+/// otherwise the error. Only the record being read is held as a JSON value, so one that does
+/// not fit is skipped alone.
+#[derive(Debug)]
+enum Record<T> {
+    Read(T),
+    Unreadable(serde_json::Error),
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Record<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let record = serde_json::Value::deserialize(deserializer)?;
+        Ok(T::deserialize(record).map_or_else(Self::Unreadable, Self::Read))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VitestRoot {
@@ -418,7 +459,7 @@ struct FileResult {
     #[serde(default)]
     message: String,
     #[serde(default)]
-    assertion_results: Vec<AssertionResult>,
+    assertion_results: Vec<Record<AssertionResult>>,
 }
 
 impl FileResult {
