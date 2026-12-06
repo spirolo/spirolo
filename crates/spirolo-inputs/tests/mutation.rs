@@ -268,6 +268,15 @@ fn bytes_that_are_not_json_are_one_diagnostic_and_no_rows() {
     assert_unreadable(&WITH_PER_TEST.as_bytes()[..WITH_PER_TEST.len() / 2]);
 }
 
+/// Records are read one by one only below a `files` object: a document without one is not
+/// a mutation report, so it stays one diagnostic and no rows.
+#[test]
+fn a_document_without_a_files_object_is_one_diagnostic_and_no_rows() {
+    assert_unreadable(br#"{"testFiles": {}}"#);
+    assert_unreadable(br#"{"files": []}"#);
+    assert_unreadable(b"[]");
+}
+
 /// A mutant record without its `location` is skipped on its own, named by its `id`; the
 /// well-formed mutant beside it is kept.
 #[test]
