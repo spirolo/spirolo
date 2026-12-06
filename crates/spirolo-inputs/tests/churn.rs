@@ -244,6 +244,19 @@ fn a_rename_whose_paths_git_quotes_counts_toward_its_new_path() {
     );
 }
 
+/// Renaming a file whose name is not UTF-8 (`menü.ts` in Latin-1) to its UTF-8 spelling: the
+/// old side does not read as UTF-8, but the line counts toward the new path, which does.
+#[test]
+fn a_rename_from_a_path_that_is_not_utf8_counts_toward_its_new_path() {
+    let table = read_numstat(
+        "churn.txt",
+        b"1\t0\t\"men\\374.ts\" => \"men\\303\\274.ts\"\n",
+    );
+
+    assert_eq!(table.diagnostics, vec![]);
+    assert_eq!(table.churn, vec![churn("menü.ts", 1, 0)]);
+}
+
 /// The diagnostic the reader gives for line `line` of `churn.txt` when its path is quoted and
 /// does not decode.
 fn undecodable(line: usize, text: &str) -> Diagnostic {
