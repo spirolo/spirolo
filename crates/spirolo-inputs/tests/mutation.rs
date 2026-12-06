@@ -1,6 +1,7 @@
 //! The mutation report reader on input it did not write: a Stryker `mutation.json` in,
 //! `Mutants`, `MutationTest` and `MutationReport` rows and diagnostics out. A report the
-//! reader cannot use is a diagnostic, and never ends the run.
+//! reader cannot use is a diagnostic, and never ends the run; a record it cannot use is a
+//! diagnostic, and the records around it are kept.
 //!
 //! Every report here is written by hand in the mutation-testing-elements schema Stryker
 //! writes (`files[].mutants[]`, `testFiles[].tests[]`, one-based `location`s), on invented
@@ -267,11 +268,19 @@ fn bytes_that_are_not_json_are_one_diagnostic_and_no_rows() {
     assert_unreadable(&WITH_PER_TEST.as_bytes()[..WITH_PER_TEST.len() / 2]);
 }
 
-/// One mutant record without its `location` is not skipped on its own: the whole report
-/// is unreadable, the well-formed mutant beside it included.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// Records are read one by one only below a `files` object: a document without one is not
+/// a mutation report, so it stays one diagnostic and no rows.
 #[test]
-fn a_mutant_record_without_its_location_makes_the_whole_report_unreadable() {
+fn a_document_without_a_files_object_is_one_diagnostic_and_no_rows() {
+    assert_unreadable(br#"{"testFiles": {}}"#);
+    assert_unreadable(br#"{"files": []}"#);
+    assert_unreadable(b"[]");
+}
+
+/// A mutant record without its `location` is skipped on its own, named by its `id`; the
+/// well-formed mutant beside it is kept.
+#[test]
+fn a_mutant_without_its_location_is_skipped_by_its_id_and_the_mutant_beside_it_is_kept() {
     let report = report_with(
         "",
         &format!(
@@ -279,8 +288,167 @@ fn a_mutant_record_without_its_location_makes_the_whole_report_unreadable() {
             mutant("0", "Killed", &["t0"], &["t0"])
         ),
     );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
 
-    assert_unreadable(report.as_bytes());
+    let kept: Vec<&str> = tables.mutants.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(kept, ["0"]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "mutant 1 (id `1`) of file `src/add.ts` is not readable and was skipped: \
+             missing field `location`"
+        )]
+    );
+}
+
+/// The warning for one record of the report that was skipped, as the reader words it.
+fn record_skipped(message: &str) -> Diagnostic {
+    warning(
+        "mutation_record_unreadable",
+        PATH,
+        &format!("packages/shop/reports/mutation/mutation.json: {message}"),
+    )
+}
+
+#[test]
+fn a_mutant_without_its_id_is_skipped_with_one_diagnostic_and_the_mutants_around_it_are_kept() {
+    let report = report_with(
+        "",
+        &format!(
+            r#"{}, {{"mutatorName": "ArithmeticOperator", "status": "Survived",
+                "location": {{"start": {{"line": 1, "column": 30}}, "end": {{"line": 1, "column": 35}}}}}}, {}"#,
+            mutant("0", "Killed", &["t0"], &["t0"]),
+            mutant("2", "Survived", &["t1"], &[])
+        ),
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.mutants.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(kept, ["0", "2"]);
+    assert_eq!(tables.tests.len(), 2);
+    assert_eq!(tables.reports.len(), 1);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "mutant 1 of file `src/add.ts` is not readable and was skipped: missing field `id`"
+        )]
+    );
+}
+
+#[test]
+fn a_test_definition_without_its_name_is_skipped_with_one_diagnostic_and_the_others_are_kept() {
+    let report = WITH_PER_TEST.replace(
+        r#"{"id": "t0", "name": "add adds two numbers"},"#,
+        r#"{"id": "t0", "name": "add adds two numbers"}, {"id": "t2"},"#,
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.tests.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(kept, ["t0", "t1"]);
+    assert_eq!(tables.mutants.len(), 2);
+    assert!(tables.reports[0].per_test_data);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "test 1 (id `t2`) of test file `src/add.test.ts` is not readable and was skipped: \
+             missing field `name`"
+        )]
+    );
+}
+
+#[test]
+fn a_file_whose_mutants_are_not_an_array_is_skipped_with_one_diagnostic_and_other_files_are_kept() {
+    let report = format!(
+        r#"{{"files": {{
+            "src/add.ts": {{"language": "typescript", "source": "", "mutants": {{"0": {}}}}},
+            "src/sub.ts": {{"language": "typescript", "source": "", "mutants": [{}]}}
+        }}}}"#,
+        mutant("0", "Killed", &[], &[]),
+        mutant("1", "Survived", &[], &[])
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<(&str, &str)> = tables
+        .mutants
+        .iter()
+        .map(|m| (m.file.as_str(), m.id.as_str()))
+        .collect();
+    assert_eq!(kept, [("packages/shop/src/sub.ts", "1")]);
+    assert_eq!(tables.reports.len(), 1);
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            record_skipped(
+                "file `src/add.ts` is not readable and its mutants were skipped: \
+                 invalid type: map, expected a sequence"
+            ),
+            no_per_test(),
+        ]
+    );
+}
+
+/// The skipped block's key sorts before the other's, so the test file read after it is kept.
+#[test]
+fn a_test_file_whose_tests_are_not_an_array_is_skipped_with_one_diagnostic_and_others_are_kept() {
+    let report = WITH_PER_TEST.replace(
+        r#""testFiles": {"#,
+        r#""testFiles": {
+    "src/abs.test.ts": {"tests": "t2"},"#,
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.tests.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(kept, ["t0", "t1"]);
+    assert_eq!(tables.mutants.len(), 2);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "test file `src/abs.test.ts` is not readable and its tests were skipped: \
+             invalid type: string \"t2\", expected a sequence"
+        )]
+    );
+}
+
+/// Per-test data is read from the tests that were kept: a report whose only test was
+/// skipped has none, and says so beside the warning for the skipped test.
+#[test]
+fn a_report_whose_only_test_was_skipped_has_no_per_test_data() {
+    let report = r#"{"files": {}, "testFiles": {"src/add.test.ts": {"tests": [{"id": "t0"}]}}}"#;
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(tables.tests, vec![]);
+    assert!(!tables.reports[0].per_test_data);
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            record_skipped(
+                "test 0 (id `t0`) of test file `src/add.test.ts` is not readable and was \
+                 skipped: missing field `name`"
+            ),
+            no_per_test(),
+        ]
+    );
+}
+
+/// Bail is inferred from the mutants that were kept. A skipped mutant killed by two tests
+/// would have shown the kill sets whole; without it the kept rows look bailed, and the
+/// report says so beside the warning for the skipped mutant.
+#[test]
+fn bail_is_inferred_from_the_mutants_that_were_kept() {
+    let mutants = [
+        mutant("0", "Killed", &["t0", "t1"], &["t0"]),
+        r#"{"id": "1", "status": "Killed", "coveredBy": ["t0", "t1"], "killedBy": ["t0", "t1"]}"#
+            .to_owned(),
+    ]
+    .join(",");
+
+    let (bail, codes) = bail_and_codes(&report_with("", &mutants));
+
+    assert_eq!(bail, Bail::Inferred);
+    assert_eq!(
+        codes,
+        ["mutation_record_unreadable", "mutation_report_bailed"]
+    );
 }
 
 #[test]

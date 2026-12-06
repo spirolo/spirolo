@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use spirolo_model::{
     Bail, Diagnostic, JoinedCase, MutantStatus, Mutants, MutationReport, MutationTest, Severity,
     Span, TestCase, TestKind,
@@ -28,8 +29,11 @@ pub struct MutationTables {
 /// Every row is tagged with `path` (the report's in-tree, slash-separated location).
 /// `test_cases` are the model's tests, used to join each named test to the row it
 /// describes; pass an empty slice when no join is wanted. The bytes are never trusted to be
-/// well-formed: a report that does not parse yields a single `mutation_report_unreadable`
-/// diagnostic and no rows.
+/// well-formed: a report that is not JSON or has no `files` object yields a single
+/// `mutation_report_unreadable` diagnostic and no rows. Below that, each file block, mutant
+/// and test definition is read on its own: one that does not fit the schema is skipped with
+/// one `mutation_record_unreadable` warning naming its file key, and its index and id when
+/// it has them, and the rest is kept. Per-test data and bail are read from the rows kept.
 #[must_use]
 pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -> MutationTables {
     let root: Root = match serde_json::from_slice(bytes) {
@@ -49,43 +53,19 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     };
 
     let package = package_dir(path, root.config.as_ref());
-    let in_tree = |key: &str| format!("{package}{key}");
-
-    let mut mutants = Vec::new();
-    for (file, result) in &root.files {
-        let source = result.source.as_deref().unwrap_or("");
-        for mutant in &result.mutants {
-            mutants.push(Mutants {
-                file: in_tree(file),
-                span: mutant.location.to_span(source),
-                id: mutant.id.clone(),
-                mutator: mutant.mutator_name.clone(),
-                status: status_of(&mutant.status),
-                killed_by: sorted(&mutant.killed_by),
-                covered_by: sorted(&mutant.covered_by),
-                report: path.to_owned(),
-            });
-        }
-    }
-
-    let mut tests = Vec::new();
-    for (file, test_file) in &root.test_files {
-        let file = in_tree(file);
-        for test in &test_file.tests {
-            tests.push(MutationTest {
-                report: path.to_owned(),
-                id: test.id.clone(),
-                name: test.name.clone(),
-                joined: join_case(&file, &test.name, test_cases),
-                file: file.clone(),
-            });
-        }
-    }
+    let mut diagnostics = Vec::new();
+    let mutants = read_mutants(path, &package, root.files, &mut diagnostics);
+    let tests = read_tests(
+        path,
+        &package,
+        root.test_files,
+        test_cases,
+        &mut diagnostics,
+    );
 
     let per_test_data = !tests.is_empty();
     let bail = bail_of(root.config.as_ref(), &mutants);
 
-    let mut diagnostics = Vec::new();
     if !per_test_data {
         diagnostics.push(Diagnostic {
             code: "mutation_report_no_per_test".to_owned(),
@@ -127,6 +107,127 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
         reports: vec![report],
         diagnostics,
     }
+}
+
+/// The mutant rows of the report's `files`, keyed in-tree under `package`. A file block or
+/// a mutant that does not fit the schema is skipped with one warning in `diagnostics`.
+fn read_mutants(
+    path: &str,
+    package: &str,
+    files: BTreeMap<String, Record<FileResult>>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Mutants> {
+    let mut mutants = Vec::new();
+    for (file, block) in files {
+        let result = match block {
+            Record::Read(result) => result,
+            Record::Unreadable { error, .. } => {
+                diagnostics.push(record_unreadable(
+                    path,
+                    &format!("file `{file}` is not readable and its mutants were skipped: {error}"),
+                ));
+                continue;
+            }
+        };
+        let source = result.source.as_deref().unwrap_or("");
+        for (index, record) in result.mutants.into_iter().enumerate() {
+            let mutant = match record {
+                Record::Read(mutant) => mutant,
+                Record::Unreadable { id, error } => {
+                    diagnostics.push(record_unreadable(
+                        path,
+                        &format!(
+                            "mutant {index}{} of file `{file}` is not readable and was skipped: \
+                             {error}",
+                            id_of(id.as_deref()),
+                        ),
+                    ));
+                    continue;
+                }
+            };
+            mutants.push(Mutants {
+                file: format!("{package}{file}"),
+                span: mutant.location.to_span(source),
+                id: mutant.id,
+                mutator: mutant.mutator_name,
+                status: status_of(&mutant.status),
+                killed_by: sorted(&mutant.killed_by),
+                covered_by: sorted(&mutant.covered_by),
+                report: path.to_owned(),
+            });
+        }
+    }
+    mutants
+}
+
+/// The test rows of the report's `testFiles`, keyed in-tree under `package` and joined to
+/// `test_cases`. A test file block or a test that does not fit the schema is skipped with
+/// one warning in `diagnostics`.
+fn read_tests(
+    path: &str,
+    package: &str,
+    test_files: BTreeMap<String, Record<TestFile>>,
+    test_cases: &[TestCase],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<MutationTest> {
+    let mut tests = Vec::new();
+    for (key, block) in test_files {
+        let test_file = match block {
+            Record::Read(test_file) => test_file,
+            Record::Unreadable { error, .. } => {
+                diagnostics.push(record_unreadable(
+                    path,
+                    &format!(
+                        "test file `{key}` is not readable and its tests were skipped: {error}"
+                    ),
+                ));
+                continue;
+            }
+        };
+        let file = format!("{package}{key}");
+        for (index, record) in test_file.tests.into_iter().enumerate() {
+            let test = match record {
+                Record::Read(test) => test,
+                Record::Unreadable { id, error } => {
+                    diagnostics.push(record_unreadable(
+                        path,
+                        &format!(
+                            "test {index}{} of test file `{key}` is not readable and was \
+                             skipped: {error}",
+                            id_of(id.as_deref()),
+                        ),
+                    ));
+                    continue;
+                }
+            };
+            tests.push(MutationTest {
+                report: path.to_owned(),
+                joined: join_case(&file, &test.name, test_cases),
+                id: test.id,
+                name: test.name,
+                file: file.clone(),
+            });
+        }
+    }
+    tests
+}
+
+/// The warning for a record of the report that does not fit the schema and was skipped;
+/// `message` names the record by its file key, and its index and id when it has them.
+fn record_unreadable(path: &str, message: &str) -> Diagnostic {
+    Diagnostic {
+        code: "mutation_record_unreadable".to_owned(),
+        severity: Severity::Warning,
+        file: Some(path.to_owned()),
+        span: None,
+        message: format!("{path}: {message}"),
+    }
+}
+
+/// ` (id `…`)` when a record that does not fit the schema still carries a string `id`, so
+/// the warning names it the way the report does; empty otherwise.
+fn id_of(id: Option<&str>) -> String {
+    id.map_or_else(String::new, |id| format!(" (id `{id}`)"))
 }
 
 /// Where Stryker writes its JSON report, relative to the package it ran in, unless the
@@ -238,14 +339,41 @@ fn status_of(status: &str) -> MutantStatus {
 
 // ------------------------------------------------------------- the schema
 
+/// One record of the report read on its own: the schema's type when the record fits it,
+/// otherwise the error and the record's `id` when it carries a string one. Only the record
+/// being read is held as a JSON value, never the whole report, so one that does not fit is
+/// skipped alone.
+#[derive(Debug)]
+enum Record<T> {
+    Read(T),
+    Unreadable {
+        id: Option<String>,
+        error: serde_json::Error,
+    },
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Record<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let record = serde_json::Value::deserialize(deserializer)?;
+        let id = record
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        Ok(match T::deserialize(record) {
+            Ok(read) => Self::Read(read),
+            Err(error) => Self::Unreadable { id, error },
+        })
+    }
+}
+
 /// The top of a mutation-testing-elements report; only the fields the reader reads.
 #[derive(Debug, Deserialize)]
 struct Root {
     #[serde(rename = "schemaVersion")]
     schema_version: Option<String>,
-    files: BTreeMap<String, FileResult>,
+    files: BTreeMap<String, Record<FileResult>>,
     #[serde(default, rename = "testFiles")]
-    test_files: BTreeMap<String, TestFile>,
+    test_files: BTreeMap<String, Record<TestFile>>,
     framework: Option<Framework>,
     config: Option<serde_json::Value>,
 }
@@ -261,7 +389,7 @@ struct Framework {
 #[derive(Debug, Deserialize)]
 struct TestFile {
     #[serde(default)]
-    tests: Vec<TestDefinition>,
+    tests: Vec<Record<TestDefinition>>,
 }
 
 /// One test the report names.
@@ -275,7 +403,7 @@ struct TestDefinition {
 #[derive(Debug, Deserialize)]
 struct FileResult {
     source: Option<String>,
-    mutants: Vec<MutantResult>,
+    mutants: Vec<Record<MutantResult>>,
 }
 
 /// One mutant.

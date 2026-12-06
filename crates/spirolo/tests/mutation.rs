@@ -205,3 +205,30 @@ fn a_mutation_glob_that_matches_nothing_is_an_empty_table_not_an_error() {
     assert_eq!(json["mutation_reports"], serde_json::json!([]));
     assert_eq!(json["mutation_tests"], serde_json::json!([]));
 }
+
+#[test]
+fn a_skipped_mutation_record_is_a_note_in_the_check_view() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mutation-record-note");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    write(
+        &root,
+        "reports/mutation/mutation.json",
+        r#"{"files": {"src/add.ts": {"mutants": [{"status": "Survived"}]}}}"#,
+    );
+
+    let output = spirolo().arg("check").arg(&root).output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("is not readable and was skipped"))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            " note   reports/mutation/mutation.json: mutant 0 of file `src/add.ts` is not \
+             readable and was skipped: missing field `id`"
+        ],
+        "{stdout}"
+    );
+}
