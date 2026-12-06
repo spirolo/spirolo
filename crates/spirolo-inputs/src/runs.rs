@@ -67,19 +67,7 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
     }
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
-    let started_at_ms = root.start_time.and_then(|ms| {
-        let start = duration_ms(ms);
-        if start.is_none() {
-            diagnostics.push(time_unreadable(
-                context,
-                &format!(
-                    "the report's startTime {ms} is not a time in milliseconds since the Unix \
-                     epoch; its rows are kept with no start"
-                ),
-            ));
-        }
-        start
-    });
+    let started_at_ms = vitest_start(context, root.start_time, &mut diagnostics);
     for (index, record) in root.test_results.iter().enumerate() {
         let file_result = match record {
             Record::Read(file_result) => file_result,
@@ -143,26 +131,13 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             let mut title_path = result.ancestor_titles.clone();
             title_path.push(result.title.clone());
             let title = title_path.join(" > ");
-            let duration_ms = result.duration.and_then(|ms| {
-                let duration = duration_ms(ms);
-                if duration.is_none() {
-                    diagnostics.push(time_unreadable(
-                        context,
-                        &format!(
-                            "test {title:?} in {file} has duration {ms}, which is not a duration \
-                             in milliseconds; its row is kept with no duration"
-                        ),
-                    ));
-                }
-                duration
-            });
             runs.push(Run {
+                duration_ms: vitest_duration(context, result, &file, &title, &mut diagnostics),
                 file: file.clone(),
                 title,
                 run_id: context.run_id.clone(),
                 attempt: context.attempt,
                 outcome,
-                duration_ms,
                 retries: vitest_retries(result),
                 tree_hash: context.tree_hash.clone(),
                 started_at_ms,
@@ -176,6 +151,41 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
     }
     runs.sort();
     RunTables { runs, diagnostics }
+}
+
+/// The report's `startTime`, in milliseconds since the Unix epoch, as whole ones. No value is
+/// no start; a negative one is no start either and one `run_time_unreadable` warning.
+fn vitest_start(
+    context: &RunContext,
+    start_time: Option<f64>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    let ms = start_time?;
+    readable_time(whole_ms(ms), context, diagnostics, || {
+        format!(
+            "the report's startTime {ms} is not a time in milliseconds since the Unix epoch; its \
+             rows are kept with no start"
+        )
+    })
+}
+
+/// A result's `duration`, in milliseconds, as whole ones. A result vitest gives no
+/// duration (left out or `null`) has none; a negative one is none either and one
+/// `run_time_unreadable` warning.
+fn vitest_duration(
+    context: &RunContext,
+    result: &AssertionResult,
+    file: &str,
+    title: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    let ms = result.duration?;
+    readable_time(whole_ms(ms), context, diagnostics, || {
+        format!(
+            "test {title:?} in {file} has duration {ms}, which is not a duration in \
+             milliseconds; its row is kept with no duration"
+        )
+    })
 }
 
 /// Read one `JUnit` XML report (`testsuite`/`testcase`, as vitest 2.1's `junit` reporter
@@ -282,21 +292,17 @@ fn junit_duration(
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Option<u64> {
     let time = case.attribute("time")?;
-    let duration = time
+    let ms = time
         .parse::<f64>()
         .ok()
-        .and_then(|seconds| duration_ms(seconds * 1000.0));
-    if duration.is_none() {
-        diagnostics.push(time_unreadable(
-            context,
-            &format!(
-                "test {:?} in {file} has time {time:?}, which is not a duration in seconds; its \
-                 row is kept with no duration",
-                case.attribute("name").unwrap_or_default()
-            ),
-        ));
-    }
-    duration
+        .and_then(|seconds| whole_ms(seconds * 1000.0));
+    readable_time(ms, context, diagnostics, || {
+        format!(
+            "test {:?} in {file} has time {time:?}, which is not a duration in seconds; its row \
+             is kept with no duration",
+            case.attribute("name").unwrap_or_default()
+        )
+    })
 }
 
 /// Vitest 4 records a failure outside tests as a synthetic testcase named after its file
@@ -454,20 +460,29 @@ fn vitest_retries(result: &AssertionResult) -> Option<u32> {
 /// Milliseconds as a report writes them (a float) to whole milliseconds, rounded; `None`
 /// for a value that is no span of time: NaN, an infinity or a negative number.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn duration_ms(ms: f64) -> Option<u64> {
+fn whole_ms(ms: f64) -> Option<u64> {
     (ms.is_finite() && ms >= 0.0).then(|| ms.round() as u64)
 }
 
-/// The warning for a time value of the report that is not one: `message` names its test (or
-/// suite) and the value as written, and says what the row keeps instead.
-fn time_unreadable(context: &RunContext, message: &str) -> Diagnostic {
-    Diagnostic {
-        code: "run_time_unreadable".to_owned(),
-        severity: Severity::Warning,
-        file: Some(context.report.clone()),
-        span: None,
-        message: format!("{}: {message}", context.report),
+/// A time value of the report as it reads; when it does not (`None`), one
+/// `run_time_unreadable` warning, whose `message` names the test (or suite) and the value as
+/// written and says what the row keeps instead.
+fn readable_time(
+    ms: Option<u64>,
+    context: &RunContext,
+    diagnostics: &mut Vec<Diagnostic>,
+    message: impl FnOnce() -> String,
+) -> Option<u64> {
+    if ms.is_none() {
+        diagnostics.push(Diagnostic {
+            code: "run_time_unreadable".to_owned(),
+            severity: Severity::Warning,
+            file: Some(context.report.clone()),
+            span: None,
+            message: format!("{}: {}", context.report, message()),
+        });
     }
+    ms
 }
 
 /// The warning for a record of the report that does not fit the schema and is not
