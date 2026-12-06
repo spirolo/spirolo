@@ -572,6 +572,36 @@ fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_is_a_diagnos
     );
 }
 
+/// The report's `startTime` is the start of every row. A negative one names no instant vitest
+/// could have started at: the rows are kept with no start and the report has one diagnostic.
+#[test]
+fn a_negative_vitest_start_time_is_one_diagnostic_and_the_rows_have_no_start() {
+    let report = r#"{"startTime": -5, "testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "failed", "message": "hook threw",
+         "assertionResults": [
+            {"title": "a", "status": "passed", "duration": 1},
+            {"title": "b", "status": "passed", "duration": 1}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
+
+    let starts: Vec<(&str, Option<u64>)> = tables
+        .runs
+        .iter()
+        .map(|run| (run.title.as_str(), run.started_at_ms))
+        .collect();
+    assert_eq!(starts, vec![("", None), ("a", None), ("b", None)]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_time_unreadable",
+            "report.json",
+            "report.json: the report's startTime -5 is not a time in milliseconds since the Unix \
+             epoch; its rows are kept with no start",
+        )]
+    );
+}
+
 /// A relative name is taken as root-relative already. An absolute one must lie under the
 /// root, a directory whose name only starts like the root's does not, and what is outside
 /// is one diagnostic per file, its rows not attributed to a guessed path.

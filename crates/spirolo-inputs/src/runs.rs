@@ -67,6 +67,19 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
     }
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
+    let started_at_ms = root.start_time.and_then(|ms| {
+        let start = duration_ms(ms);
+        if start.is_none() {
+            diagnostics.push(time_unreadable(
+                context,
+                &format!(
+                    "the report's startTime {ms} is not a time in milliseconds since the Unix \
+                     epoch; its rows are kept with no start"
+                ),
+            ));
+        }
+        start
+    });
     for (index, record) in root.test_results.iter().enumerate() {
         let file_result = match record {
             Record::Read(file_result) => file_result,
@@ -103,7 +116,7 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
                 duration_ms: None,
                 retries: None,
                 tree_hash: context.tree_hash.clone(),
-                started_at_ms: root.start_time.map(whole_ms),
+                started_at_ms,
                 condition: context.condition.clone(),
                 report: context.report.clone(),
                 runner_home: context.runner_home.clone(),
@@ -152,7 +165,7 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
                 duration_ms,
                 retries: vitest_retries(result),
                 tree_hash: context.tree_hash.clone(),
-                started_at_ms: root.start_time.map(whole_ms),
+                started_at_ms,
                 condition: context.condition.clone(),
                 report: context.report.clone(),
                 runner_home: context.runner_home.clone(),
@@ -435,17 +448,6 @@ fn vitest_retries(result: &AssertionResult) -> Option<u32> {
         "passed" => Some(messages),
         "failed" => Some(messages.saturating_sub(1)),
         _ => None,
-    }
-}
-
-/// Milliseconds as a report writes them (a float) to whole milliseconds, rounded; a
-/// negative or non-finite value reads as 0.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn whole_ms(ms: f64) -> u64 {
-    if ms.is_finite() && ms > 0.0 {
-        ms.round() as u64
-    } else {
-        0
     }
 }
 
