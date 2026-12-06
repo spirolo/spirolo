@@ -478,6 +478,7 @@ fn the_explain_names_every_place_the_rule_reads_for_a_reference() {
         "title",
         "reason",
         "trailing comment",
+        "comment before its title",
         "comment lines just above",
     ] {
         assert!(
