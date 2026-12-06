@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use spirolo_model::{
     Bail, Diagnostic, JoinedCase, MutantStatus, Mutants, MutationReport, MutationTest, Severity,
     Span, TestCase, TestKind,
@@ -53,11 +54,11 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
 
     let package = package_dir(path, root.config.as_ref());
     let mut diagnostics = Vec::new();
-    let mutants = read_mutants(path, &package, &root.files, &mut diagnostics);
+    let mutants = read_mutants(path, &package, root.files, &mut diagnostics);
     let tests = read_tests(
         path,
         &package,
-        &root.test_files,
+        root.test_files,
         test_cases,
         &mut diagnostics,
     );
@@ -113,14 +114,14 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
 fn read_mutants(
     path: &str,
     package: &str,
-    files: &BTreeMap<String, serde_json::Value>,
+    files: BTreeMap<String, Record<FileResult>>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<Mutants> {
     let mut mutants = Vec::new();
     for (file, block) in files {
-        let result = match FileResult::deserialize(block) {
-            Ok(result) => result,
-            Err(error) => {
+        let result = match block {
+            Record::Read(result) => result,
+            Record::Unreadable { error, .. } => {
                 diagnostics.push(record_unreadable(
                     path,
                     &format!("file `{file}` is not readable and its mutants were skipped: {error}"),
@@ -129,16 +130,16 @@ fn read_mutants(
             }
         };
         let source = result.source.as_deref().unwrap_or("");
-        for (index, record) in result.mutants.iter().enumerate() {
-            let mutant = match MutantResult::deserialize(record) {
-                Ok(mutant) => mutant,
-                Err(error) => {
+        for (index, record) in result.mutants.into_iter().enumerate() {
+            let mutant = match record {
+                Record::Read(mutant) => mutant,
+                Record::Unreadable { id, error } => {
                     diagnostics.push(record_unreadable(
                         path,
                         &format!(
                             "mutant {index}{} of file `{file}` is not readable and was skipped: \
                              {error}",
-                            id_of(record),
+                            id_of(id.as_deref()),
                         ),
                     ));
                     continue;
@@ -165,15 +166,15 @@ fn read_mutants(
 fn read_tests(
     path: &str,
     package: &str,
-    test_files: &BTreeMap<String, serde_json::Value>,
+    test_files: BTreeMap<String, Record<TestFile>>,
     test_cases: &[TestCase],
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<MutationTest> {
     let mut tests = Vec::new();
     for (key, block) in test_files {
-        let test_file = match TestFile::deserialize(block) {
-            Ok(test_file) => test_file,
-            Err(error) => {
+        let test_file = match block {
+            Record::Read(test_file) => test_file,
+            Record::Unreadable { error, .. } => {
                 diagnostics.push(record_unreadable(
                     path,
                     &format!(
@@ -184,16 +185,16 @@ fn read_tests(
             }
         };
         let file = format!("{package}{key}");
-        for (index, record) in test_file.tests.iter().enumerate() {
-            let test = match TestDefinition::deserialize(record) {
-                Ok(test) => test,
-                Err(error) => {
+        for (index, record) in test_file.tests.into_iter().enumerate() {
+            let test = match record {
+                Record::Read(test) => test,
+                Record::Unreadable { id, error } => {
                     diagnostics.push(record_unreadable(
                         path,
                         &format!(
                             "test {index}{} of test file `{key}` is not readable and was \
                              skipped: {error}",
-                            id_of(record),
+                            id_of(id.as_deref()),
                         ),
                     ));
                     continue;
@@ -225,11 +226,8 @@ fn record_unreadable(path: &str, message: &str) -> Diagnostic {
 
 /// ` (id `…`)` when a record that does not fit the schema still carries a string `id`, so
 /// the warning names it the way the report does; empty otherwise.
-fn id_of(record: &serde_json::Value) -> String {
-    record
-        .get("id")
-        .and_then(serde_json::Value::as_str)
-        .map_or_else(String::new, |id| format!(" (id `{id}`)"))
+fn id_of(id: Option<&str>) -> String {
+    id.map_or_else(String::new, |id| format!(" (id `{id}`)"))
 }
 
 /// Where Stryker writes its JSON report, relative to the package it ran in, unless the
@@ -341,15 +339,41 @@ fn status_of(status: &str) -> MutantStatus {
 
 // ------------------------------------------------------------- the schema
 
+/// One record of the report read on its own: the schema's type when the record fits it,
+/// otherwise the error and the record's `id` when it carries a string one. Only the record
+/// being read is held as a JSON value, never the whole report, so one that does not fit is
+/// skipped alone.
+#[derive(Debug)]
+enum Record<T> {
+    Read(T),
+    Unreadable {
+        id: Option<String>,
+        error: serde_json::Error,
+    },
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Record<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let record = serde_json::Value::deserialize(deserializer)?;
+        let id = record
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        Ok(match T::deserialize(record) {
+            Ok(read) => Self::Read(read),
+            Err(error) => Self::Unreadable { id, error },
+        })
+    }
+}
+
 /// The top of a mutation-testing-elements report; only the fields the reader reads.
 #[derive(Debug, Deserialize)]
 struct Root {
     #[serde(rename = "schemaVersion")]
     schema_version: Option<String>,
-    /// Each file block is read on its own, so one that does not fit is skipped alone.
-    files: BTreeMap<String, serde_json::Value>,
+    files: BTreeMap<String, Record<FileResult>>,
     #[serde(default, rename = "testFiles")]
-    test_files: BTreeMap<String, serde_json::Value>,
+    test_files: BTreeMap<String, Record<TestFile>>,
     framework: Option<Framework>,
     config: Option<serde_json::Value>,
 }
@@ -364,9 +388,8 @@ struct Framework {
 /// One test file's block, naming the tests the report's ids reference.
 #[derive(Debug, Deserialize)]
 struct TestFile {
-    /// Each test is read on its own, so one that does not fit is skipped alone.
     #[serde(default)]
-    tests: Vec<serde_json::Value>,
+    tests: Vec<Record<TestDefinition>>,
 }
 
 /// One test the report names.
@@ -380,8 +403,7 @@ struct TestDefinition {
 #[derive(Debug, Deserialize)]
 struct FileResult {
     source: Option<String>,
-    /// Each mutant is read on its own, so one that does not fit is skipped alone.
-    mutants: Vec<serde_json::Value>,
+    mutants: Vec<Record<MutantResult>>,
 }
 
 /// One mutant.
