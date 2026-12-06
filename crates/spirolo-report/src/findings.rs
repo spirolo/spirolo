@@ -237,7 +237,9 @@ fn write_hidden(out: &mut String, ran: &[Box<dyn Rule>], options: HumanOptions) 
 /// The diagnostics that change how a reader should take the findings above, one ` note`
 /// line each after the closing line. Only these few: the model's other diagnostics are
 /// parse and config facts `list` already shows, and a run of thousands would bury the tally.
-const RUN_NOTES: [&str; 1] = ["untested_hotspot_no_churn"];
+/// A config entry the run ignored is here because nothing else in the view says the run
+/// did not do what the config asked.
+const RUN_NOTES: [&str; 2] = ["untested_hotspot_no_churn", "spirolorc_ignored"];
 
 /// The [`RUN_NOTES`] lines and a module-resolution failure confined to nested configs
 /// ([`crate::human::is_resolution_note`]), then one ` note` line per config severity override the run did

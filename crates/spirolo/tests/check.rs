@@ -554,6 +554,39 @@ fn amend_config(root: &Path, rules: &serde_json::Value, top: &serde_json::Value)
 }
 
 #[test]
+fn a_config_entry_spirolo_ignores_is_a_note_in_the_human_view() {
+    let root = untracked_skips("config-ignored-human");
+    amend_config(
+        &root,
+        &serde_json::json!({ "weak-assertions": "warn", GATING_RULE: "warning" }),
+        &serde_json::json!({}),
+    );
+
+    let output = spirolo()
+        .args(["check", "--all"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains(".spirolorc.jsonc: rules."))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            format!(
+                " note   .spirolorc.jsonc: rules.\"{GATING_RULE}\" is \"warning\", not error, warn \
+                 or info; the rule keeps its default"
+            ),
+            " note   .spirolorc.jsonc: rules.\"weak-assertions\" names no rule; it was ignored"
+                .to_owned(),
+        ],
+        "{stdout}"
+    );
+}
+
+#[test]
 fn each_ignored_config_entry_is_one_json_diagnostic_and_the_exit_code_holds() {
     let root = untracked_skips("config-ignored-json");
     // The skips gate, so the exit code compared below is 1, not the trivial 0.
