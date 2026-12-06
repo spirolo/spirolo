@@ -16,6 +16,7 @@ pub fn serve() -> u8 {
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().split(b'\n') {
         let response = match line {
+            Ok(line) if line.iter().all(u8::is_ascii_whitespace) => None,
             Ok(line) => serde_json::from_slice::<Value>(&line).map_or_else(
                 |_| Some(error(&Value::Null, -32700, "Parse error")),
                 |request| respond(&request),

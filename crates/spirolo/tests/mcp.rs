@@ -487,6 +487,16 @@ fn a_line_that_is_not_utf8_is_a_parse_error_and_the_next_request_still_succeeds(
 }
 
 #[test]
+fn blank_lines_get_no_response_and_the_next_request_still_succeeds() {
+    let ping = json!({"jsonrpc":"2.0", "id":2, "method":"ping"});
+    let responses = exchange_raw(&format!("{}\n\n   \n\r\n\t\n{ping}\n", initialize()));
+    assert_eq!(responses.len(), 2, "{responses:?}");
+    assert_eq!(responses[0]["id"], 1);
+    assert_eq!(responses[0]["result"]["serverInfo"]["name"], "spirolo");
+    assert_eq!(responses[1], json!({"jsonrpc":"2.0", "id":2, "result":{}}));
+}
+
+#[test]
 fn requests_that_are_not_json_rpc_are_invalid_and_the_next_request_still_succeeds() {
     let invalid = |id: Value| json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32600, "message":"Invalid Request"}});
     let responses = exchange(&[
