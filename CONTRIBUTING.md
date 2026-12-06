@@ -40,7 +40,19 @@ them failing blocks the merge.
 Output is pinned with [insta](https://insta.rs) snapshots (`snapshots/*.snap` next to the
 tests). `cargo insta test --accept` accepts every changed snapshot, so read each snapshot diff in `git diff`
 before committing it: a snapshot that changed for a reason you cannot name is a bug, not an
-update. Test fixtures come from real output, never shaped by hand to fit the code.
+update.
+
+Test inputs (the files in a `fixtures/` folder and the strings inside tests) follow three rules:
+
+- An input may be written by hand for the test when it holds no output of another tool (a small
+  project that the test runs Spirolo on), or when it was compared with what the real tool writes
+  for the same case, in a run of that tool or in its published schema or documentation. The pull
+  request names that tool and its version.
+- Output captured from another project is committed only when that project's licence allows it
+  and the output holds nothing private.
+- Never shape an input to make the code pass. An input that the real tool would not write is a
+  bug in the test, unless the test is about such input (a damaged or truncated report) and a
+  comment in the test says so.
 
 ## Commits
 

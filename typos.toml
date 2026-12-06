@@ -1,7 +1,8 @@
 # typos: spelling in hand-written source and docs.
 [files]
 extend-exclude = [
-  # Test fixtures are vendored from real projects, and snapshots pin output about them.
+  # Test fixtures stand in for what other projects and tools write, captured or written for
+  # the test (see CONTRIBUTING.md), so their spelling is not ours. Snapshots pin output about them.
   "fixtures/",
   "snapshots/",
   # Generated from the dependency tree; crate names are not prose.
