@@ -6,27 +6,34 @@ use std::fmt::Write as _;
 use serde_json::json;
 use spirolo_rules::{status, Finding, Location, Rule};
 
+use crate::terminal::escape_controls;
+
 /// A finding as `explain <id>` prints it: the rule and location, the message, one line per
 /// related location and per evidence value, the explain text, then the status line.
 pub fn explain_human(finding: &Finding) -> String {
     let mut out = format!(
         "{}  {}\n{}\n",
         finding.rule,
-        position(&finding.location),
-        finding.message
+        escape_controls(&position(&finding.location)),
+        escape_controls(&finding.message)
     );
     for related in &finding.related {
         let _ = writeln!(
             out,
             "related  {}  {}",
-            related.label,
-            position(&related.location)
+            escape_controls(&related.label),
+            escape_controls(&position(&related.location))
         );
     }
     for evidence in &finding.evidence {
-        let _ = writeln!(out, "evidence  {}  {}", evidence.key, evidence.value);
+        let _ = writeln!(
+            out,
+            "evidence  {}  {}",
+            evidence.key,
+            escape_controls(&evidence.value)
+        );
     }
-    let _ = writeln!(out, "explain  {}", finding.explain);
+    let _ = writeln!(out, "explain  {}", escape_controls(&finding.explain));
     let _ = writeln!(out, "{}", status::status_line(finding.rule));
     out
 }

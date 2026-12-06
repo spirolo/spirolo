@@ -163,3 +163,41 @@ fn the_hotspots_view_prints_paths_and_diagnostics_as_visible_escapes() {
         "no escaped hotspot row in:\n{human}"
     );
 }
+
+#[test]
+fn the_explain_view_prints_a_finding_as_visible_escapes() {
+    let at = |line| spirolo_rules::Location {
+        file: PATH.to_owned(),
+        line,
+        column: 1,
+    };
+    let finding = spirolo_rules::Finding {
+        rule: "duplicate-test",
+        severity: spirolo_rules::Severity::Info,
+        outcome: spirolo_rules::Outcome::Finding,
+        location: at(2),
+        related: vec![spirolo_rules::RelatedLocation {
+            label: "a\u{1b}[31m\u{202e}".to_owned(),
+            location: at(3),
+        }],
+        message: "a\u{1b}[31m\u{202e} duplicates 1 other test".to_owned(),
+        evidence: vec![spirolo_rules::Evidence::new("title", "a\u{1b}[31m\u{202e}")],
+        explain: "The test a\u{1b}[31m\u{202e} adds nothing.".to_owned(),
+        anchor: "h1".to_owned(),
+        test: None,
+        ordinal: 0,
+        proposal: None,
+    };
+    let human = spirolo_report::explain_human(&finding);
+    assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
+    assert!(!human.contains('\u{202e}'), "raw U+202E in:\n{human}");
+    for line in [
+        format!("duplicate-test  {PATH_SHOWN}:2:1\n"),
+        "\na\\u{1b}[31m\\u{202e} duplicates 1 other test\n".to_owned(),
+        format!("related  a\\u{{1b}}[31m\\u{{202e}}  {PATH_SHOWN}:3:1\n"),
+        "evidence  title  a\\u{1b}[31m\\u{202e}\n".to_owned(),
+        "explain  The test a\\u{1b}[31m\\u{202e} adds nothing.\n".to_owned(),
+    ] {
+        assert!(human.contains(&line), "no line {line:?} in:\n{human}");
+    }
+}
