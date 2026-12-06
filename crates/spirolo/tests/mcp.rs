@@ -706,3 +706,22 @@ fn a_client_that_stops_reading_ends_the_session_quietly() {
     assert_eq!(child.wait().unwrap().code(), Some(0), "{stderr}");
     assert_eq!(stderr, "");
 }
+
+/// Unlike a line the server cannot parse, a stdin that cannot be read ends the session.
+/// Reading a directory fails with an error on every read.
+#[cfg(unix)]
+#[test]
+fn a_stdin_that_cannot_be_read_ends_the_session_with_exit_2() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_spirolo"))
+        .arg("mcp")
+        .stdin(std::fs::File::open(env!("CARGO_MANIFEST_DIR")).unwrap())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        stderr.starts_with("spirolo mcp: cannot read stdin: "),
+        "{stderr}"
+    );
+}
