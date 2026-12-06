@@ -1418,11 +1418,12 @@ fn junit_tests_a_describe_hook_stopped_read_as_failed_and_a_parked_one_stays_ski
 }
 
 /// Vitest writes the same failed case for a describe whose `afterAll` threw, after its tests
-/// ran: a test of it that ran shows the hook stopped none, so its parked test stays skipped.
+/// ran: a test under it that ran, even in a nested describe, shows the hook stopped none, so
+/// its parked test stays skipped.
 #[test]
 fn a_junit_describe_hook_that_failed_after_its_tests_ran_leaves_its_parked_test_skipped() {
     let report = r#"<testsuite name="src/hook.test.ts" tests="3" failures="1" skipped="1">
-  <testcase classname="src/hook.test.ts" name="teardown &gt; closes" time="0.001">
+  <testcase classname="src/hook.test.ts" name="teardown &gt; on exit &gt; closes" time="0.001">
   </testcase>
   <testcase classname="src/hook.test.ts" name="teardown &gt; is parked" time="0">
     <skipped/>
@@ -1438,8 +1439,13 @@ fn a_junit_describe_hook_that_failed_after_its_tests_ran_leaves_its_parked_test_
         outcomes(&tables.runs),
         vec![
             (file, "teardown", RunOutcome::Failed, Some(0)),
-            (file, "teardown > closes", RunOutcome::Passed, Some(0)),
             (file, "teardown > is parked", RunOutcome::Skipped, None),
+            (
+                file,
+                "teardown > on exit > closes",
+                RunOutcome::Passed,
+                Some(0)
+            ),
         ]
     );
 }
@@ -1468,6 +1474,43 @@ fn junit_tests_a_nested_describe_hook_stopped_read_as_failed() {
             (file, "cart > adds", RunOutcome::Passed, Some(0)),
             (file, "cart > seeded > totals", RunOutcome::Failed, None),
             (file, "seeded", RunOutcome::Failed, Some(0)),
+        ]
+    );
+}
+
+/// An outer describe's `beforeAll` stops the tests of its nested describes too, and its
+/// failed case marks only its own file: a parked describe with the same title in another
+/// file stays skipped.
+#[test]
+fn junit_tests_under_a_stopped_describe_read_as_failed_in_its_file_only() {
+    let report = r#"<testsuites name="vitest tests" tests="4" failures="1" errors="0">
+  <testsuite name="src/basket.test.ts" tests="1" failures="0" errors="0" skipped="1">
+    <testcase classname="src/basket.test.ts" name="basket &gt; is parked" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+  <testsuite name="src/cart.test.ts" tests="3" failures="1" errors="0" skipped="2">
+    <testcase classname="src/cart.test.ts" name="basket &gt; totals" time="0">
+      <skipped/>
+    </testcase>
+    <testcase classname="src/cart.test.ts" name="basket &gt; empty &gt; lists" time="0">
+      <skipped/>
+    </testcase>
+    <testcase classname="src/cart.test.ts" name="basket" time="0.003">
+      <failure message="seed failed" type="Error"/>
+    </testcase>
+  </testsuite>
+</testsuites>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let (basket, cart) = ("src/basket.test.ts", "src/cart.test.ts");
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![
+            (basket, "basket > is parked", RunOutcome::Skipped, None),
+            (cart, "basket", RunOutcome::Failed, Some(0)),
+            (cart, "basket > empty > lists", RunOutcome::Failed, None),
+            (cart, "basket > totals", RunOutcome::Failed, None),
         ]
     );
 }
