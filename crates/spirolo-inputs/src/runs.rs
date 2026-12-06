@@ -46,8 +46,11 @@ pub struct RunTables {
 /// threw or the module did not load. It gets a file-level row (empty title path, failed),
 /// and the tests vitest reports as skipped in it read as failed, since they never got to run.
 ///
-/// The bytes are never trusted to be well-formed: a report that does not parse yields a
-/// single `run_report_unreadable` diagnostic and no rows.
+/// The bytes are never trusted to be well-formed: a report that is not JSON or whose top
+/// level is not an object yields a single `run_report_unreadable` diagnostic and no rows.
+/// Below that, each file result and each of its results is read on its own: one that does
+/// not fit the schema is not recorded, with one `run_record_unreadable` warning naming its
+/// index (and a result's file), and the rest is kept.
 #[must_use]
 pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCase]) -> RunTables {
     let root: VitestRoot = match serde_json::from_slice(bytes) {
