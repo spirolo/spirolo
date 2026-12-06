@@ -538,6 +538,132 @@ fn a_malformed_config_is_a_diagnostic_not_an_abort() {
         .stdout(predicate::str::contains("value-less matchers"));
 }
 
+/// Rewrite the fixture's `.spirolorc.jsonc` with `rules` merged into its `rules` block and
+/// `top` merged into its top level.
+fn amend_config(root: &Path, rules: &serde_json::Value, top: &serde_json::Value) {
+    let path = root.join(".spirolorc.jsonc");
+    let mut config: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    for (name, value) in rules.as_object().unwrap() {
+        config["rules"][name] = value.clone();
+    }
+    for (name, value) in top.as_object().unwrap() {
+        config[name] = value.clone();
+    }
+    std::fs::write(path, config.to_string()).unwrap();
+}
+
+#[test]
+fn a_config_entry_spirolo_ignores_is_a_note_in_the_human_view() {
+    let root = untracked_skips("config-ignored-human");
+    amend_config(
+        &root,
+        &serde_json::json!({ "weak-assertions": "warn", GATING_RULE: "warning" }),
+        &serde_json::json!({}),
+    );
+
+    let output = spirolo()
+        .args(["check", "--all"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains(".spirolorc.jsonc: rules."))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            format!(
+                " note   .spirolorc.jsonc: rules.\"{GATING_RULE}\" is \"warning\", not error, warn \
+                 or info; the rule keeps its default"
+            ),
+            " note   .spirolorc.jsonc: rules.\"weak-assertions\" names no rule; it was ignored"
+                .to_owned(),
+        ],
+        "{stdout}"
+    );
+}
+
+#[test]
+fn each_ignored_config_entry_is_one_json_diagnostic_and_the_exit_code_holds() {
+    let root = untracked_skips("config-ignored-json");
+    // The skips gate, so the exit code compared below is 1, not the trivial 0.
+    amend_config(
+        &root,
+        &serde_json::json!({ GATING_RULE: "error" }),
+        &serde_json::json!({}),
+    );
+    let check = |root: &Path| {
+        let output = spirolo()
+            .args(["check", "--all", "--format", "json"])
+            .arg(root)
+            .output()
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code(), json)
+    };
+    let (code_before, before) = check(&root);
+    assert_eq!(code_before, Some(1));
+
+    // One entry of each kind the reader ignores, none of which changes what the run does.
+    amend_config(
+        &root,
+        &serde_json::json!({
+            "weak-assertions": "warn",
+            "handler-drift": "warning",
+            GATING_RULE: { "severity": "error", "maxratio": 0.1 },
+            "gate-truth": true,
+            "duplicate-test": { "severity": "info", "maxRatio": "0.1" },
+        }),
+        &serde_json::json!({
+            "dataLayers": [],
+            "inputs": { "coverage": "lcov.info" },
+            "handlers": "src/mocks/**",
+            "claims": ["docs/A.md", 7],
+            "env": { "PORT": 8080 },
+        }),
+    );
+    let (code_after, after) = check(&root);
+
+    assert_eq!(
+        code_after, code_before,
+        "ignored entries change no exit code"
+    );
+    assert_eq!(after["findings"], before["findings"]);
+    let ignored: Vec<&str> = after["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "spirolorc_ignored")
+        .map(|d| d["message"].as_str().unwrap())
+        .collect();
+    let paths = [
+        "rules.\"weak-assertions\" ",
+        "rules.\"handler-drift\" ",
+        "rules.\"dead-skip\".maxratio ",
+        "rules.\"gate-truth\" ",
+        "rules.\"duplicate-test\".maxRatio ",
+        "dataLayers ",
+        "inputs.coverage ",
+        "handlers ",
+        "claims[1] ",
+        "env.PORT ",
+    ];
+    assert_eq!(ignored.len(), paths.len(), "{ignored:#?}");
+    for path in paths {
+        assert_eq!(
+            ignored
+                .iter()
+                .filter(|message| message.contains(path))
+                .count(),
+            1,
+            "one diagnostic names {path}: {ignored:#?}"
+        );
+    }
+}
+
 // ------------------------------------------------------------------------------- exit codes
 
 #[test]

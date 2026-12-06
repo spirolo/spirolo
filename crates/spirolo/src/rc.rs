@@ -7,13 +7,17 @@
 //! feed the rules. Every key `spirolo init` writes — `handlers`, `inputs`, `dataLayer`,
 //! `dataLayerScope`, `urlSources`, `claims`, `env`, `rules` — is read here, so the config is
 //! not partly decorative. A file that does not parse never aborts the run: it becomes one
-//! diagnostic carrying the parser's line and column, and the run falls back to defaults.
+//! diagnostic carrying the parser's line and column, and the run falls back to defaults. An
+//! entry the reader does not take (an unknown key or rule name, a value of the wrong type or
+//! spelling) is one `spirolorc_ignored` warning naming its key path, and the run goes on with
+//! the rest.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use jsonc_parser::errors::ParseError;
-use jsonc_parser::{parse_to_value, JsonArray, JsonObject, JsonValue, ParseOptions};
+use jsonc_parser::{parse_to_value, JsonObject, JsonValue, ParseOptions};
 use spirolo_model::{Diagnostic, Severity, Span};
 use spirolo_rules::{ClaimDocument, Config, RuleConfig, Severity as RuleSeverity};
 
@@ -67,8 +71,8 @@ pub fn load_path(path: &Path) -> (Rc, Vec<Diagnostic>) {
         // `glob_invalid` diagnostic per such glob, naming this file, while building its
         // matcher (see `BuildOptions::handler_globs_source`).
         Ok(value) => {
-            let mut rc = from_value(value);
-            let diagnostics = reject_hygiene_error(&mut rc.config, &name);
+            let (mut rc, mut diagnostics) = from_value(value, &name);
+            diagnostics.extend(reject_hygiene_error(&mut rc.config, &name));
             (rc, diagnostics)
         }
         Err(error) => (
@@ -126,73 +130,270 @@ pub fn read_claim_documents(root: &Path, claims: &[String]) -> Vec<ClaimDocument
 }
 
 /// Read the config out of a parsed value: `handlers` feeds the model, the rest feeds the
-/// rules. A non-array where a list is expected, or a non-string element, is ignored
-/// rather than guessed at. Takes the value by value so nested objects (`env`, `rules`) can
-/// be moved out and iterated.
-fn from_value(value: Option<JsonValue<'_>>) -> Rc {
+/// rules. Every entry the reader does not take, a key it does not know or a value of the
+/// wrong type or spelling, is one `spirolorc_ignored` warning rather than a guess. Takes the
+/// value by value so nested objects (`env`, `rules`) can be moved out and iterated.
+fn from_value(value: Option<JsonValue<'_>>, file: &str) -> (Rc, Vec<Diagnostic>) {
     let mut rc = Rc::default();
-    let Some(JsonValue::Object(mut object)) = value else {
-        return rc;
+    let mut ignored = Ignored::new(file);
+    let mut object = match value {
+        None => return (rc, ignored.diagnostics),
+        Some(JsonValue::Object(object)) => object,
+        Some(other) => {
+            ignored.push(
+                "the config",
+                &format!("is {}, not an object; it was ignored", kind(&other)),
+            );
+            return (rc, ignored.diagnostics);
+        }
     };
-    rc.handler_globs = string_array(object.take_array("handlers"));
-    if let Some(mut inputs) = object.take_object("inputs") {
-        rc.mutation_globs = string_array(inputs.take_array("mutation"));
-        rc.churn_file = inputs
-            .take_string("churn")
-            .map(std::borrow::Cow::into_owned);
+    rc.handler_globs = ignored.string_list(&mut object, "", "handlers");
+    if let Some(mut inputs) = ignored.object(&mut object, "inputs") {
+        rc.mutation_globs = ignored.string_list(&mut inputs, "inputs", "mutation");
+        rc.churn_file = ignored
+            .string(&mut inputs, "inputs", "churn", "it was ignored")
+            .map(Cow::into_owned);
+        ignored.unknown_keys("inputs", inputs);
     }
-    rc.config.data_layer = string_array(object.take_array("dataLayer"));
-    rc.config.data_layer_scope = string_array(object.take_array("dataLayerScope"));
-    rc.config.url_sources = string_array(object.take_array("urlSources"));
-    rc.config.claims = string_array(object.take_array("claims"));
-    rc.config.env = string_map(object.take_object("env"));
-    rc.config.rules = rules_map(object.take_object("rules"));
-    rc
+    rc.config.data_layer = ignored.string_list(&mut object, "", "dataLayer");
+    rc.config.data_layer_scope = ignored.string_list(&mut object, "", "dataLayerScope");
+    rc.config.url_sources = ignored.string_list(&mut object, "", "urlSources");
+    rc.config.claims = ignored.string_list(&mut object, "", "claims");
+    rc.config.env = string_map(ignored.object(&mut object, "env"), &mut ignored);
+    rc.config.rules = rules_map(ignored.object(&mut object, "rules"), &mut ignored);
+    ignored.unknown_keys("", object);
+    (rc, ignored.diagnostics)
 }
 
-/// The string elements of an optional JSON array, dropping non-strings.
-fn string_array(array: Option<JsonArray<'_>>) -> Vec<String> {
-    let Some(array) = array else {
-        return Vec::new();
+/// The key path of `name` inside the object at `parent` (`""` for the top level), as a
+/// warning names it: `inputs.churn`, `rules."dead-skip"`. A key that is not a plain word is
+/// quoted, so a rule name reads as the string the config spells.
+fn key_path(parent: &str, name: &str) -> String {
+    let plain = name
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let key = if plain {
+        name.to_owned()
+    } else {
+        format!("{name:?}")
     };
-    array
-        .into_iter()
-        .filter_map(|element| match element {
-            JsonValue::String(text) => Some(text.into_owned()),
-            _ => None,
-        })
-        .collect()
+    if parent.is_empty() {
+        key
+    } else {
+        format!("{parent}.{key}")
+    }
 }
 
-/// A `{ name: value }` object as a sorted map, keeping only string values (`env` assumes a
-/// string per variable).
-fn string_map(object: Option<JsonObject<'_>>) -> BTreeMap<String, String> {
+/// What a JSON value is, as a warning names it: `a string`, `null`.
+const fn kind(value: &JsonValue<'_>) -> &'static str {
+    match value {
+        JsonValue::String(_) => "a string",
+        JsonValue::Number(_) => "a number",
+        JsonValue::Boolean(_) => "a boolean",
+        JsonValue::Object(_) => "an object",
+        JsonValue::Array(_) => "a list",
+        JsonValue::Null => "null",
+    }
+}
+
+/// The entries of an object in key order, so two runs warn about them in the same order.
+fn sorted(object: JsonObject<'_>) -> Vec<(Cow<'_, str>, JsonValue<'_>)> {
+    let mut entries: Vec<_> = object.into_iter().collect();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
+}
+
+/// One `spirolorc_ignored` warning per entry of the config Spirolo does not read, naming the
+/// entry's key path and what was wrong with it. A warning, not an error: the run goes on with
+/// what could be read, and `check` exits as it would without the entry.
+struct Ignored<'f> {
+    file: &'f str,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl<'f> Ignored<'f> {
+    const fn new(file: &'f str) -> Self {
+        Self {
+            file,
+            diagnostics: Vec::new(),
+        }
+    }
+
+    /// Say that the entry at `path` was not read, and why.
+    fn push(&mut self, path: &str, why: &str) {
+        self.diagnostics.push(Diagnostic {
+            code: "spirolorc_ignored".to_owned(),
+            severity: Severity::Warning,
+            file: Some(self.file.to_owned()),
+            span: None,
+            message: format!("{}: {path} {why}", self.file),
+        });
+    }
+
+    /// The object at `name`, taken out of the top level. A value there that is not an
+    /// object is named and ignored.
+    fn object<'a>(&mut self, object: &mut JsonObject<'a>, name: &str) -> Option<JsonObject<'a>> {
+        match object.take(name)? {
+            JsonValue::Object(found) => Some(found),
+            other => {
+                self.push(
+                    &key_path("", name),
+                    &format!("is {}, not an object; it was ignored", kind(&other)),
+                );
+                None
+            }
+        }
+    }
+
+    /// The strings of the list at `name`, taken out of the object at `parent`. A value there
+    /// that is not a list, or an element that is not a string, is named and ignored.
+    fn string_list(
+        &mut self,
+        object: &mut JsonObject<'_>,
+        parent: &str,
+        name: &str,
+    ) -> Vec<String> {
+        let path = key_path(parent, name);
+        match object.take(name) {
+            None => Vec::new(),
+            Some(JsonValue::Array(array)) => array
+                .into_iter()
+                .enumerate()
+                .filter_map(|(index, element)| match element {
+                    JsonValue::String(text) => Some(text.into_owned()),
+                    other => {
+                        self.push(
+                            &format!("{path}[{index}]"),
+                            &format!("is {}, not a string; it was ignored", kind(&other)),
+                        );
+                        None
+                    }
+                })
+                .collect(),
+            Some(other) => {
+                self.push(
+                    &path,
+                    &format!("is {}, not a list; it was ignored", kind(&other)),
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    /// The string at `name`, taken out of the object at `parent`. A value there that is not
+    /// a string is named, with the `consequence` of ignoring it.
+    fn string<'a>(
+        &mut self,
+        object: &mut JsonObject<'a>,
+        parent: &str,
+        name: &str,
+        consequence: &str,
+    ) -> Option<Cow<'a, str>> {
+        match object.take(name)? {
+            JsonValue::String(text) => Some(text),
+            other => {
+                self.push(
+                    &key_path(parent, name),
+                    &format!("is {}, not a string; {consequence}", kind(&other)),
+                );
+                None
+            }
+        }
+    }
+
+    /// The severity `text` spells, or `None` and a warning that the rule whose severity is
+    /// at `path` keeps its default.
+    fn severity(&mut self, path: &str, text: &str) -> Option<RuleSeverity> {
+        let severity = RuleSeverity::parse(text);
+        if severity.is_none() {
+            self.push(
+                path,
+                &format!("is {text:?}, not error, warn or info; the rule keeps its default"),
+            );
+        }
+        severity
+    }
+
+    /// The `maxRatio` of the rule entry at `parent`, taken out of it. A value that is not a
+    /// number, or a number Rust does not read as one (`0x1`, which JSONC allows), is named
+    /// and the rule keeps its default.
+    fn max_ratio(&mut self, entry: &mut JsonObject<'_>, parent: &str) -> Option<f64> {
+        let path = key_path(parent, "maxRatio");
+        match entry.take("maxRatio")? {
+            JsonValue::Number(number) => {
+                let ratio = number.parse().ok();
+                if ratio.is_none() {
+                    self.push(
+                        &path,
+                        &format!("is {number}, not a decimal number; the rule keeps its default"),
+                    );
+                }
+                ratio
+            }
+            other => {
+                self.push(
+                    &path,
+                    &format!(
+                        "is {}, not a number; the rule keeps its default",
+                        kind(&other)
+                    ),
+                );
+                None
+            }
+        }
+    }
+
+    /// One warning per key still in the object at `parent` once the keys Spirolo reads are
+    /// taken out of it.
+    fn unknown_keys(&mut self, parent: &str, object: JsonObject<'_>) {
+        for (name, _) in sorted(object) {
+            self.push(
+                &key_path(parent, &name),
+                "is not a key Spirolo reads; it was ignored",
+            );
+        }
+    }
+}
+
+/// The `env` block as a sorted map of variable to assumed value. A value that is not a
+/// string is named and ignored.
+fn string_map(object: Option<JsonObject<'_>>, ignored: &mut Ignored) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
-    let Some(object) = object else {
-        return map;
-    };
-    for (name, value) in object {
+    for (name, value) in object.map_or_default(sorted) {
         if let JsonValue::String(value) = value {
             map.insert(name.into_owned(), value.into_owned());
+        } else {
+            ignored.push(
+                &key_path("env", &name),
+                &format!("is {}, not a string; it was ignored", kind(&value)),
+            );
         }
     }
     map
 }
 
 /// The `rules` block: each entry a bare severity string or an object with `severity` and
-/// options (`maxRatio`). An entry that is neither is dropped.
-fn rules_map(object: Option<JsonObject<'_>>) -> BTreeMap<String, RuleConfig> {
+/// options (`maxRatio`). A name no rule has, a severity other than `error`, `warn` or `info`,
+/// an unknown option, or an entry that is neither a string nor an object is named and left
+/// out, so the rule keeps its default.
+fn rules_map(
+    object: Option<JsonObject<'_>>,
+    ignored: &mut Ignored,
+) -> BTreeMap<String, RuleConfig> {
     let mut map = BTreeMap::new();
-    let Some(object) = object else {
-        return map;
-    };
-    for (name, value) in object {
-        let name = name.into_owned();
+    for (name, value) in object.map_or_default(sorted) {
+        let path = key_path("rules", &name);
+        if spirolo_rules::rule_named(&name).is_none() {
+            ignored.push(&path, "names no rule; it was ignored");
+            continue;
+        }
         match value {
             JsonValue::String(text) => {
-                if let Some(severity) = RuleSeverity::parse(text.as_ref()) {
+                if let Some(severity) = ignored.severity(&path, &text) {
                     map.insert(
-                        name,
+                        name.into_owned(),
                         RuleConfig {
                             severity: Some(severity),
                             max_ratio: None,
@@ -201,19 +402,26 @@ fn rules_map(object: Option<JsonObject<'_>>) -> BTreeMap<String, RuleConfig> {
                 }
             }
             JsonValue::Object(mut entry) => {
-                let severity = entry
-                    .take_string("severity")
-                    .and_then(|text| RuleSeverity::parse(text.as_ref()));
-                let max_ratio = entry.take_number("maxRatio").and_then(|n| n.parse().ok());
+                let severity = ignored
+                    .string(&mut entry, &path, "severity", "the rule keeps its default")
+                    .and_then(|text| ignored.severity(&key_path(&path, "severity"), &text));
+                let max_ratio = ignored.max_ratio(&mut entry, &path);
+                ignored.unknown_keys(&path, entry);
                 map.insert(
-                    name,
+                    name.into_owned(),
                     RuleConfig {
                         severity,
                         max_ratio,
                     },
                 );
             }
-            _ => {}
+            other => ignored.push(
+                &path,
+                &format!(
+                    "is {}, not a severity or an object; it was ignored",
+                    kind(&other)
+                ),
+            ),
         }
     }
     map
@@ -248,8 +456,9 @@ fn reject_hygiene_error(config: &mut Config, file: &str) -> Vec<Diagnostic> {
     diagnostics
 }
 
-/// Whether `name` is a rule in the `hygiene` family, so its `error` override is refused. An
-/// unknown rule name is not hygiene, so a typo is left for the "no such rule" path to catch.
+/// Whether `name` is a rule in the `hygiene` family, so its `error` override is refused. A
+/// name no rule has never reaches here: `rules_map` has already left it out with a
+/// `spirolorc_ignored` warning.
 fn is_hygiene_rule(name: &str) -> bool {
     spirolo_rules::rule_named(name)
         .is_some_and(|rule| rule.family() == spirolo_rules::Family::Hygiene)
@@ -271,11 +480,16 @@ fn parse_diagnostic(source: &str, error: &ParseError, file: &str) -> Diagnostic 
 mod tests {
     use super::{from_value, Rc};
     use jsonc_parser::{parse_to_value, ParseOptions};
+    use spirolo_model::{Diagnostic, Severity};
     use spirolo_rules::Severity as RuleSeverity;
 
-    fn rc(source: &str) -> Rc {
+    fn read(source: &str) -> (Rc, Vec<Diagnostic>) {
         let value = parse_to_value(source, &ParseOptions::default()).unwrap();
-        from_value(value)
+        from_value(value, ".spirolorc.jsonc")
+    }
+
+    fn rc(source: &str) -> Rc {
+        read(source).0
     }
 
     fn globs(source: &str) -> Vec<String> {
@@ -433,5 +647,189 @@ mod tests {
         assert_eq!(weak.max_ratio, Some(0.08));
         let skip = config.rules.get("dead-skip").unwrap();
         assert_eq!(skip.severity, Some(RuleSeverity::Info));
+    }
+
+    /// The `spirolorc_ignored` messages reading `source` yields, after checking each is a
+    /// warning naming the config file.
+    fn ignored(source: &str) -> Vec<String> {
+        let value = parse_to_value(source, &ParseOptions::default()).unwrap();
+        let (_, diagnostics) = from_value(value, ".spirolorc.jsonc");
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| {
+                assert_eq!(diagnostic.code, "spirolorc_ignored");
+                assert_eq!(diagnostic.severity, Severity::Warning);
+                assert_eq!(diagnostic.file.as_deref(), Some(".spirolorc.jsonc"));
+                assert_eq!(diagnostic.span, None);
+                diagnostic.message
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_unknown_top_level_key_is_named() {
+        assert_eq!(
+            ignored(r#"{ "handlers": [], "dataLayers": ["@/api"] }"#),
+            [".spirolorc.jsonc: dataLayers is not a key Spirolo reads; it was ignored"]
+        );
+    }
+
+    #[test]
+    fn an_unknown_key_inside_inputs_is_named_with_its_parent() {
+        assert_eq!(
+            ignored(r#"{ "inputs": { "churn": "churn.numstat", "coverage": "lcov.info" } }"#),
+            [".spirolorc.jsonc: inputs.coverage is not a key Spirolo reads; it was ignored"]
+        );
+    }
+
+    #[test]
+    fn a_rule_name_no_rule_has_is_named_and_left_out_of_the_config() {
+        let source = r#"{ "rules": { "weak-assertions": "error", "dead-skip": "warn" } }"#;
+        assert_eq!(
+            ignored(source),
+            [r#".spirolorc.jsonc: rules."weak-assertions" names no rule; it was ignored"#]
+        );
+        let value = parse_to_value(source, &ParseOptions::default()).unwrap();
+        let rules = from_value(value, ".spirolorc.jsonc").0.config.rules;
+        assert_eq!(rules.keys().collect::<Vec<_>>(), ["dead-skip"]);
+    }
+
+    #[test]
+    fn a_severity_spirolo_does_not_know_is_named_and_the_rule_keeps_its_default() {
+        assert_eq!(
+            ignored(
+                r#"{ "rules": {
+                    "dead-skip": "warning",
+                    "weak-assertion": { "severity": "Error", "maxRatio": 0.1 }
+                } }"#
+            ),
+            [
+                r#".spirolorc.jsonc: rules."dead-skip" is "warning", not error, warn or info; the rule keeps its default"#,
+                r#".spirolorc.jsonc: rules."weak-assertion".severity is "Error", not error, warn or info; the rule keeps its default"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unknown_rule_option_is_named_with_its_rule() {
+        assert_eq!(
+            ignored(
+                r#"{ "rules": { "weak-assertion": { "severity": "warn", "max_ratio": 0.1 } } }"#
+            ),
+            [
+                r#".spirolorc.jsonc: rules."weak-assertion".max_ratio is not a key Spirolo reads; it was ignored"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_list_where_a_list_is_expected_is_named() {
+        assert_eq!(
+            ignored(r#"{ "handlers": "src/mocks/**", "inputs": { "mutation": null } }"#),
+            [
+                ".spirolorc.jsonc: handlers is a string, not a list; it was ignored",
+                ".spirolorc.jsonc: inputs.mutation is null, not a list; it was ignored",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_element_that_is_not_a_string_is_named_by_its_index() {
+        assert_eq!(
+            ignored(r#"{ "claims": ["docs/A.md", 7, "docs/B.md", { "path": "docs/C.md" }] }"#),
+            [
+                ".spirolorc.jsonc: claims[1] is a number, not a string; it was ignored",
+                ".spirolorc.jsonc: claims[3] is an object, not a string; it was ignored",
+            ]
+        );
+    }
+
+    #[test]
+    fn an_env_value_that_is_not_a_string_is_named_by_its_variable() {
+        assert_eq!(
+            ignored(r#"{ "env": { "API_VERSION": "v1", "PORT": 8080 } }"#),
+            [".spirolorc.jsonc: env.PORT is a number, not a string; it was ignored"]
+        );
+    }
+
+    #[test]
+    fn a_rule_entry_that_is_neither_a_severity_nor_an_object_is_named() {
+        assert_eq!(
+            ignored(r#"{ "rules": { "dead-skip": true } }"#),
+            [
+                r#".spirolorc.jsonc: rules."dead-skip" is a boolean, not a severity or an object; it was ignored"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_max_ratio_that_is_not_a_number_is_named_and_the_rule_keeps_its_default() {
+        assert_eq!(
+            ignored(r#"{ "rules": { "weak-assertion": { "maxRatio": "0.1" } } }"#),
+            [
+                r#".spirolorc.jsonc: rules."weak-assertion".maxRatio is a string, not a number; the rule keeps its default"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_that_is_not_an_object_where_an_object_is_expected_is_named() {
+        assert_eq!(
+            ignored(r#"{ "inputs": ["mutation.json"], "env": "API_VERSION=v1", "rules": null }"#),
+            [
+                ".spirolorc.jsonc: inputs is a list, not an object; it was ignored",
+                ".spirolorc.jsonc: env is a string, not an object; it was ignored",
+                ".spirolorc.jsonc: rules is null, not an object; it was ignored",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_that_is_not_a_string_where_a_string_is_expected_is_named() {
+        assert_eq!(
+            ignored(
+                r#"{
+                    "inputs": { "churn": ["churn.numstat"] },
+                    "rules": { "dead-skip": { "severity": 2 } }
+                }"#
+            ),
+            [
+                ".spirolorc.jsonc: inputs.churn is a list, not a string; it was ignored",
+                r#".spirolorc.jsonc: rules."dead-skip".severity is a number, not a string; the rule keeps its default"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_max_ratio_written_as_a_hexadecimal_number_is_named() {
+        // JSONC as `jsonc-parser` reads it accepts `0x1`; a ratio cannot be read from it.
+        assert_eq!(
+            ignored(r#"{ "rules": { "weak-assertion": { "maxRatio": 0x1 } } }"#),
+            [
+                r#".spirolorc.jsonc: rules."weak-assertion".maxRatio is 0x1, not a decimal number; the rule keeps its default"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_config_that_is_not_an_object_is_named_and_an_empty_one_is_not() {
+        assert_eq!(
+            ignored(r#"["handlers"]"#),
+            [".spirolorc.jsonc: the config is a list, not an object; it was ignored"]
+        );
+        assert!(ignored("").is_empty());
+        assert!(ignored("{}").is_empty());
+    }
+
+    #[test]
+    fn the_entries_of_one_object_are_named_in_key_order() {
+        // The parser hands objects over as hash maps: six keys written in reverse come out in
+        // key order by chance once in 720 runs.
+        assert_eq!(
+            ignored(r#"{ "env": { "F": 6, "E": 5, "D": 4, "C": 3, "B": 2, "A": 1 } }"#),
+            ["A", "B", "C", "D", "E", "F"].map(|name| format!(
+                ".spirolorc.jsonc: env.{name} is a number, not a string; it was ignored"
+            ))
+        );
     }
 }
