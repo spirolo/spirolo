@@ -88,6 +88,11 @@ fn exchange(messages: &[Value]) -> Vec<Value> {
 }
 
 fn exchange_raw(input: &str) -> Vec<Value> {
+    exchange_bytes(input.as_bytes())
+}
+
+/// Send bytes that need not be UTF-8, close stdin, and return every response line.
+fn exchange_bytes(input: &[u8]) -> Vec<Value> {
     let output = Command::cargo_bin("spirolo")
         .unwrap()
         .arg("mcp")
@@ -463,6 +468,22 @@ fn malformed_json_is_a_parse_error_and_the_next_request_still_succeeds() {
     );
     assert_eq!(responses[1]["id"], 1);
     assert_eq!(responses[1]["result"]["serverInfo"]["name"], "spirolo");
+}
+
+#[test]
+fn a_line_that_is_not_utf8_is_a_parse_error_and_the_next_request_still_succeeds() {
+    // Invalid bytes outside any string, then inside the method name of a request.
+    let mut input = b"\xff\xfe{\"jsonrpc\":\"2.0\"}\xc3\n".to_vec();
+    input.extend(b"{\"jsonrpc\":\"2.0\", \"id\":2, \"method\":\"ping\xff\"}\n");
+    input.extend(format!("{}\n", initialize()).bytes());
+    let responses = exchange_bytes(&input);
+    let parse_error =
+        json!({"jsonrpc":"2.0", "id":null, "error":{"code":-32700, "message":"Parse error"}});
+    assert_eq!(responses.len(), 3);
+    assert_eq!(responses[0], parse_error);
+    assert_eq!(responses[1], parse_error);
+    assert_eq!(responses[2]["id"], 1);
+    assert_eq!(responses[2]["result"]["serverInfo"]["name"], "spirolo");
 }
 
 #[test]

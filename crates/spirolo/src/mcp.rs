@@ -14,9 +14,9 @@ use serde_json::{json, Value};
 pub fn serve() -> u8 {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
+    for line in stdin.lock().split(b'\n') {
         let response = match line {
-            Ok(line) => serde_json::from_str::<Value>(&line).map_or_else(
+            Ok(line) => serde_json::from_slice::<Value>(&line).map_or_else(
                 |_| Some(error(&Value::Null, -32700, "Parse error")),
                 |request| respond(&request),
             ),
