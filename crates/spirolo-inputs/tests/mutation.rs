@@ -398,6 +398,48 @@ fn a_test_file_whose_tests_are_not_an_array_is_skipped_with_one_diagnostic_and_o
     );
 }
 
+/// Per-test data is read from the tests that were kept: a report whose only test was
+/// skipped has none, and says so beside the warning for the skipped test.
+#[test]
+fn a_report_whose_only_test_was_skipped_has_no_per_test_data() {
+    let report = r#"{"files": {}, "testFiles": {"src/add.test.ts": {"tests": [{"id": "t0"}]}}}"#;
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(tables.tests, vec![]);
+    assert!(!tables.reports[0].per_test_data);
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            record_skipped(
+                "test 0 (id `t0`) of test file `src/add.test.ts` is not readable and was \
+                 skipped: missing field `name`"
+            ),
+            no_per_test(),
+        ]
+    );
+}
+
+/// Bail is inferred from the mutants that were kept. A skipped mutant killed by two tests
+/// would have shown the kill sets whole; without it the kept rows look bailed, and the
+/// report says so beside the warning for the skipped mutant.
+#[test]
+fn bail_is_inferred_from_the_mutants_that_were_kept() {
+    let mutants = [
+        mutant("0", "Killed", &["t0", "t1"], &["t0"]),
+        r#"{"id": "1", "status": "Killed", "coveredBy": ["t0", "t1"], "killedBy": ["t0", "t1"]}"#
+            .to_owned(),
+    ]
+    .join(",");
+
+    let (bail, codes) = bail_and_codes(&report_with("", &mutants));
+
+    assert_eq!(bail, Bail::Inferred);
+    assert_eq!(
+        codes,
+        ["mutation_record_unreadable", "mutation_report_bailed"]
+    );
+}
+
 #[test]
 fn each_status_the_schema_names_is_read_and_one_it_does_not_name_reads_as_pending() {
     let statuses = [
