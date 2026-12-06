@@ -203,6 +203,31 @@ fn a_run_file_whose_tests_are_out_of_order_reads_back_into_sorted_rows() {
 }
 
 #[test]
+fn two_attempts_of_one_test_are_written_in_attempt_order_and_read_back_with_their_numbers() {
+    let attempt = |attempt, outcome| Run {
+        attempt,
+        ..run(
+            "src/cart.test.ts",
+            &["cart", "adds an item"],
+            outcome,
+            None,
+            None,
+        )
+    };
+    let rows = [
+        attempt(1, RunOutcome::Passed),
+        attempt(0, RunOutcome::Failed),
+    ];
+
+    let file = RunFile::new(&context(), &rows);
+    let tables = read_run_file(".spirolo/runs/run-1.json", file.to_json().as_bytes(), &[]);
+
+    let written: Vec<u32> = file.tests.iter().map(|test| test.attempt).collect();
+    assert_eq!(written, vec![0, 1]);
+    assert_eq!(tables.runs, vec![rows[1].clone(), rows[0].clone()]);
+}
+
+#[test]
 fn a_run_without_a_runner_home_is_written_without_that_key_and_reads_back_without_one() {
     let context = RunContext {
         runner_home: None,
