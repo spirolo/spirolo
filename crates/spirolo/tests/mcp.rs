@@ -88,6 +88,11 @@ fn exchange(messages: &[Value]) -> Vec<Value> {
 }
 
 fn exchange_raw(input: &str) -> Vec<Value> {
+    exchange_bytes(input.as_bytes())
+}
+
+/// Send bytes that need not be UTF-8, close stdin, and return every response line.
+fn exchange_bytes(input: &[u8]) -> Vec<Value> {
     let output = Command::cargo_bin("spirolo")
         .unwrap()
         .arg("mcp")
@@ -466,6 +471,41 @@ fn malformed_json_is_a_parse_error_and_the_next_request_still_succeeds() {
 }
 
 #[test]
+fn a_line_that_is_not_utf8_is_a_parse_error_and_the_next_request_still_succeeds() {
+    // Invalid bytes outside any string, then inside the method name of a request.
+    let mut input = b"\xff\xfe{\"jsonrpc\":\"2.0\"}\xc3\n".to_vec();
+    input.extend(b"{\"jsonrpc\":\"2.0\", \"id\":2, \"method\":\"ping\xff\"}\n");
+    input.extend(format!("{}\n", initialize()).bytes());
+    let responses = exchange_bytes(&input);
+    let parse_error =
+        json!({"jsonrpc":"2.0", "id":null, "error":{"code":-32700, "message":"Parse error"}});
+    assert_eq!(responses.len(), 3);
+    assert_eq!(responses[0], parse_error);
+    assert_eq!(responses[1], parse_error);
+    assert_eq!(responses[2]["id"], 1);
+    assert_eq!(responses[2]["result"]["serverInfo"]["name"], "spirolo");
+}
+
+#[test]
+fn blank_lines_get_no_response_and_the_next_request_still_succeeds() {
+    let ping = json!({"jsonrpc":"2.0", "id":2, "method":"ping"});
+    let responses = exchange_raw(&format!("{}\n\n   \n\r\n\t\n{ping}\n", initialize()));
+    assert_eq!(responses.len(), 2, "{responses:?}");
+    assert_eq!(responses[0]["id"], 1);
+    assert_eq!(responses[0]["result"]["serverInfo"]["name"], "spirolo");
+    assert_eq!(responses[1], json!({"jsonrpc":"2.0", "id":2, "result":{}}));
+}
+
+#[test]
+fn a_request_whose_id_is_null_is_answered_as_a_request() {
+    let responses = exchange(&[json!({"jsonrpc":"2.0", "id":null, "method":"ping"})]);
+    assert_eq!(
+        responses,
+        [json!({"jsonrpc":"2.0", "id":null, "result":{}})]
+    );
+}
+
+#[test]
 fn requests_that_are_not_json_rpc_are_invalid_and_the_next_request_still_succeeds() {
     let invalid = |id: Value| json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32600, "message":"Invalid Request"}});
     let responses = exchange(&[
@@ -665,4 +705,23 @@ fn a_client_that_stops_reading_ends_the_session_quietly() {
         .unwrap();
     assert_eq!(child.wait().unwrap().code(), Some(0), "{stderr}");
     assert_eq!(stderr, "");
+}
+
+/// Unlike a line the server cannot parse, a stdin that cannot be read ends the session.
+/// Reading a directory fails with an error on every read.
+#[cfg(unix)]
+#[test]
+fn a_stdin_that_cannot_be_read_ends_the_session_with_exit_2() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_spirolo"))
+        .arg("mcp")
+        .stdin(std::fs::File::open(env!("CARGO_MANIFEST_DIR")).unwrap())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        stderr.starts_with("spirolo mcp: cannot read stdin: "),
+        "{stderr}"
+    );
 }

@@ -19,7 +19,9 @@ Configure an MCP client to launch the installed binary with `args: ["mcp"]`:
 
 The server reads one JSON-RPC 2.0 message per line on stdin and flushes each reply to
 stdout. Logs go to stderr. It supports initialization, `tools/list`, `tools/call`, and
-`ping`; notifications receive no reply. Closing stdin stops the server.
+`ping`; notifications (messages without an `id` member) receive no reply, while a request
+whose `id` is `null` is answered under that `null` id. A blank line, or one holding only
+whitespace, is skipped without a reply. Closing stdin stops the server.
 
 | Tool | Arguments | CLI JSON counterpart |
 |---|---|---|
@@ -40,7 +42,8 @@ finding carries `rule_status`, the rule's verdict in the embedded status table (
 filter. The status document is the complete embedded measurement table.
 
 Unknown methods return JSON-RPC error `-32601`. Unknown tools and invalid tool arguments
-return `-32602`; malformed JSON returns `-32700`, and invalid requests return `-32600`.
+return `-32602`; malformed JSON and a line that is not valid UTF-8 return `-32700` with
+`"id": null`, and invalid requests return `-32600`.
 Analysis failures, such as a missing project or unknown finding id, return a text block
 with `isError: true`. These errors leave the server available for the next request.
 
