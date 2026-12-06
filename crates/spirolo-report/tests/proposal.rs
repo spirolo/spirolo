@@ -197,3 +197,27 @@ fn without_a_proposal_the_json_finding_has_no_proposal_key() {
         doc["findings"][0]
     );
 }
+
+#[test]
+fn a_proposal_naming_a_title_with_control_characters_prints_them_as_visible_escapes() {
+    let findings = [finding(
+        "duplicate-test",
+        Some(Proposal::Merge {
+            from: "a\u{1b}[31m\t\u{202e} (src/a.test.ts:4)".to_owned(),
+            into: "b (src/a.test.ts:9)".to_owned(),
+        }),
+    )];
+    let human = spirolo_report::render_check_human(
+        &Model::default(),
+        Duration::from_millis(1),
+        &ran(),
+        &findings,
+    );
+    let agent = spirolo_report::render_check_agent(&findings);
+    for view in [human, agent] {
+        assert!(
+            view.contains("merge a\\u{1b}[31m\\u{9}\\u{202e} (src/a.test.ts:4) into b"),
+            "no escaped proposal in:\n{view}"
+        );
+    }
+}

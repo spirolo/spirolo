@@ -2,6 +2,9 @@
 //! handler patterns, messages), so a character that would steer the reader's terminal is
 //! written as a visible escape instead, and every other character passes as it is.
 
+use std::time::Duration;
+
+use spirolo_model::{Diagnostic, Model, Severity};
 use spirolo_report::escape_controls;
 
 #[test]
@@ -45,4 +48,65 @@ fn printable_text_passes_unchanged() {
     ] {
         assert_eq!(escape_controls(text), text);
     }
+}
+
+/// A diagnostic with `code` and `severity` whose message holds ESC, a tab and U+202E.
+fn diagnostic(code: &str, severity: Severity) -> Diagnostic {
+    Diagnostic {
+        code: code.to_owned(),
+        severity,
+        file: None,
+        span: None,
+        message: format!("{code} at src/p\u{1b}[31m\t\u{202e}q"),
+    }
+}
+
+#[test]
+fn the_check_view_prints_run_notes_and_the_resolution_warning_as_visible_escapes() {
+    let mut model = Model::default();
+    model.diagnostics = vec![
+        diagnostic("spirolorc_ignored", Severity::Warning),
+        diagnostic("module_resolution_failed", Severity::Warning),
+        diagnostic("tsconfig_unloadable", Severity::Warning),
+    ];
+    let human = spirolo_report::render_check_human(&model, Duration::ZERO, &[], &[]);
+    assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
+    for code in [
+        "spirolorc_ignored",
+        "module_resolution_failed",
+        "tsconfig_unloadable",
+    ] {
+        assert!(
+            human.contains(&format!("{code} at src/p\\u{{1b}}[31m\\u{{9}}\\u{{202e}}q")),
+            "no escaped {code} line in:\n{human}"
+        );
+    }
+}
+
+#[test]
+fn the_baselined_check_view_prints_a_fallen_entry_as_visible_escapes() {
+    // The file and rule of a fallen entry come from the baseline file the project committed.
+    let diff = spirolo_report::Diff {
+        surfaced: Vec::new(),
+        fallen: vec![spirolo_report::Fallen {
+            file: "src/p\u{1b}[31m\t\u{202e}q.test.ts".to_owned(),
+            rule: "weak\u{1b}[0m".to_owned(),
+            was: 3,
+            now: 1,
+        }],
+        unmatched: 0,
+        total: 1,
+    };
+    let human = spirolo_report::render_check_human_baselined(
+        &Model::default(),
+        Duration::ZERO,
+        &[],
+        &diff,
+        false,
+    );
+    assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
+    assert!(
+        human.contains(" prune  src/p\\u{1b}[31m\\u{9}\\u{202e}q.test.ts weak\\u{1b}[0m fell"),
+        "no escaped prune line in:\n{human}"
+    );
 }

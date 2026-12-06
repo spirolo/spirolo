@@ -16,6 +16,7 @@ use spirolo_rules::{status, Family, Finding, Outcome, Rule, Severity, TestPath};
 
 use crate::baseline::Diff;
 use crate::human::summary_line;
+use crate::terminal::escape_controls;
 
 /// A tally of a run's findings for the closing line and the exit code.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -249,7 +250,7 @@ fn write_run_notes(out: &mut String, model: &Model, options: HumanOptions) {
         if RUN_NOTES.contains(&diagnostic.code.as_str())
             || crate::human::is_resolution_note(diagnostic)
         {
-            let _ = writeln!(out, " note   {}", diagnostic.message);
+            let _ = writeln!(out, " note   {}", escape_controls(&diagnostic.message));
         }
     }
     for rule in options.not_applied {
@@ -475,7 +476,7 @@ fn write_files(out: &mut String, block: &[&Finding], options: HumanOptions) {
             } else {
                 file.as_str()
             };
-            let _ = writeln!(out, "  {path} ({})", rows.len());
+            let _ = writeln!(out, "  {} ({})", escape_controls(path), rows.len());
             for finding in rows.iter().take(row_limit) {
                 write_finding_human(out, finding, true);
             }
@@ -504,23 +505,25 @@ fn write_finding_human(out: &mut String, finding: &Finding, nested: bool) {
     let (indent, location) = if nested {
         ("    ", format!(":{}", finding.location.line))
     } else {
-        ("  ", location(finding))
+        ("  ", escape_controls(&location(finding)).into_owned())
     };
     let _ = writeln!(
         out,
         "{indent}{location} {}{}{}",
-        finding
-            .message
-            .strip_prefix(&format!("{} ", finding.location.file))
-            .unwrap_or(&finding.message),
-        duplicate_locations(finding),
+        escape_controls(
+            finding
+                .message
+                .strip_prefix(&format!("{} ", finding.location.file))
+                .unwrap_or(&finding.message)
+        ),
+        escape_controls(&duplicate_locations(finding)),
         undecided_mark(finding)
     );
     if let Some(proposal) = &finding.proposal {
         let _ = writeln!(
             out,
             "{indent}  → {}",
-            crate::proposal::proposal_line(proposal)
+            escape_controls(&crate::proposal::proposal_line(proposal))
         );
     }
 }
@@ -669,7 +672,10 @@ pub fn render_check_human_baselined_with_options(
         let _ = writeln!(
             out,
             " prune  {} {} fell {}→{}; run `spirolo ratchet --prune` to drop it",
-            fallen.file, fallen.rule, fallen.was, fallen.now
+            escape_controls(&fallen.file),
+            escape_controls(&fallen.rule),
+            fallen.was,
+            fallen.now
         );
     }
     if diff.is_stale() {
@@ -715,15 +721,15 @@ pub fn render_check_agent(findings: &[Finding]) -> String {
             finding.rule,
             rule_status(finding.rule),
             finding.severity.name(),
-            location(finding),
-            finding.message,
+            escape_controls(&location(finding)),
+            escape_controls(&finding.message),
         );
-        let _ = writeln!(out, "\texplain\t{}", finding.explain);
+        let _ = writeln!(out, "\texplain\t{}", escape_controls(&finding.explain));
         if let Some(proposal) = &finding.proposal {
             let _ = writeln!(
                 out,
                 "\tproposal\t{}",
-                crate::proposal::proposal_line(proposal)
+                escape_controls(&crate::proposal::proposal_line(proposal))
             );
         }
     }

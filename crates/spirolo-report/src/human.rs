@@ -256,7 +256,7 @@ pub fn write_resolution_warning(out: &mut String, model: &Model) {
         .filter(|d| d.code == "tsconfig_unloadable")
         .collect();
     for diagnostic in unloadable.iter().take(UNLOADABLE_SHOWN) {
-        let _ = writeln!(out, "  {}", diagnostic.message);
+        let _ = writeln!(out, "  {}", escape_controls(&diagnostic.message));
     }
     if unloadable.len() > UNLOADABLE_SHOWN {
         let _ = writeln!(
@@ -267,7 +267,7 @@ pub fn write_resolution_warning(out: &mut String, model: &Model) {
     }
     // The message's clauses (what was left unresolved, the cause, the fix, what is marked)
     // are `; `-separated; one line each reads louder than one long line.
-    for clause in failure.message.split("; ") {
+    for clause in escape_controls(&failure.message).split("; ") {
         let _ = writeln!(out, "  {clause}");
     }
 }

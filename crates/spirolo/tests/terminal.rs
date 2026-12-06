@@ -18,38 +18,52 @@ fn spirolo() -> Command {
 /// (`node -e` prints the same string for the literal below).
 const TITLE: &str = "a\u{1b}[31mred\tx\ny\u{202e}z";
 
-/// A project whose first test is titled [`TITLE`] and whose second, with the same body, is
-/// titled `plain title`: the same rows for both, so the two can be compared line for line.
-fn project(name: &str) -> PathBuf {
+/// A fresh project under the target tree holding `files` (path, contents).
+fn fixture(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     policy_support::info(&root);
-    std::fs::write(
-        root.join("src/widget.test.ts"),
-        "import { describe, it, expect } from 'vitest'\n\
-         describe('widget', () => {\n\
-         \x20 it('a\\x1b[31mred\\tx\\ny\\u202ez', () => { expect(1).toBeTruthy() })\n\
-         \x20 it('plain title', () => { expect(1).toBeTruthy() })\n\
-         })\n",
-    )
-    .unwrap();
+    for (path, contents) in files {
+        std::fs::write(root.join(path), contents).unwrap();
+    }
     root
 }
 
-/// A project whose one test file is named `src/p<ESC>[31m<TAB><U+202E>q.test.ts`, so the
-/// diagnostics that quote its path carry the control characters.
-fn path_project(name: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    policy_support::info(&root);
-    std::fs::write(
-        root.join("src/p\u{1b}[31m\t\u{202e}q.test.ts"),
-        "import { it, expect } from 'vitest'\nit('t', () => { expect(1).toBe(1) })\n",
+/// A project whose first test is titled [`TITLE`] and whose second, with the same body, is
+/// titled `plain title`: the same rows for both, so the two can be compared line for line.
+fn project(name: &str) -> PathBuf {
+    fixture(
+        name,
+        &[(
+            "src/widget.test.ts",
+            "import { describe, it, expect } from 'vitest'\n\
+             describe('widget', () => {\n\
+             \x20 it('a\\x1b[31mred\\tx\\ny\\u202ez', () => { expect(1).toBeTruthy() })\n\
+             \x20 it('plain title', () => { expect(1).toBeTruthy() })\n\
+             })\n",
+        )],
     )
-    .unwrap();
-    root
+}
+
+/// A test file path holding ESC, a tab and U+202E.
+const PATH: &str = "src/p\u{1b}[31m\t\u{202e}q.test.ts";
+
+/// [`PATH`] as the text views print it.
+const PATH_SHOWN: &str = "src/p\\u{1b}[31m\\u{9}\\u{202e}q.test.ts";
+
+/// A project whose one test file is [`PATH`] and holds two weak tests, so the diagnostics
+/// and findings that quote its path carry the control characters.
+fn path_project(name: &str) -> PathBuf {
+    fixture(
+        name,
+        &[(
+            PATH,
+            "import { it, expect } from 'vitest'\n\
+             it('one', () => { expect(1).toBeTruthy() })\n\
+             it('two', () => { expect(2).toBeDefined() })\n",
+        )],
+    )
 }
 
 fn stdout(args: &[&str], root: &Path) -> String {
@@ -100,7 +114,7 @@ fn list_prints_control_characters_in_a_diagnostic_as_visible_escapes() {
     let out = stdout(&["list"], &root);
     assert!(!out.contains('\u{1b}'), "raw ESC in:\n{out}");
     assert!(
-        out.contains("no source module paired with test file src/p\\u{1b}[31m\\u{9}\\u{202e}q"),
+        out.contains(&format!("no source module paired with test file {PATH_SHOWN}")),
         "no escaped diagnostic in:\n{out}"
     );
 }
@@ -118,5 +132,109 @@ fn list_agent_keeps_a_diagnostic_with_control_characters_on_one_row() {
     assert_eq!(rows.len(), 1, "{out}");
     // diagnostic, severity, code, file, message: the tab in the path is no sixth field.
     assert_eq!(rows[0].len(), 5, "{out}");
-    assert_eq!(rows[0][3], "src/p\\u{1b}[31m\\u{9}\\u{202e}q.test.ts");
+    assert_eq!(rows[0][3], PATH_SHOWN);
+}
+
+#[test]
+fn check_prints_control_characters_in_a_title_as_visible_escapes() {
+    let root = project("terminal-check");
+    assert_escaped(&stdout(&["check", "--all"], &root));
+}
+
+#[test]
+fn check_prints_control_characters_in_a_path_as_visible_escapes() {
+    let root = path_project("terminal-check-path");
+    let out = stdout(&["check", "--all"], &root);
+    assert!(!out.contains('\u{1b}'), "raw ESC in:\n{out}");
+    assert!(
+        out.contains(&format!("  {PATH_SHOWN} (2)\n")),
+        "no escaped file group in:\n{out}"
+    );
+}
+
+/// Every line of a `check --agent` view: a finding row of five fields (rule, status,
+/// severity, location, message) or an `explain` or `proposal` row of three under it.
+fn assert_agent_rows(out: &str) {
+    for line in out.lines() {
+        let fields = line.split('\t').count();
+        let sub_row = line.starts_with("\texplain\t") || line.starts_with("\tproposal\t");
+        assert_eq!(
+            fields,
+            if sub_row { 3 } else { 5 },
+            "malformed row {line:?} in:\n{out}"
+        );
+    }
+}
+
+#[test]
+fn check_agent_keeps_a_title_with_control_characters_on_one_row() {
+    let root = project("terminal-check-agent");
+    let out = stdout(&["check", "--all", "--agent"], &root);
+    assert_escaped(&out);
+    assert_agent_rows(&out);
+    let rows = |needle: &str| {
+        out.lines()
+            .filter(|line| line.starts_with("weak-assertion\t") && line.contains(needle))
+            .map(|line| line.split('\t').count())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows("a\\u{1b}[31mred"), rows("\"plain title\""));
+    assert_eq!(rows("\"plain title\"").len(), 1, "{out}");
+}
+
+#[test]
+fn check_agent_keeps_a_path_with_control_characters_in_one_field() {
+    let root = path_project("terminal-check-agent-path");
+    let out = stdout(&["check", "--all", "--agent"], &root);
+    assert!(!out.contains('\u{1b}'), "raw ESC in:\n{out}");
+    assert_agent_rows(&out);
+    assert!(
+        out.contains(&format!("\t{PATH_SHOWN}:2\t")),
+        "no escaped location in:\n{out}"
+    );
+}
+
+#[test]
+fn check_prints_a_single_row_location_and_a_duplicate_partner_as_visible_escapes() {
+    // One weak test in each of two files, with the same body: each file's row stands alone
+    // under its location, and duplicate-test names the other file as the partner.
+    let body = "import { it, expect } from 'vitest'\nit('one', () => { expect(1).toBeTruthy() })\n";
+    let root = fixture(
+        "terminal-check-single",
+        &[("src/a.test.ts", body), (PATH, body)],
+    );
+    let out = stdout(&["check", "--all"], &root);
+    assert!(!out.contains('\u{1b}'), "raw ESC in:\n{out}");
+    assert!(
+        out.contains(&format!("  {PATH_SHOWN}:2 test \"one\"")),
+        "no escaped location in:\n{out}"
+    );
+    assert!(
+        out.contains(&format!(", at {PATH_SHOWN}:2")),
+        "no escaped partner in:\n{out}"
+    );
+}
+
+#[test]
+fn check_json_keeps_the_title_as_the_project_wrote_it() {
+    let root = project("terminal-check-json");
+    let json: serde_json::Value =
+        serde_json::from_str(&stdout(&["check", "--all", "--format", "json"], &root)).unwrap();
+    let titles: Vec<&str> = json["test_cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|case| case["title"].as_str())
+        .collect();
+    assert!(titles.contains(&TITLE), "{titles:?}");
+    let duplicate = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["rule"] == "duplicate-test")
+        .unwrap();
+    assert!(
+        duplicate["message"].as_str().unwrap().contains(TITLE),
+        "{duplicate}"
+    );
 }
