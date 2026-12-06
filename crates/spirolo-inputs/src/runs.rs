@@ -3,7 +3,7 @@
 //! absolute paths root-relative (or say why they cannot), join each row to the `TestCase`
 //! with its file and title path, and keep a row that joins nothing.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::de::{self, DeserializeOwned, Unexpected};
 use serde::{Deserialize, Deserializer};
@@ -45,6 +45,8 @@ pub struct RunTables {
 /// A file vitest marks `failed` with a message of its own failed outside any test: a hook
 /// threw or the module did not load. It gets a file-level row (empty title path, failed),
 /// and the tests vitest reports as skipped in it read as failed, since they never got to run.
+/// A `beforeAll` inside a `describe` that throws leaves no message and no trace on the tests
+/// it stopped, which vitest writes exactly as a test skipped on purpose: they read as skipped.
 ///
 /// The bytes are never trusted to be well-formed: a report that is not JSON or whose top
 /// level is not an object yields a single `run_report_unreadable` diagnostic and no rows.
@@ -199,6 +201,9 @@ fn vitest_duration(
 /// `Error` twins) with no final failure means passed on retry.
 /// Vitest 4's synthetic failed testcase named after the file/suite becomes a file-level
 /// row with an empty title path; skipped sibling tests read as failed, as in the JSON reader.
+/// A `describe` whose `beforeAll` threw is a failed testcase named with its own title only;
+/// the tests under it read as failed when every one is skipped, since an `afterAll` that
+/// threw after its tests ran leaves the same case.
 ///
 /// A `time` that is not a number, or is NaN, infinite or negative, is one
 /// `run_time_unreadable` warning, and the row is kept with no duration, never 0. A suite
@@ -237,6 +242,7 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
         .filter_map(|case| case.parent())
         .map(|suite| suite.id())
         .collect();
+    let stopped_describes = junit_stopped_describes(&document);
     let mut runs = Vec::new();
     for case in document
         .descendants()
@@ -263,9 +269,11 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
         let file_failure = junit_file_failure(case);
         let mut outcome = junit_outcome(case);
         if outcome == RunOutcome::Skipped
-            && case
-                .parent()
-                .is_some_and(|suite| failed_suites.contains(&suite.id()))
+            && case.parent().is_some_and(|suite| {
+                failed_suites.contains(&suite.id())
+                    || describe_paths(case.attribute("name").unwrap_or_default())
+                        .any(|describe| stopped_describes.contains(&(suite.id(), describe)))
+            })
         {
             outcome = RunOutcome::Failed;
         }
@@ -324,6 +332,46 @@ fn junit_duration(
             case.attribute("name").unwrap_or_default()
         )
     })
+}
+
+/// The describes, by suite and title path, whose `beforeAll` threw and so stopped their
+/// tests. Vitest's `junit` reporter writes such a hook as one failed testcase named with the
+/// describe's own title only (no `" > "`), after the tests, which it reports as skipped. It
+/// writes the same case for an `afterAll` that threw once the tests had run, so a describe
+/// counts only when every test under it is skipped.
+fn junit_stopped_describes<'a>(
+    document: &'a roxmltree::Document<'_>,
+) -> HashSet<(roxmltree::NodeId, &'a str)> {
+    let cases = || {
+        document
+            .descendants()
+            .filter(|node| node.has_tag_name("testcase"))
+            .filter_map(|case| Some((case, case.parent()?.id(), case.attribute("name")?)))
+    };
+    let failed_titles: HashSet<_> = cases()
+        .filter(|(case, _, _)| junit_outcome(*case) == RunOutcome::Failed)
+        .map(|(_, suite, name)| (suite, name))
+        .collect();
+    let mut all_skipped = HashMap::new();
+    for (case, suite, name) in cases() {
+        let skipped = junit_outcome(case) == RunOutcome::Skipped;
+        for describe in describe_paths(name) {
+            let title = describe.rsplit(" > ").next().unwrap_or(describe);
+            if failed_titles.contains(&(suite, title)) {
+                *all_skipped.entry((suite, describe)).or_insert(true) &= skipped;
+            }
+        }
+    }
+    all_skipped
+        .into_iter()
+        .filter_map(|(describe, skipped)| skipped.then_some(describe))
+        .collect()
+}
+
+/// The describe paths a testcase `name` lies under: each of its prefixes that ends before a
+/// `" > "`, outermost first.
+fn describe_paths(name: &str) -> impl Iterator<Item = &str> {
+    name.match_indices(" > ").map(|(end, _)| &name[..end])
 }
 
 /// Vitest 4 records a failure outside tests as a synthetic testcase named after its file
