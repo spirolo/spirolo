@@ -267,11 +267,10 @@ fn bytes_that_are_not_json_are_one_diagnostic_and_no_rows() {
     assert_unreadable(&WITH_PER_TEST.as_bytes()[..WITH_PER_TEST.len() / 2]);
 }
 
-/// One mutant record without its `location` is not skipped on its own: the whole report
-/// is unreadable, the well-formed mutant beside it included.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// A mutant record without its `location` is skipped on its own, named by its `id`; the
+/// well-formed mutant beside it is kept.
 #[test]
-fn a_mutant_record_without_its_location_makes_the_whole_report_unreadable() {
+fn a_mutant_without_its_location_is_skipped_by_its_id_and_the_mutant_beside_it_is_kept() {
     let report = report_with(
         "",
         &format!(
@@ -279,8 +278,51 @@ fn a_mutant_record_without_its_location_makes_the_whole_report_unreadable() {
             mutant("0", "Killed", &["t0"], &["t0"])
         ),
     );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
 
-    assert_unreadable(report.as_bytes());
+    let kept: Vec<&str> = tables.mutants.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(kept, ["0"]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "mutant 1 (id `1`) of file `src/add.ts` is not readable and was skipped: \
+             missing field `location`"
+        )]
+    );
+}
+
+/// The warning for one record of the report that was skipped, as the reader words it.
+fn record_skipped(message: &str) -> Diagnostic {
+    warning(
+        "mutation_record_unreadable",
+        PATH,
+        &format!("packages/shop/reports/mutation/mutation.json: {message}"),
+    )
+}
+
+#[test]
+fn a_mutant_without_its_id_is_skipped_with_one_diagnostic_and_the_mutants_around_it_are_kept() {
+    let report = report_with(
+        "",
+        &format!(
+            r#"{}, {{"mutatorName": "ArithmeticOperator", "status": "Survived",
+                "location": {{"start": {{"line": 1, "column": 30}}, "end": {{"line": 1, "column": 35}}}}}}, {}"#,
+            mutant("0", "Killed", &["t0"], &["t0"]),
+            mutant("2", "Survived", &["t1"], &[])
+        ),
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.mutants.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(kept, ["0", "2"]);
+    assert_eq!(tables.tests.len(), 2);
+    assert_eq!(tables.reports.len(), 1);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "mutant 1 of file `src/add.ts` is not readable and was skipped: missing field `id`"
+        )]
+    );
 }
 
 #[test]

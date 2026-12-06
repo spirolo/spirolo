@@ -52,9 +52,21 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     let in_tree = |key: &str| format!("{package}{key}");
 
     let mut mutants = Vec::new();
+    let mut diagnostics = Vec::new();
     for (file, result) in &root.files {
         let source = result.source.as_deref().unwrap_or("");
-        for mutant in &result.mutants {
+        for (index, record) in result.mutants.iter().enumerate() {
+            let mutant = match MutantResult::deserialize(record) {
+                Ok(mutant) => mutant,
+                Err(error) => {
+                    diagnostics.push(record_unreadable(
+                        path,
+                        &format!("mutant {index}{} of file `{file}`", id_of(record)),
+                        &error,
+                    ));
+                    continue;
+                }
+            };
             mutants.push(Mutants {
                 file: in_tree(file),
                 span: mutant.location.to_span(source),
@@ -85,7 +97,6 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     let per_test_data = !tests.is_empty();
     let bail = bail_of(root.config.as_ref(), &mutants);
 
-    let mut diagnostics = Vec::new();
     if !per_test_data {
         diagnostics.push(Diagnostic {
             code: "mutation_report_no_per_test".to_owned(),
@@ -127,6 +138,27 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
         reports: vec![report],
         diagnostics,
     }
+}
+
+/// The warning for one record of the report that does not fit the schema and was skipped;
+/// `what` names the record by its file key and index.
+fn record_unreadable(path: &str, what: &str, error: &serde_json::Error) -> Diagnostic {
+    Diagnostic {
+        code: "mutation_record_unreadable".to_owned(),
+        severity: Severity::Warning,
+        file: Some(path.to_owned()),
+        span: None,
+        message: format!("{path}: {what} is not readable and was skipped: {error}"),
+    }
+}
+
+/// ` (id `…`)` when a record that does not fit the schema still carries a string `id`, so
+/// the warning names it the way the report does; empty otherwise.
+fn id_of(record: &serde_json::Value) -> String {
+    record
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .map_or_else(String::new, |id| format!(" (id `{id}`)"))
 }
 
 /// Where Stryker writes its JSON report, relative to the package it ran in, unless the
@@ -275,7 +307,8 @@ struct TestDefinition {
 #[derive(Debug, Deserialize)]
 struct FileResult {
     source: Option<String>,
-    mutants: Vec<MutantResult>,
+    /// Each mutant is read on its own, so one that does not fit is skipped alone.
+    mutants: Vec<serde_json::Value>,
 }
 
 /// One mutant.
