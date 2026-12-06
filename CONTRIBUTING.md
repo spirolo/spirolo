@@ -52,7 +52,7 @@ Test inputs (the files in a `fixtures/` folder and the strings inside tests) fol
   and the output holds nothing private.
 - Never shape an input to make the code pass. An input that the real tool would not write is a
   bug in the test, unless the test is about such input (a damaged or truncated report) and a
-  comment next to it says so.
+  comment in the test says so.
 
 ## Commits
 
