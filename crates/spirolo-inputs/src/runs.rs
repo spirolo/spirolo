@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 
-use serde::Deserialize;
+use serde::de::{self, DeserializeOwned, Unexpected};
+use serde::{Deserialize, Deserializer};
 use spirolo_model::{Diagnostic, JoinedCase, Run, RunOutcome, Severity, TestCase, TestKind};
 
 /// What the binary knows about a run that its report does not say.
@@ -45,17 +46,41 @@ pub struct RunTables {
 /// threw or the module did not load. It gets a file-level row (empty title path, failed),
 /// and the tests vitest reports as skipped in it read as failed, since they never got to run.
 ///
-/// The bytes are never trusted to be well-formed: a report that does not parse yields a
-/// single `run_report_unreadable` diagnostic and no rows.
+/// The bytes are never trusted to be well-formed: a report that is not JSON or whose top
+/// level is not an object yields a single `run_report_unreadable` diagnostic and no rows.
+/// Below that, each file result and each of its results is read on its own: one that does
+/// not fit the schema is not recorded, with one `run_record_unreadable` warning naming its
+/// index (and a result's file), and the rest is kept.
 #[must_use]
 pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCase]) -> RunTables {
     let root: VitestRoot = match serde_json::from_slice(bytes) {
         Ok(root) => root,
         Err(error) => return unreadable(context, "vitest JSON", &error),
     };
+    // A derived struct also reads from a JSON array, its fields in order: refuse one.
+    if bytes.trim_ascii_start().first() != Some(&b'{') {
+        return unreadable(
+            context,
+            "vitest JSON",
+            &"its top level is an array, not an object",
+        );
+    }
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
-    for file_result in &root.test_results {
+    for (index, record) in root.test_results.iter().enumerate() {
+        let file_result = match record {
+            Record::Read(file_result) => file_result,
+            Record::Unreadable(error) => {
+                diagnostics.push(record_unreadable(
+                    context,
+                    &format!(
+                        "file result {index} is not readable and its results are not recorded: \
+                         {error}"
+                    ),
+                ));
+                continue;
+            }
+        };
         let Some(file) = relative(&context.root, &file_result.name) else {
             diagnostics.push(outside_root(
                 context,
@@ -85,7 +110,19 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
                 joined: None,
             });
         }
-        for result in &file_result.assertion_results {
+        for (index, record) in file_result.assertion_results.iter().enumerate() {
+            let result = match record {
+                Record::Read(result) => result,
+                Record::Unreadable(error) => {
+                    diagnostics.push(record_unreadable(
+                        context,
+                        &format!(
+                            "result {index} of {file} is not readable and is not recorded: {error}"
+                        ),
+                    ));
+                    continue;
+                }
+            };
             let mut outcome = vitest_outcome(result);
             if failed_outside_tests && outcome == RunOutcome::Skipped {
                 outcome = RunOutcome::Failed;
@@ -374,6 +411,18 @@ fn whole_ms(ms: f64) -> u64 {
     }
 }
 
+/// The warning for a record of the report that does not fit the schema and is not
+/// recorded; `message` names the record by its index, and its file when it has one.
+fn record_unreadable(context: &RunContext, message: &str) -> Diagnostic {
+    Diagnostic {
+        code: "run_record_unreadable".to_owned(),
+        severity: Severity::Warning,
+        file: Some(context.report.clone()),
+        span: None,
+        message: format!("{}: {message}", context.report),
+    }
+}
+
 /// A report's file path as a root-relative one. A relative path is taken as relative to
 /// the root already; an absolute one must lie under `root`, or it has no in-tree name.
 fn relative(root: &str, path: &str) -> Option<String> {
@@ -400,13 +449,36 @@ fn outside_root(context: &RunContext, path: &str, results: usize) -> Diagnostic 
     }
 }
 
+/// One record of the report read on its own: the schema's type when the record fits it,
+/// otherwise the error. Only the record being read is held as a JSON value, so one that does
+/// not fit is skipped alone. A record is an object: an array does not fit, though a derived
+/// struct would read its items as the fields in order.
+#[derive(Debug)]
+enum Record<T> {
+    Read(T),
+    Unreadable(serde_json::Error),
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Record<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let record = serde_json::Value::deserialize(deserializer)?;
+        if record.is_array() {
+            return Ok(Self::Unreadable(de::Error::invalid_type(
+                Unexpected::Seq,
+                &"an object",
+            )));
+        }
+        Ok(T::deserialize(record).map_or_else(Self::Unreadable, Self::Read))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct VitestRoot {
     #[serde(default)]
     start_time: Option<f64>,
     #[serde(default)]
-    test_results: Vec<FileResult>,
+    test_results: Vec<Record<FileResult>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -418,7 +490,7 @@ struct FileResult {
     #[serde(default)]
     message: String,
     #[serde(default)]
-    assertion_results: Vec<AssertionResult>,
+    assertion_results: Vec<Record<AssertionResult>>,
 }
 
 impl FileResult {
