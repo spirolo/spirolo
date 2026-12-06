@@ -185,6 +185,14 @@ fn a_log_in_format_fuller_yields_the_rows_of_its_numstat_lines_and_no_diagnostic
 }
 
 #[test]
+fn a_numstat_line_whose_path_holds_a_header_word_still_counts() {
+    let table = read_numstat("churn.txt", b"2\t0\tdocs/commit notes.md\n");
+
+    assert_eq!(table.churn, vec![churn("docs/commit notes.md", 2, 0)]);
+    assert_eq!(table.diagnostics, vec![]);
+}
+
+#[test]
 fn a_log_with_no_lines_or_only_blank_ones_yields_no_rows_and_no_diagnostics() {
     assert_eq!(read_numstat("churn.txt", b""), ChurnTable::default());
     assert_eq!(
