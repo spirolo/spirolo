@@ -53,7 +53,17 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
 
     let mut mutants = Vec::new();
     let mut diagnostics = Vec::new();
-    for (file, result) in &root.files {
+    for (file, block) in &root.files {
+        let result = match FileResult::deserialize(block) {
+            Ok(result) => result,
+            Err(error) => {
+                diagnostics.push(record_unreadable(
+                    path,
+                    &format!("file `{file}` is not readable and its mutants were skipped: {error}"),
+                ));
+                continue;
+            }
+        };
         let source = result.source.as_deref().unwrap_or("");
         for (index, record) in result.mutants.iter().enumerate() {
             let mutant = match MutantResult::deserialize(record) {
@@ -61,8 +71,11 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
                 Err(error) => {
                     diagnostics.push(record_unreadable(
                         path,
-                        &format!("mutant {index}{} of file `{file}`", id_of(record)),
-                        &error,
+                        &format!(
+                            "mutant {index}{} of file `{file}` is not readable and was skipped: \
+                             {error}",
+                            id_of(record),
+                        ),
                     ));
                     continue;
                 }
@@ -70,8 +83,8 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
             mutants.push(Mutants {
                 file: in_tree(file),
                 span: mutant.location.to_span(source),
-                id: mutant.id.clone(),
-                mutator: mutant.mutator_name.clone(),
+                id: mutant.id,
+                mutator: mutant.mutator_name,
                 status: status_of(&mutant.status),
                 killed_by: sorted(&mutant.killed_by),
                 covered_by: sorted(&mutant.covered_by),
@@ -81,7 +94,19 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     }
 
     let mut tests = Vec::new();
-    for (key, test_file) in &root.test_files {
+    for (key, block) in &root.test_files {
+        let test_file = match TestFile::deserialize(block) {
+            Ok(test_file) => test_file,
+            Err(error) => {
+                diagnostics.push(record_unreadable(
+                    path,
+                    &format!(
+                        "test file `{key}` is not readable and its tests were skipped: {error}"
+                    ),
+                ));
+                continue;
+            }
+        };
         let file = in_tree(key);
         for (index, record) in test_file.tests.iter().enumerate() {
             let test = match TestDefinition::deserialize(record) {
@@ -89,17 +114,20 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
                 Err(error) => {
                     diagnostics.push(record_unreadable(
                         path,
-                        &format!("test {index}{} of test file `{key}`", id_of(record)),
-                        &error,
+                        &format!(
+                            "test {index}{} of test file `{key}` is not readable and was \
+                             skipped: {error}",
+                            id_of(record),
+                        ),
                     ));
                     continue;
                 }
             };
             tests.push(MutationTest {
                 report: path.to_owned(),
-                id: test.id.clone(),
-                name: test.name.clone(),
                 joined: join_case(&file, &test.name, test_cases),
+                id: test.id,
+                name: test.name,
                 file: file.clone(),
             });
         }
@@ -151,15 +179,15 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     }
 }
 
-/// The warning for one record of the report that does not fit the schema and was skipped;
-/// `what` names the record by its file key and index.
-fn record_unreadable(path: &str, what: &str, error: &serde_json::Error) -> Diagnostic {
+/// The warning for a record of the report that does not fit the schema and was skipped;
+/// `message` names the record by its file key, and its index and id when it has them.
+fn record_unreadable(path: &str, message: &str) -> Diagnostic {
     Diagnostic {
         code: "mutation_record_unreadable".to_owned(),
         severity: Severity::Warning,
         file: Some(path.to_owned()),
         span: None,
-        message: format!("{path}: {what} is not readable and was skipped: {error}"),
+        message: format!("{path}: {message}"),
     }
 }
 
@@ -286,9 +314,10 @@ fn status_of(status: &str) -> MutantStatus {
 struct Root {
     #[serde(rename = "schemaVersion")]
     schema_version: Option<String>,
-    files: BTreeMap<String, FileResult>,
+    /// Each file block is read on its own, so one that does not fit is skipped alone.
+    files: BTreeMap<String, serde_json::Value>,
     #[serde(default, rename = "testFiles")]
-    test_files: BTreeMap<String, TestFile>,
+    test_files: BTreeMap<String, serde_json::Value>,
     framework: Option<Framework>,
     config: Option<serde_json::Value>,
 }

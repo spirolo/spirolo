@@ -347,6 +347,58 @@ fn a_test_definition_without_its_name_is_skipped_with_one_diagnostic_and_the_oth
 }
 
 #[test]
+fn a_file_whose_mutants_are_not_an_array_is_skipped_with_one_diagnostic_and_other_files_are_kept() {
+    let report = format!(
+        r#"{{"files": {{
+            "src/add.ts": {{"language": "typescript", "source": "", "mutants": {{"0": {}}}}},
+            "src/sub.ts": {{"language": "typescript", "source": "", "mutants": [{}]}}
+        }}}}"#,
+        mutant("0", "Killed", &[], &[]),
+        mutant("1", "Survived", &[], &[])
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<(&str, &str)> = tables
+        .mutants
+        .iter()
+        .map(|m| (m.file.as_str(), m.id.as_str()))
+        .collect();
+    assert_eq!(kept, [("packages/shop/src/sub.ts", "1")]);
+    assert_eq!(tables.reports.len(), 1);
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            record_skipped(
+                "file `src/add.ts` is not readable and its mutants were skipped: \
+                 invalid type: map, expected a sequence"
+            ),
+            no_per_test(),
+        ]
+    );
+}
+
+#[test]
+fn a_test_file_whose_tests_are_not_an_array_is_skipped_with_one_diagnostic_and_others_are_kept() {
+    let report = WITH_PER_TEST.replace(
+        r#""testFiles": {"#,
+        r#""testFiles": {
+    "src/sub.test.ts": {"tests": "t2"},"#,
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.tests.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(kept, ["t0", "t1"]);
+    assert_eq!(tables.mutants.len(), 2);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "test file `src/sub.test.ts` is not readable and its tests were skipped: \
+             invalid type: string \"t2\", expected a sequence"
+        )]
+    );
+}
+
+#[test]
 fn each_status_the_schema_names_is_read_and_one_it_does_not_name_reads_as_pending() {
     let statuses = [
         ("Killed", MutantStatus::Killed),
