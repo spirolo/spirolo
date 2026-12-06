@@ -820,4 +820,16 @@ mod tests {
         assert!(ignored("").is_empty());
         assert!(ignored("{}").is_empty());
     }
+
+    #[test]
+    fn the_entries_of_one_object_are_named_in_key_order() {
+        // The parser hands objects over as hash maps: six keys written in reverse come out in
+        // key order by chance once in 720 runs.
+        assert_eq!(
+            ignored(r#"{ "env": { "F": 6, "E": 5, "D": 4, "C": 3, "B": 2, "A": 1 } }"#),
+            ["A", "B", "C", "D", "E", "F"].map(|name| format!(
+                ".spirolorc.jsonc: env.{name} is a number, not a string; it was ignored"
+            ))
+        );
+    }
 }
