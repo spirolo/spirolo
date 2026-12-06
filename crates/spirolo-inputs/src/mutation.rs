@@ -33,7 +33,9 @@ pub struct MutationTables {
 /// `mutation_report_unreadable` diagnostic and no rows. Below that, each file block, mutant
 /// and test definition is read on its own: one that does not fit the schema is skipped with
 /// one `mutation_record_unreadable` warning naming its file key, and its index and id when
-/// it has them, and the rest is kept. Per-test data and bail are read from the rows kept.
+/// it has them, and the rest is kept. A mutant whose location is past its line, past the
+/// source, or ends before it starts is kept with one `mutation_location_out_of_range`
+/// warning naming its file key and id. Per-test data and bail are read from the rows kept.
 #[must_use]
 pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -> MutationTables {
     let root: Root = match serde_json::from_slice(bytes) {
@@ -129,7 +131,7 @@ fn read_mutants(
                 continue;
             }
         };
-        let source = result.source.as_deref().unwrap_or("");
+        let source = result.source.as_deref();
         for (index, record) in result.mutants.into_iter().enumerate() {
             let mutant = match record {
                 Record::Read(mutant) => mutant,
@@ -145,9 +147,14 @@ fn read_mutants(
                     continue;
                 }
             };
+            let mut reasons = Vec::new();
+            let span = mutant.location.to_span(source, &mut reasons);
+            if !reasons.is_empty() {
+                diagnostics.push(location_out_of_range(path, &file, &mutant.id, &reasons));
+            }
             mutants.push(Mutants {
                 file: format!("{package}{file}"),
-                span: mutant.location.to_span(source),
+                span,
                 id: mutant.id,
                 mutator: mutant.mutator_name,
                 status: status_of(&mutant.status),
@@ -221,6 +228,21 @@ fn record_unreadable(path: &str, message: &str) -> Diagnostic {
         file: Some(path.to_owned()),
         span: None,
         message: format!("{path}: {message}"),
+    }
+}
+
+/// The warning for a mutant whose location does not fit its file's source or ends before
+/// it starts; the row is kept, and `reasons` say what is out of range.
+fn location_out_of_range(path: &str, file: &str, id: &str, reasons: &[String]) -> Diagnostic {
+    Diagnostic {
+        code: "mutation_location_out_of_range".to_owned(),
+        severity: Severity::Warning,
+        file: Some(path.to_owned()),
+        span: None,
+        message: format!(
+            "{path}: the location of mutant `{id}` of file `{file}` is out of range: {}",
+            reasons.join("; ")
+        ),
     }
 }
 
@@ -430,10 +452,21 @@ struct Location {
 impl Location {
     /// Resolve the range to a byte [`Span`] against the file's source, so mutants sort by
     /// position the way every other table does. A source the report omits leaves the byte
-    /// offsets at zero but keeps the line and column.
-    fn to_span(&self, source: &str) -> Span {
-        let start = self.start.offset(source);
-        let end = self.end.offset(source);
+    /// offsets at zero but keeps the line and column. An end outside the source, or an end
+    /// before the start, adds one line to `reasons` and the span is still returned.
+    fn to_span(&self, source: Option<&str>, reasons: &mut Vec<String>) -> Span {
+        let (start, end) = source.map_or((0, 0), |source| {
+            (
+                self.start.offset("start", source, reasons),
+                self.end.offset("end", source, reasons),
+            )
+        });
+        if (self.end.line, self.end.column) < (self.start.line, self.start.column) {
+            reasons.push(format!(
+                "end {}:{} comes before start {}:{}",
+                self.end.line, self.end.column, self.start.line, self.start.column
+            ));
+        }
         Span {
             start,
             end,
@@ -451,18 +484,35 @@ struct Position {
 }
 
 impl Position {
-    /// The byte offset of this one-based line/column in `source`, clamped to its length.
-    fn offset(&self, source: &str) -> u32 {
+    /// The byte offset of this one-based line/column in `source`. A column past the end of
+    /// its line (the line ending not counted) is placed at the end of that line, and a line
+    /// the source does not have at the end of the source; either adds a line to `reasons`,
+    /// naming the position as `which` end of the range.
+    fn offset(&self, which: &str, source: &str, reasons: &mut Vec<String>) -> u32 {
         let target = self.line as usize;
         let column = self.column.saturating_sub(1) as usize;
         let mut offset = 0usize;
         for (index, line) in source.split_inclusive('\n').enumerate() {
             if index + 1 == target {
-                offset += column.min(line.len());
+                let text = line.strip_suffix('\n').unwrap_or(line);
+                let text = text.strip_suffix('\r').unwrap_or(text);
+                if column > text.len() {
+                    reasons.push(format!(
+                        "{which} {}:{} is past the end of line {}",
+                        self.line, self.column, self.line
+                    ));
+                }
+                offset += column.min(text.len());
                 return u32::try_from(offset).unwrap_or(u32::MAX);
             }
             offset += line.len();
         }
-        u32::try_from(offset.min(source.len())).unwrap_or(u32::MAX)
+        reasons.push(format!(
+            "{which} {}:{} is outside the source, lines 1 to {}",
+            self.line,
+            self.column,
+            source.split_inclusive('\n').count()
+        ));
+        u32::try_from(source.len()).unwrap_or(u32::MAX)
     }
 }
