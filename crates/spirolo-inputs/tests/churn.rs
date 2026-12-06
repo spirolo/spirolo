@@ -75,6 +75,123 @@ fn numstat_lines_under_commit_headers_become_one_row_per_path_sorted_by_path() {
     );
 }
 
+/// `git log --numstat --format=` on a scratch repository of four commits, the newest a merge:
+/// the numstat lines alone. The logs below are the same history in other formats, as git
+/// 2.43.0 writes them.
+const NUMSTAT_ONLY: &str = "\
+1\t0\tsrc/basket.ts
+3\t0\tsrc/price.ts
+2\t0\tsrc/basket.ts
+";
+
+/// `git log --numstat --format=full`: each header adds a `Commit:` line.
+const FORMAT_FULL: &str = "\
+commit 9fd9be7b921a69f7a852ed553edf1af07a1159e6
+Merge: f66bc22 8228b34
+Author: Ada Example <ada@example.com>
+Commit: Ben Example <ben@example.com>
+
+    Merge branch 'price'
+
+commit f66bc22189c7451f1c29b377b555bec41e6f5483
+Author: Ada Example <ada@example.com>
+Commit: Ben Example <ben@example.com>
+
+    Count the basket
+
+1\t0\tsrc/basket.ts
+
+commit 8228b34d5b264d3873bc5ad5d948a77d704f1336
+Author: Ada Example <ada@example.com>
+Commit: Ben Example <ben@example.com>
+
+    Round prices to cents
+
+3\t0\tsrc/price.ts
+
+commit 2aa5f55f8f3242d977713b3fc98956cf5989da63
+Author: Ada Example <ada@example.com>
+Commit: Ben Example <ben@example.com>
+
+    Add the basket
+
+2\t0\tsrc/basket.ts
+";
+
+#[test]
+fn a_log_in_format_full_yields_the_rows_of_its_numstat_lines_and_no_diagnostic() {
+    let table = read_numstat("churn.txt", FORMAT_FULL.as_bytes());
+
+    assert_eq!(table, read_numstat("churn.txt", NUMSTAT_ONLY.as_bytes()));
+    assert_eq!(
+        table.churn,
+        vec![churn("src/basket.ts", 3, 0), churn("src/price.ts", 3, 0)]
+    );
+    assert_eq!(table.diagnostics, vec![]);
+}
+
+/// `git log --numstat --format=fuller`: each header also dates the author and the commit.
+const FORMAT_FULLER: &str = "\
+commit 9fd9be7b921a69f7a852ed553edf1af07a1159e6
+Merge: f66bc22 8228b34
+Author:     Ada Example <ada@example.com>
+AuthorDate: Sun Mar 1 17:40:09 2026 +0100
+Commit:     Ben Example <ben@example.com>
+CommitDate: Mon Mar 2 10:15:00 2026 +0100
+
+    Merge branch 'price'
+
+commit f66bc22189c7451f1c29b377b555bec41e6f5483
+Author:     Ada Example <ada@example.com>
+AuthorDate: Sun Mar 1 17:40:09 2026 +0100
+Commit:     Ben Example <ben@example.com>
+CommitDate: Sun Mar 1 17:41:00 2026 +0100
+
+    Count the basket
+
+1\t0\tsrc/basket.ts
+
+commit 8228b34d5b264d3873bc5ad5d948a77d704f1336
+Author:     Ada Example <ada@example.com>
+AuthorDate: Sun Mar 1 17:40:09 2026 +0100
+Commit:     Ben Example <ben@example.com>
+CommitDate: Sun Mar 1 17:41:00 2026 +0100
+
+    Round prices to cents
+
+3\t0\tsrc/price.ts
+
+commit 2aa5f55f8f3242d977713b3fc98956cf5989da63
+Author:     Ada Example <ada@example.com>
+AuthorDate: Sun Mar 1 17:40:09 2026 +0100
+Commit:     Ben Example <ben@example.com>
+CommitDate: Sun Mar 1 17:41:00 2026 +0100
+
+    Add the basket
+
+2\t0\tsrc/basket.ts
+";
+
+#[test]
+fn a_log_in_format_fuller_yields_the_rows_of_its_numstat_lines_and_no_diagnostic() {
+    let table = read_numstat("churn.txt", FORMAT_FULLER.as_bytes());
+
+    assert_eq!(table, read_numstat("churn.txt", NUMSTAT_ONLY.as_bytes()));
+    assert_eq!(
+        table.churn,
+        vec![churn("src/basket.ts", 3, 0), churn("src/price.ts", 3, 0)]
+    );
+    assert_eq!(table.diagnostics, vec![]);
+}
+
+#[test]
+fn a_numstat_line_whose_path_holds_a_header_word_still_counts() {
+    let table = read_numstat("churn.txt", b"2\t0\tdocs/commit notes.md\n");
+
+    assert_eq!(table.churn, vec![churn("docs/commit notes.md", 2, 0)]);
+    assert_eq!(table.diagnostics, vec![]);
+}
+
 #[test]
 fn a_log_with_no_lines_or_only_blank_ones_yields_no_rows_and_no_diagnostics() {
     assert_eq!(read_numstat("churn.txt", b""), ChurnTable::default());

@@ -19,10 +19,11 @@ pub struct ChurnTable {
 
 /// Read `git log --numstat` output. `path` names the input in diagnostics.
 ///
-/// Commit headers and messages (`git log --numstat` without `--format=`) and blank lines are
-/// skipped. Any other line that is not `added<TAB>deleted<TAB>path`, or whose path git quoted
-/// and that does not decode, is a `churn_line_unreadable` diagnostic, and the lines around it
-/// still count.
+/// Reads `git log --numstat` with `--format=` (numstat lines alone), with no `--format`
+/// (git's default, `medium`), with `--format=full` and with `--format=fuller`: commit headers,
+/// indented messages and blank lines are skipped. Any other line that is not
+/// `added<TAB>deleted<TAB>path`, or whose path git quoted and that does not decode, is a
+/// `churn_line_unreadable` diagnostic, and the lines around it still count.
 #[must_use]
 pub fn read_numstat(path: &str, bytes: &[u8]) -> ChurnTable {
     let text = String::from_utf8_lossy(bytes);
@@ -71,13 +72,22 @@ fn unreadable(path: &str, index: usize, reason: &str, line: &str) -> Diagnostic 
 }
 
 /// A line `git log --numstat` writes around the numstat lines: blank, a commit header, or an
-/// indented message line.
+/// indented message line. The headers are those of the `medium` format (git's default), `full`
+/// and `fuller`, as git 2.43.0 writes them.
 fn is_header(line: &str) -> bool {
     line.trim().is_empty()
         || line.starts_with("    ")
-        || ["commit ", "Merge:", "Author:", "Date:"]
-            .iter()
-            .any(|header| line.starts_with(header))
+        || [
+            "commit ",
+            "Merge:",
+            "Author:",
+            "AuthorDate:",
+            "Date:",
+            "Commit:",
+            "CommitDate:",
+        ]
+        .iter()
+        .any(|header| line.starts_with(header))
 }
 
 /// The counts and the path of one numstat line, or `None` when it is not one.
