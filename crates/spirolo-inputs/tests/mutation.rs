@@ -928,3 +928,22 @@ fn a_line_0_is_outside_the_source() {
         ]
     );
 }
+
+/// `"column": 0`, below the schema's minimum of 1, reads as column 1 with no diagnostic.
+/// Current behaviour, pinned so a change is a decision and not an endorsement.
+#[test]
+fn a_column_0_reads_as_column_1() {
+    let report = located(r#""line": 1, "column": 0"#, r#""line": 1, "column": 2"#);
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 0,
+            end: 1,
+            line: 1,
+            column: 0,
+        }
+    );
+    assert_eq!(tables.diagnostics, vec![no_per_test()]);
+}
