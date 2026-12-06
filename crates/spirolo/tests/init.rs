@@ -246,14 +246,26 @@ fn the_written_file_round_trips_through_the_config_reader_with_no_diagnostics() 
 
     spirolo().arg("init").arg(&root).assert().success();
 
-    // `check` reads the config `init` just wrote; a malformed or bad-glob config would print
-    // an `spirolorc_` diagnostic. None must appear: every commented candidate is inert, the
-    // live `handlers` glob compiles, and the file parses.
-    spirolo()
-        .args(["check", "--all"])
+    // `check` reads the config `init` just wrote; a malformed, bad-glob or partly ignored
+    // config would carry a `spirolorc_` or `glob_invalid` diagnostic. None must appear: every
+    // commented candidate is inert, the live `handlers` glob compiles, the file parses, and
+    // every key and value it writes is one the reader takes.
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
         .arg(&root)
-        .assert()
-        .stdout(predicate::str::contains("spirolorc_").not());
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let config: Vec<&serde_json::Value> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| {
+            let code = d["code"].as_str().unwrap();
+            code.starts_with("spirolorc_") || code == "glob_invalid"
+        })
+        .collect();
+    assert!(config.is_empty(), "{config:#?}");
 }
 
 #[test]
