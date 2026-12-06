@@ -497,6 +497,15 @@ fn blank_lines_get_no_response_and_the_next_request_still_succeeds() {
 }
 
 #[test]
+fn a_request_whose_id_is_null_is_answered_as_a_request() {
+    let responses = exchange(&[json!({"jsonrpc":"2.0", "id":null, "method":"ping"})]);
+    assert_eq!(
+        responses,
+        [json!({"jsonrpc":"2.0", "id":null, "result":{}})]
+    );
+}
+
+#[test]
 fn requests_that_are_not_json_rpc_are_invalid_and_the_next_request_still_succeeds() {
     let invalid = |id: Value| json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32600, "message":"Invalid Request"}});
     let responses = exchange(&[
