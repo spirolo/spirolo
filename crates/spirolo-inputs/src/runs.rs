@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 
-use serde::de::DeserializeOwned;
+use serde::de::{self, DeserializeOwned, Unexpected};
 use serde::{Deserialize, Deserializer};
 use spirolo_model::{Diagnostic, JoinedCase, Run, RunOutcome, Severity, TestCase, TestKind};
 
@@ -451,7 +451,8 @@ fn outside_root(context: &RunContext, path: &str, results: usize) -> Diagnostic 
 
 /// One record of the report read on its own: the schema's type when the record fits it,
 /// otherwise the error. Only the record being read is held as a JSON value, so one that does
-/// not fit is skipped alone.
+/// not fit is skipped alone. A record is an object: an array does not fit, though a derived
+/// struct would read its items as the fields in order.
 #[derive(Debug)]
 enum Record<T> {
     Read(T),
@@ -461,6 +462,12 @@ enum Record<T> {
 impl<'de, T: DeserializeOwned> Deserialize<'de> for Record<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let record = serde_json::Value::deserialize(deserializer)?;
+        if record.is_array() {
+            return Ok(Self::Unreadable(de::Error::invalid_type(
+                Unexpected::Seq,
+                &"an object",
+            )));
+        }
         Ok(T::deserialize(record).map_or_else(Self::Unreadable, Self::Read))
     }
 }

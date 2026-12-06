@@ -410,6 +410,45 @@ fn a_vitest_file_without_its_name_is_one_diagnostic_and_the_other_files_are_kept
     );
 }
 
+/// A file result or a result written as an array has no `name`, `title` or `status`, even
+/// when its items are those fields in order: each is skipped with one warning, as the top
+/// level is, and the rest is kept.
+#[test]
+fn a_vitest_file_or_result_written_as_an_array_is_one_diagnostic_each() {
+    let report = r#"{"startTime": 1790848800000, "testResults": [
+        ["/work/shop/src/price.test.ts", "passed", "", []],
+        {"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+         "assertionResults": [
+           [[], "empties", "passed"],
+           {"ancestorTitles": [], "title": "adds", "status": "passed",
+            "duration": 2, "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            warning(
+                "run_record_unreadable",
+                "reports/run-1.json",
+                "reports/run-1.json: file result 0 is not readable and its results are not \
+                 recorded: invalid type: sequence, expected an object",
+            ),
+            warning(
+                "run_record_unreadable",
+                "reports/run-1.json",
+                "reports/run-1.json: result 0 of src/basket.test.ts is not readable and is \
+                 not recorded: invalid type: sequence, expected an object",
+            ),
+        ]
+    );
+}
+
 /// A report that leaves out what the reader can do without: no start time, a result with
 /// no duration, ancestors or messages.
 #[test]
