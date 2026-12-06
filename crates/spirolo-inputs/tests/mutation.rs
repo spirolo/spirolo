@@ -860,3 +860,21 @@ fn a_carriage_return_before_the_newline_is_not_part_of_the_line() {
         ]
     );
 }
+
+/// A span that ends where it starts is empty, not reversed: the reader is silent.
+#[test]
+fn a_span_that_ends_where_it_starts_is_in_range() {
+    let report = located(r#""line": 2, "column": 2"#, r#""line": 2, "column": 2"#);
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.mutants[0].span,
+        Span {
+            start: 4,
+            end: 4,
+            line: 2,
+            column: 2,
+        }
+    );
+    assert_eq!(tables.diagnostics, vec![no_per_test()]);
+}
