@@ -54,6 +54,14 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
         Ok(root) => root,
         Err(error) => return unreadable(context, "vitest JSON", &error),
     };
+    // A derived struct also reads from a JSON array, its fields in order: refuse one.
+    if bytes.trim_ascii_start().first() != Some(&b'{') {
+        return unreadable(
+            context,
+            "vitest JSON",
+            &"its top level is an array, not an object",
+        );
+    }
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
     for (index, record) in root.test_results.iter().enumerate() {

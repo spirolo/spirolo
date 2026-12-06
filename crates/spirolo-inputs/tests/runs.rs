@@ -305,6 +305,18 @@ fn vitest_json_that_does_not_parse_is_one_diagnostic_and_no_rows() {
     }
 }
 
+/// JSON whose top level is not an object is no vitest report, whatever it holds; the last
+/// one is an array shaped like the report's fields in order.
+#[test]
+fn vitest_json_whose_top_level_is_not_an_object_is_one_diagnostic_and_no_rows() {
+    let report = "reports/run-1.json";
+    for bytes in ["null", r#""report""#, "[]", "[1790848800000, []]"] {
+        let tables = read_vitest_json(&context(report), bytes.as_bytes(), &[]);
+
+        assert_unreadable(&tables, report, "vitest JSON");
+    }
+}
+
 /// A result without its `title` or its `status` is skipped on its own, with one warning
 /// naming the file and the result's index; the results beside it and the other file's are
 /// kept. Vitest always writes both fields, so the report is one damaged after the run.
