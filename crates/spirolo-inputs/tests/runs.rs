@@ -1064,19 +1064,16 @@ fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_sta
     }
 }
 
-/// A negative or non-finite `time` (`NaN` and `inf` parse as numbers) reads as a duration
-/// of zero, not as no duration; only a `time` that parses as no number reads as none.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// `time` is in seconds: Surefire's schema types it `xs:float`, and vitest (2.1.9 and 4)
+/// writes it as a plain decimal. It reads as whole milliseconds, rounded.
 #[test]
-fn junit_seconds_read_as_whole_milliseconds_a_negative_or_non_finite_time_as_zero_a_word_as_none() {
+fn junit_seconds_read_as_whole_milliseconds() {
     let times = [
         ("0.0026", Some(3)),
         ("0.0024", Some(2)),
         ("1.5", Some(1500)),
-        ("-1", Some(0)),
-        ("NaN", Some(0)),
-        ("inf", Some(0)),
-        ("fast", None),
+        ("1.2E1", Some(12_000)),
+        ("0", Some(0)),
     ];
     for (time, ms) in times {
         assert_eq!(
@@ -1085,6 +1082,62 @@ fn junit_seconds_read_as_whole_milliseconds_a_negative_or_non_finite_time_as_zer
             "{time}"
         );
     }
+}
+
+/// A `time` that is not a number, or is `NaN`, an infinity or negative, is no duration: each
+/// such row is kept with none and is one diagnostic naming the value as written. Vitest
+/// writes an infinite duration as `∞`. A case with no `time` has no duration and no
+/// diagnostic.
+#[test]
+fn a_junit_time_that_is_not_a_duration_is_one_diagnostic_per_row_and_no_duration() {
+    let report = r#"<testsuite name="src/price.test.ts" timestamp="2026-10-01T10:00:00Z">
+  <testcase classname="src/price.test.ts" name="a" time="NaN"/>
+  <testcase classname="src/price.test.ts" name="b" time="inf"/>
+  <testcase classname="src/price.test.ts" name="c" time="-1"/>
+  <testcase classname="src/price.test.ts" name="d" time="fast"/>
+  <testcase classname="src/price.test.ts" name="e" time="∞"/>
+  <testcase classname="src/price.test.ts" name="f"/>
+  <testcase classname="src/price.test.ts" name="g" time="0.002"/>
+</testsuite>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let durations: Vec<(&str, Option<u64>)> = tables
+        .runs
+        .iter()
+        .map(|run| (run.title.as_str(), run.duration_ms))
+        .collect();
+    assert_eq!(
+        durations,
+        vec![
+            ("a", None),
+            ("b", None),
+            ("c", None),
+            ("d", None),
+            ("e", None),
+            ("f", None),
+            ("g", Some(2)),
+        ]
+    );
+    let unreadable = |name: &str, time: &str| {
+        warning(
+            "run_time_unreadable",
+            "report.xml",
+            &format!(
+                "report.xml: test {name:?} in src/price.test.ts has time {time:?}, which is not \
+                 a duration in seconds; its row is kept with no duration"
+            ),
+        )
+    };
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            unreadable("a", "NaN"),
+            unreadable("b", "inf"),
+            unreadable("c", "-1"),
+            unreadable("d", "fast"),
+            unreadable("e", "∞"),
+        ]
+    );
 }
 
 /// Vitest (2.1.9 and 4 alike) records a failure outside the tests as a failed testcase

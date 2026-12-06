@@ -225,10 +225,7 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
             run_id: context.run_id.clone(),
             attempt: context.attempt,
             outcome,
-            duration_ms: case
-                .attribute("time")
-                .and_then(|seconds| seconds.parse::<f64>().ok())
-                .map(|seconds| whole_ms(seconds * 1000.0)),
+            duration_ms: junit_duration(context, case, &file, &mut diagnostics),
             retries: junit_retries(case),
             tree_hash: context.tree_hash.clone(),
             started_at_ms,
@@ -246,6 +243,33 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
     }
     runs.sort();
     RunTables { runs, diagnostics }
+}
+
+/// A `testcase`'s `time`, in seconds, as whole milliseconds. A case with no `time` has no
+/// duration; one whose `time` is not a number, or is NaN, infinite or negative, has none
+/// either and is one `run_time_unreadable` warning.
+fn junit_duration(
+    context: &RunContext,
+    case: roxmltree::Node<'_, '_>,
+    file: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<u64> {
+    let time = case.attribute("time")?;
+    let duration = time
+        .parse::<f64>()
+        .ok()
+        .and_then(|seconds| duration_ms(seconds * 1000.0));
+    if duration.is_none() {
+        diagnostics.push(time_unreadable(
+            context,
+            &format!(
+                "test {:?} in {file} has time {time:?}, which is not a duration in seconds; its \
+                 row is kept with no duration",
+                case.attribute("name").unwrap_or_default()
+            ),
+        ));
+    }
+    duration
 }
 
 /// Vitest 4 records a failure outside tests as a synthetic testcase named after its file
@@ -408,6 +432,25 @@ fn whole_ms(ms: f64) -> u64 {
         ms.round() as u64
     } else {
         0
+    }
+}
+
+/// Milliseconds as a report writes them (a float) to whole milliseconds, rounded; `None`
+/// for a value that is no span of time: NaN, an infinity or a negative number.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn duration_ms(ms: f64) -> Option<u64> {
+    (ms.is_finite() && ms >= 0.0).then(|| ms.round() as u64)
+}
+
+/// The warning for a time value of the report that is not one: `message` names its test (or
+/// suite) and the value as written, and says what the row keeps instead.
+fn time_unreadable(context: &RunContext, message: &str) -> Diagnostic {
+    Diagnostic {
+        code: "run_time_unreadable".to_owned(),
+        severity: Severity::Warning,
+        file: Some(context.report.clone()),
+        span: None,
+        message: format!("{}: {message}", context.report),
     }
 }
 
