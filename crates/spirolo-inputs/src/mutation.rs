@@ -52,89 +52,15 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     };
 
     let package = package_dir(path, root.config.as_ref());
-    let in_tree = |key: &str| format!("{package}{key}");
-
-    let mut mutants = Vec::new();
     let mut diagnostics = Vec::new();
-    for (file, block) in &root.files {
-        let result = match FileResult::deserialize(block) {
-            Ok(result) => result,
-            Err(error) => {
-                diagnostics.push(record_unreadable(
-                    path,
-                    &format!("file `{file}` is not readable and its mutants were skipped: {error}"),
-                ));
-                continue;
-            }
-        };
-        let source = result.source.as_deref().unwrap_or("");
-        for (index, record) in result.mutants.iter().enumerate() {
-            let mutant = match MutantResult::deserialize(record) {
-                Ok(mutant) => mutant,
-                Err(error) => {
-                    diagnostics.push(record_unreadable(
-                        path,
-                        &format!(
-                            "mutant {index}{} of file `{file}` is not readable and was skipped: \
-                             {error}",
-                            id_of(record),
-                        ),
-                    ));
-                    continue;
-                }
-            };
-            mutants.push(Mutants {
-                file: in_tree(file),
-                span: mutant.location.to_span(source),
-                id: mutant.id,
-                mutator: mutant.mutator_name,
-                status: status_of(&mutant.status),
-                killed_by: sorted(&mutant.killed_by),
-                covered_by: sorted(&mutant.covered_by),
-                report: path.to_owned(),
-            });
-        }
-    }
-
-    let mut tests = Vec::new();
-    for (key, block) in &root.test_files {
-        let test_file = match TestFile::deserialize(block) {
-            Ok(test_file) => test_file,
-            Err(error) => {
-                diagnostics.push(record_unreadable(
-                    path,
-                    &format!(
-                        "test file `{key}` is not readable and its tests were skipped: {error}"
-                    ),
-                ));
-                continue;
-            }
-        };
-        let file = in_tree(key);
-        for (index, record) in test_file.tests.iter().enumerate() {
-            let test = match TestDefinition::deserialize(record) {
-                Ok(test) => test,
-                Err(error) => {
-                    diagnostics.push(record_unreadable(
-                        path,
-                        &format!(
-                            "test {index}{} of test file `{key}` is not readable and was \
-                             skipped: {error}",
-                            id_of(record),
-                        ),
-                    ));
-                    continue;
-                }
-            };
-            tests.push(MutationTest {
-                report: path.to_owned(),
-                joined: join_case(&file, &test.name, test_cases),
-                id: test.id,
-                name: test.name,
-                file: file.clone(),
-            });
-        }
-    }
+    let mutants = read_mutants(path, &package, &root.files, &mut diagnostics);
+    let tests = read_tests(
+        path,
+        &package,
+        &root.test_files,
+        test_cases,
+        &mut diagnostics,
+    );
 
     let per_test_data = !tests.is_empty();
     let bail = bail_of(root.config.as_ref(), &mutants);
@@ -180,6 +106,109 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
         reports: vec![report],
         diagnostics,
     }
+}
+
+/// The mutant rows of the report's `files`, keyed in-tree under `package`. A file block or
+/// a mutant that does not fit the schema is skipped with one warning in `diagnostics`.
+fn read_mutants(
+    path: &str,
+    package: &str,
+    files: &BTreeMap<String, serde_json::Value>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Mutants> {
+    let mut mutants = Vec::new();
+    for (file, block) in files {
+        let result = match FileResult::deserialize(block) {
+            Ok(result) => result,
+            Err(error) => {
+                diagnostics.push(record_unreadable(
+                    path,
+                    &format!("file `{file}` is not readable and its mutants were skipped: {error}"),
+                ));
+                continue;
+            }
+        };
+        let source = result.source.as_deref().unwrap_or("");
+        for (index, record) in result.mutants.iter().enumerate() {
+            let mutant = match MutantResult::deserialize(record) {
+                Ok(mutant) => mutant,
+                Err(error) => {
+                    diagnostics.push(record_unreadable(
+                        path,
+                        &format!(
+                            "mutant {index}{} of file `{file}` is not readable and was skipped: \
+                             {error}",
+                            id_of(record),
+                        ),
+                    ));
+                    continue;
+                }
+            };
+            mutants.push(Mutants {
+                file: format!("{package}{file}"),
+                span: mutant.location.to_span(source),
+                id: mutant.id,
+                mutator: mutant.mutator_name,
+                status: status_of(&mutant.status),
+                killed_by: sorted(&mutant.killed_by),
+                covered_by: sorted(&mutant.covered_by),
+                report: path.to_owned(),
+            });
+        }
+    }
+    mutants
+}
+
+/// The test rows of the report's `testFiles`, keyed in-tree under `package` and joined to
+/// `test_cases`. A test file block or a test that does not fit the schema is skipped with
+/// one warning in `diagnostics`.
+fn read_tests(
+    path: &str,
+    package: &str,
+    test_files: &BTreeMap<String, serde_json::Value>,
+    test_cases: &[TestCase],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<MutationTest> {
+    let mut tests = Vec::new();
+    for (key, block) in test_files {
+        let test_file = match TestFile::deserialize(block) {
+            Ok(test_file) => test_file,
+            Err(error) => {
+                diagnostics.push(record_unreadable(
+                    path,
+                    &format!(
+                        "test file `{key}` is not readable and its tests were skipped: {error}"
+                    ),
+                ));
+                continue;
+            }
+        };
+        let file = format!("{package}{key}");
+        for (index, record) in test_file.tests.iter().enumerate() {
+            let test = match TestDefinition::deserialize(record) {
+                Ok(test) => test,
+                Err(error) => {
+                    diagnostics.push(record_unreadable(
+                        path,
+                        &format!(
+                            "test {index}{} of test file `{key}` is not readable and was \
+                             skipped: {error}",
+                            id_of(record),
+                        ),
+                    ));
+                    continue;
+                }
+            };
+            tests.push(MutationTest {
+                report: path.to_owned(),
+                joined: join_case(&file, &test.name, test_cases),
+                id: test.id,
+                name: test.name,
+                file: file.clone(),
+            });
+        }
+    }
+    tests
 }
 
 /// The warning for a record of the report that does not fit the schema and was skipped;
