@@ -5,8 +5,9 @@ Lists skipped and focused tests, and reports unconditional skips without a nearb
 ## What it checks
 
 Unconditional `skip`, `todo` and `fixme` definitions need an issue reference in the
-title, reason or adjacent comments. The reader checks a trailing comment and up to
-three comment lines above the call, stopping at a blank or code line. In Vitest and
+title, reason or adjacent comments. The reader checks a trailing comment, a comment
+between the opening parenthesis and the title, and up to three comment lines above
+the call, stopping at a blank or code line. In Vitest and
 Jest files it reads the comments of the `describe` directly around the skip the same
 way, so one link above a `describe` covers the skips written in it. Issue numbers,
 issue and pull-request URLs, merge-request URLs and ticket keys are recognized.

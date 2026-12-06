@@ -7,8 +7,9 @@
 //! - an **unconditional** skip (`it.skip`, `.todo`, `.fixme`, a `skip(true, …)` whose
 //!   condition is the literal `true`, or a `runIf(false)`) with **no issue reference** — a
 //!   `#123`, an issue or pull-request URL, or a `KEY-123` ticket — in its title, its reason, a
-//!   trailing comment or the comment lines just above it ([`Skip::comments`]), so a skip that
-//!   was meant to be temporary but lost its ticket is a finding, not a memory. A
+//!   trailing comment, a comment before its title or the comment lines just above it
+//!   ([`Skip::comments`]), so a skip that was meant to be temporary but lost its ticket is a
+//!   finding, not a memory. A
 //!   `test.skip()` / `test.skip(true, …)` written as a statement inside the test body
 //!   usually sits under an `if` the rule cannot see, so it is left alone (its modifier span
 //!   sits on a later line than the definition — see `is_definition_level`).
@@ -198,8 +199,8 @@ impl DeadSkip {
             explain: format!(
                 "The {kind} on {title} is unconditional and names no issue (no `#123`, issue \
                  or pull-request URL or `KEY-123` ticket in its title, its reason, a trailing \
-                 comment or the comment lines just above it), so nothing tracks when it should \
-                 come back. Link the ticket that justifies the skip there, or fix the test and \
+                 comment, a comment before its title or the comment lines just above it), so \
+                 nothing tracks when it should come back. Link the ticket that justifies the skip there, or fix the test and \
                  remove the skip (delete it if it is dead) — do not leave it unexplained.",
             ),
             anchor: anchor_of(case),
@@ -386,7 +387,8 @@ const fn is_definition_level(case: &TestCase, skip: &Skip) -> bool {
 
 /// Whether the skip carries an issue reference — a `#123`, an issue URL, or a `KEY-123`
 /// ticket — in the case's title, the skip's reason, or the comments beside the definition
-/// (the trailing comment and the comment lines just above). A reference makes an
+/// (the trailing comment, a comment before the title and the comment lines just above). A
+/// reference makes an
 /// unconditional skip tracked, so the rule stays silent on it.
 fn has_issue_reference(case: &TestCase, skip: &Skip) -> bool {
     let title = case.title.as_deref().unwrap_or("");

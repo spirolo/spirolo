@@ -231,8 +231,9 @@ const COMMENT_LINES_ABOVE: usize = 3;
 /// The comment text written beside a definition call, for a skip's issue reference: up to
 /// [`COMMENT_LINES_ABOVE`] comment lines (`//`, `/*` or ` *`, trimmed) directly above the
 /// call's first line, in source order, stopping at the first blank or code line; then the
-/// trailing `//` comment on the line the title ends on, after the title. A comment inside the
-/// callback is not read.
+/// comments between the call's opening parenthesis and its title, one entry per line; then
+/// the trailing `//` comment on the line the title ends on, after the title. A comment inside
+/// the callback is not read.
 pub fn comments_beside(source: &str, call: &CallExpression<'_>) -> Vec<String> {
     let start = (call.span.start as usize).min(source.len());
     let line_start = source[..start].rfind('\n').map_or(0, |i| i + 1);
@@ -246,12 +247,55 @@ pub fn comments_beside(source: &str, call: &CallExpression<'_>) -> Vec<String> {
         .collect();
     comments.reverse();
     if let Some(title) = call.arguments.first() {
+        comments.extend(comments_before_title(source, call, title.span().start));
         let title_end = (title.span().end as usize).min(source.len());
         let rest = &source[title_end..];
         let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
         if let Some(at) = line.find("//") {
             comments.push(line[at..].trim().to_owned());
         }
+    }
+    comments
+}
+
+/// The comments between a call's opening parenthesis and its first argument, which starts at
+/// `title_start`: each `//` comment, and each non-empty line of a block comment, trimmed, in
+/// source order. Between the callee (or its type arguments) and the first argument the
+/// grammar allows only an optional-call `?.`, the parenthesis, white space and comments, so a
+/// `//` or a `/*` found there opens a comment and never sits in a string. A comment written
+/// before the parenthesis is skipped, not read.
+fn comments_before_title(source: &str, call: &CallExpression<'_>, title_start: u32) -> Vec<String> {
+    let after_callee = call
+        .type_arguments
+        .as_ref()
+        .map_or_else(|| call.callee.span().end, |arguments| arguments.span.end);
+    let Some(mut rest) = source.get(after_callee as usize..title_start as usize) else {
+        return Vec::new();
+    };
+    let mut comments = Vec::new();
+    let mut inside = false;
+    while let Some(at) = rest.find(['/', '(']) {
+        rest = &rest[at..];
+        // The closing `*/` is searched after the opener, so the `*` of `/*/` does not end it.
+        let end = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if let Some(body) = rest.strip_prefix("/*") {
+            body.find("*/").map_or(rest.len(), |close| close + 4)
+        } else {
+            inside |= rest.starts_with('(');
+            rest = &rest[1..];
+            continue;
+        };
+        if inside {
+            comments.extend(
+                rest[..end]
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        rest = &rest[end..];
     }
     comments
 }

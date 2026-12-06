@@ -300,8 +300,13 @@ fn dead_skip_runs_under_the_gate_family() {
 /// fresh project: the messages of its flagged rows, and the `tracked` evidence of each listing
 /// row.
 fn judged(name: &str, source: &str) -> (Vec<String>, Vec<String>) {
+    judged_at(name, "src/real.test.tsx", source)
+}
+
+/// [`judged`], with the spec written to `path`.
+fn judged_at(name: &str, path: &str, source: &str) -> (Vec<String>, Vec<String>) {
     let root = project(&format!("dead-skip-{name}"));
-    write(&root, "src/real.test.tsx", source);
+    write(&root, path, source);
     let output = spirolo()
         .args(["check", "--all", "--format", "json", "--rule", "dead-skip"])
         .arg(&root)
@@ -492,6 +497,132 @@ fn an_issue_url_above_the_describe_tracks_a_describe_skip_written_in_it() {
     );
     assert_eq!(flagged, Vec::<String>::new(), "{flagged:#?}");
     assert_eq!(tracked, ["yes"]);
+}
+
+#[test]
+fn an_issue_url_between_the_parenthesis_and_the_title_tracks_the_skip() {
+    // Issue #57: a formatter breaks a long call after the parenthesis, and the link is
+    // written on its own line before the title.
+    let (flagged, tracked) = judged(
+        "comment-before-title",
+        "it.skip(\n\
+         \x20 // https://github.com/acme/app/issues/109\n\
+         \x20 'renders the legacy layout',\n\
+         \x20 () => {},\n\
+         );\n",
+    );
+    assert_eq!(flagged, Vec::<String>::new(), "{flagged:#?}");
+    assert_eq!(tracked, ["yes"]);
+}
+
+#[test]
+fn a_block_comment_between_the_parenthesis_and_the_title_tracks_the_skip() {
+    // The same position holds a block comment, on the call's line or spread over lines.
+    let (flagged, tracked) = judged(
+        "block-comment-before-title",
+        "it.skip(/* #109 */ 'on the same line', () => {})\n\
+         test.todo(\n\
+         \x20 /*\n\
+         \x20  * Waits on APP-4521.\n\
+         \x20  */\n\
+         \x20 'over several lines',\n\
+         );\n",
+    );
+    assert_eq!(flagged, Vec::<String>::new(), "{flagged:#?}");
+    assert_eq!(tracked, ["yes", "yes"]);
+}
+
+#[test]
+fn a_comment_before_the_title_of_a_describe_skip_tracks_it_and_the_skips_written_in_it() {
+    // A describe is read the same way as a test, and the skips directly in it read its
+    // comments as they read the ones above it.
+    let (flagged, tracked) = judged(
+        "comment-before-describe-title",
+        "describe.skip(\n\
+         \x20 // https://github.com/o/r/issues/12\n\
+         \x20 'parked block',\n\
+         \x20 () => {\n\
+         \x20   it.skip('direct child', () => {})\n\
+         \x20 },\n\
+         );\n",
+    );
+    assert_eq!(flagged, Vec::<String>::new(), "{flagged:#?}");
+    assert_eq!(tracked, ["yes", "yes"]);
+}
+
+#[test]
+fn a_comment_before_the_title_with_no_reference_leaves_the_skip_flagged() {
+    let (flagged, tracked) = judged(
+        "untracked-comment-before-title",
+        "it.skip(\n\
+         \x20 // flaky on the build machine\n\
+         \x20 'renders the legacy layout',\n\
+         \x20 () => {},\n\
+         );\n",
+    );
+    assert_eq!(flagged.len(), 1, "{flagged:#?}");
+    assert_eq!(tracked, ["no"]);
+}
+
+#[test]
+fn a_block_comment_opened_with_a_slash_after_the_star_is_read_whole() {
+    // `/*/` opens a comment and does not close it: the reference after it is still read.
+    let (flagged, tracked) = judged(
+        "slash-star-slash",
+        "it.skip(/*/ #12 */ 'opened with a slash', () => {})\n",
+    );
+    assert_eq!(flagged, Vec::<String>::new(), "{flagged:#?}");
+    assert_eq!(tracked, ["yes"]);
+}
+
+#[test]
+fn a_comment_before_the_title_of_a_playwright_skip_tracks_it() {
+    let (flagged, tracked) = judged_at(
+        "playwright-comment-before-title",
+        "tests/legacy.spec.ts",
+        "import { test } from '@playwright/test';\n\
+         test.skip(\n\
+         \x20 // https://github.com/acme/app/issues/109\n\
+         \x20 'renders the legacy layout',\n\
+         \x20 async () => {},\n\
+         );\n\
+         test.fixme(\n\
+         \x20 /* APP-12 */\n\
+         \x20 'opens the old menu',\n\
+         \x20 async () => {},\n\
+         );\n",
+    );
+    assert_eq!(flagged, Vec::<String>::new(), "{flagged:#?}");
+    assert_eq!(tracked, ["yes", "yes"]);
+}
+
+#[test]
+fn a_reference_before_the_parenthesis_or_in_a_type_argument_leaves_the_skip_flagged() {
+    // Only what sits after the parenthesis is read. A comment between the name and the
+    // parenthesis is not, and a type argument is code: the parenthesis and the `/*` in its
+    // string open nothing.
+    let (flagged, tracked) = judged(
+        "before-parenthesis",
+        "it.skip /* #12 */ ('comment before the parenthesis', () => {})\n\
+         it.skip<'( /* #13 */'>('reference in a type argument', () => {})\n",
+    );
+    assert_eq!(flagged.len(), 2, "{flagged:#?}");
+    assert_eq!(tracked, ["no", "no"]);
+}
+
+#[test]
+fn a_reference_in_a_table_before_the_title_leaves_the_skip_flagged() {
+    // Only a comment between the call's own parenthesis and its title is read. A comment
+    // in the table of an `each`, which sits before that parenthesis, belongs to a row.
+    let (flagged, tracked) = judged(
+        "table-comment-before-title",
+        "it.skip.each([\n\
+         \x20 // #12 is the row that fails\n\
+         \x20 [1, 2],\n\
+         ])('adds %i and %i', (a, b) => {})\n",
+    );
+    assert_eq!(flagged.len(), 1, "{flagged:#?}");
+    assert_eq!(tracked, ["no"]);
 }
 
 #[test]
