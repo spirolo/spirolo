@@ -1063,13 +1063,19 @@ fn junit_retry_children_read_as_passed_on_retry_unless_the_case_still_failed() {
 /// The start of the run a report gives when its one suite is stamped `timestamp`, and the
 /// duration of its one case when the case's `time` is `time`.
 fn junit_start_and_duration(timestamp: &str, time: &str) -> (Option<u64>, Option<u64>) {
+    let tables = junit_report(timestamp, time);
+    (tables.runs[0].started_at_ms, tables.runs[0].duration_ms)
+}
+
+/// What the reader gives for a report whose one suite is stamped `timestamp` and whose one
+/// case takes `time`.
+fn junit_report(timestamp: &str, time: &str) -> RunTables {
     let report = format!(
         r#"<testsuite name="src/price.test.ts" timestamp="{timestamp}" tests="1">
   <testcase classname="src/price.test.ts" name="rounds" time="{time}"/>
 </testsuite>"#
     );
-    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
-    (tables.runs[0].started_at_ms, tables.runs[0].duration_ms)
+    read_junit_xml(&context("report.xml"), report.as_bytes(), &[])
 }
 
 #[test]
@@ -1079,6 +1085,7 @@ fn a_junit_suite_timestamp_in_utc_reads_as_milliseconds_since_the_unix_epoch() {
         ("1970-01-01T00:00:00.007Z", 7),
         ("2000-01-31T12:30:45Z", 949_321_845_000),
         ("2001-12-31T01:02:03.5Z", 1_009_760_523_500),
+        ("2000-02-29T00:00:00Z", 951_782_400_000),
         ("2024-02-29T23:59:59.999Z", 1_709_251_199_999),
         ("2024-03-01T00:00:00.0004Z", 1_709_251_200_000),
         ("2026-10-01T10:00:00.25Z", STARTED + 250),
@@ -1104,7 +1111,43 @@ fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_sta
         "",
     ];
     for stamp in stamps {
-        assert_eq!(junit_start_and_duration(stamp, "0").0, None, "{stamp:?}");
+        let tables = junit_report(stamp, "0");
+        assert_eq!(tables.runs[0].started_at_ms, None, "{stamp:?}");
+        assert_eq!(tables.diagnostics, vec![], "{stamp:?}");
+    }
+}
+
+/// A timestamp in the shape the reader places, `YYYY-MM-DDTHH:MM:SSZ`, whose date or time of
+/// day does not exist: a month outside 1 to 12, a day past the month's length, an hour over
+/// 23, a minute or a second over 59. It is not read as a start, and is one diagnostic.
+#[test]
+fn a_junit_suite_timestamp_that_does_not_exist_is_one_diagnostic_and_no_start() {
+    let stamps = [
+        "2026-13-01T00:00:00Z",
+        "2026-00-01T00:00:00Z",
+        "2026-02-30T00:00:00Z",
+        "2025-02-29T00:00:00Z",
+        "2100-02-29T00:00:00Z",
+        "2026-04-31T00:00:00Z",
+        "2026-10-00T00:00:00Z",
+        "2026-10-01T24:00:00Z",
+        "2026-10-01T10:60:00Z",
+        "2026-10-01T10:00:60Z",
+    ];
+    for stamp in stamps {
+        let tables = junit_report(stamp, "0");
+        assert_eq!(tables.runs[0].started_at_ms, None, "{stamp}");
+        assert_eq!(
+            tables.diagnostics,
+            vec![warning(
+                "run_time_unreadable",
+                "report.xml",
+                &format!(
+                    "report.xml: suite \"src/price.test.ts\" has timestamp {stamp:?}, which is \
+                     not a date and time that exist; it is not read as the run's start"
+                ),
+            )],
+        );
     }
 }
 

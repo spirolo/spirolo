@@ -204,10 +204,24 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
         Ok(document) => document,
         Err(error) => return unreadable(context, "JUnit XML", &error),
     };
+    let mut diagnostics = Vec::new();
     let started_at_ms = document
         .descendants()
         .filter(|node| node.has_tag_name("testsuite"))
-        .filter_map(|suite| suite.attribute("timestamp").and_then(utc_ms))
+        .filter_map(|suite| {
+            let stamp = suite.attribute("timestamp")?;
+            match utc_ms(stamp) {
+                Timestamp::At(ms) => Some(ms),
+                Timestamp::NotRead => None,
+                Timestamp::DoesNotExist => readable_time(None, context, &mut diagnostics, || {
+                    format!(
+                        "suite {:?} has timestamp {stamp:?}, which is not a date and time that \
+                         exist; it is not read as the run's start",
+                        suite.attribute("name").unwrap_or_default()
+                    )
+                }),
+            }
+        })
         .min();
     let failed_suites: HashSet<_> = document
         .descendants()
@@ -216,7 +230,6 @@ pub fn read_junit_xml(context: &RunContext, bytes: &[u8], test_cases: &[TestCase
         .map(|suite| suite.id())
         .collect();
     let mut runs = Vec::new();
-    let mut diagnostics = Vec::new();
     for case in document
         .descendants()
         .filter(|node| node.has_tag_name("testcase"))
@@ -360,27 +373,100 @@ fn junit_retries(case: roxmltree::Node<'_, '_>) -> Option<u32> {
     }
 }
 
-/// Milliseconds since the Unix epoch of a UTC timestamp as `JUnit` writers stamp a suite,
-/// `YYYY-MM-DDTHH:MM:SS[.fff]Z`. A timestamp with no `Z` names no zone, so it is not read.
-fn utc_ms(stamp: &str) -> Option<u64> {
-    let stamp = stamp.strip_suffix('Z')?;
-    let (date, time) = stamp.split_once('T')?;
-    let mut date = date.splitn(3, '-').map(str::parse::<i64>);
-    let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
-    let (clock, fraction) = time.split_once('.').unwrap_or((time, ""));
-    let mut clock = clock.splitn(3, ':').map(str::parse::<i64>);
-    let (hour, minute, second) = (
-        clock.next()?.ok()?,
-        clock.next()?.ok()?,
-        clock.next()?.ok()?,
-    );
-    let millis = if fraction.is_empty() {
-        0
-    } else {
-        format!("{fraction:0<3}").get(..3)?.parse::<i64>().ok()?
+/// What a suite's `timestamp` says about when the run started.
+enum Timestamp {
+    /// Milliseconds since the Unix epoch.
+    At(u64),
+    /// A value the reader chooses not to read, not a wrong one: a shape it does not place
+    /// (no zone, an offset, another layout) or an instant before the epoch.
+    NotRead,
+    /// The shape the reader places, naming a date or a time of day that does not exist.
+    DoesNotExist,
+}
+
+/// A UTC timestamp as `JUnit` writers stamp a suite, `YYYY-MM-DDTHH:MM:SS[.fff]Z`. A
+/// timestamp with no `Z` names no zone, so it is not read.
+fn utc_ms(stamp: &str) -> Timestamp {
+    let Some(parts) = UtcParts::parse(stamp) else {
+        return Timestamp::NotRead;
     };
+    if !parts.exists() {
+        return Timestamp::DoesNotExist;
+    }
+    let UtcParts {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        millis,
+    } = parts;
     let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    u64::try_from(seconds * 1000 + millis).ok()
+    u64::try_from(seconds * 1000 + millis).map_or(Timestamp::NotRead, Timestamp::At)
+}
+
+/// The fields of a timestamp in the shape [`utc_ms`] reads, as written.
+struct UtcParts {
+    year: i64,
+    month: i64,
+    day: i64,
+    hour: i64,
+    minute: i64,
+    second: i64,
+    millis: i64,
+}
+
+impl UtcParts {
+    /// The fields of `stamp`, when it has the shape [`utc_ms`] reads; nothing here checks
+    /// that they name a real instant.
+    fn parse(stamp: &str) -> Option<Self> {
+        let stamp = stamp.strip_suffix('Z')?;
+        let (date, time) = stamp.split_once('T')?;
+        let mut date = date.splitn(3, '-').map(str::parse::<i64>);
+        let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
+        let (clock, fraction) = time.split_once('.').unwrap_or((time, ""));
+        let mut clock = clock.splitn(3, ':').map(str::parse::<i64>);
+        let (hour, minute, second) = (
+            clock.next()?.ok()?,
+            clock.next()?.ok()?,
+            clock.next()?.ok()?,
+        );
+        let millis = if fraction.is_empty() {
+            0
+        } else {
+            format!("{fraction:0<3}").get(..3)?.parse::<i64>().ok()?
+        };
+        Some(Self {
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millis,
+        })
+    }
+
+    /// Whether the date and the time of day exist: a month from 1 to 12, a day within the
+    /// month's length, an hour up to 23, a minute and a second up to 59.
+    fn exists(&self) -> bool {
+        (1..=12).contains(&self.month)
+            && (1..=days_in_month(self.year, self.month)).contains(&self.day)
+            && (0..24).contains(&self.hour)
+            && (0..60).contains(&self.minute)
+            && (0..60).contains(&self.second)
+    }
+}
+
+/// The number of days in `month` (1 to 12) of a proleptic Gregorian `year`.
+const fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 /// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
