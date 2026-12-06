@@ -1640,3 +1640,474 @@ fn a_file_level_row_annotates_its_file_without_a_line() {
         );
     }
 }
+
+/// A Jest setup file that guards the console: a spy on `console.error` that throws.
+const GUARDING_SETUP: &str = "beforeEach(() => {\n\
+     \x20 jest.spyOn(console, 'error').mockImplementation((...args) => {\n\
+     \x20   throw new Error(args.join(' '));\n\
+     \x20 });\n\
+     });\n";
+
+#[test]
+fn a_setup_file_written_with_root_dir_beside_the_config_is_read() {
+    // `<rootDir>/jest.setup.js` names a file directly in the root directory, with no
+    // directory in the path.
+    let root = project("fcs-root-dir-setup");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 testEnvironment: 'jsdom',\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],\n\
+         };\n",
+    );
+    write(&root, "jest.setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}
+
+#[test]
+fn root_dir_in_a_package_config_is_the_directory_of_that_config() {
+    // Jest's `<rootDir>` is the directory of the config that writes it, not the directory
+    // the analysis started in. The setup file below exists only in the package.
+    let root = project("fcs-root-dir-package");
+    write(
+        &root,
+        "packages/app/jest.config.js",
+        "module.exports = {\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/test/setup.js'],\n\
+         };\n",
+    );
+    write(&root, "packages/app/test/setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "packages/app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}
+
+#[test]
+fn root_dir_follows_the_root_dir_the_config_sets() {
+    // A config that sets `rootDir` moves `<rootDir>` with it.
+    let root = project("fcs-root-dir-explicit");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 rootDir: 'src',\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/setup.js'],\n\
+         };\n",
+    );
+    write(&root, "src/setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}
+
+#[test]
+fn a_listed_setup_file_that_cannot_be_opened_is_one_could_not_decide_row() {
+    // The config names a setup file the reader cannot open, so what that file
+    // guards is not known. One undecided row names the file; no safeguard is called missing.
+    let root = project("fcs-setup-not-opened");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['./generated/jest.setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(found[0]["file"], "jest.config.js");
+    assert_eq!(
+        found[0]["message"],
+        "a setup file the runner config lists was not read, so its setup invariants \
+         are undecided"
+    );
+    assert_eq!(
+        found[0]["evidence"],
+        serde_json::json!([{
+            "key": "unread",
+            "value": "setup file './generated/jest.setup.js' was not read",
+        }]),
+    );
+}
+
+#[test]
+fn a_setup_file_named_as_a_package_is_not_opened_and_the_gate_stays_decided() {
+    // A bare specifier (`jest-canvas-mock`) is a package, which the reader does not open.
+    // That is unchanged: the gate is judged on the files it can read.
+    let root = project("fcs-setup-package");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFiles: ['jest-canvas-mock'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = invariants(&root);
+    assert_eq!(found, ["console-guard", "restore-mocks"], "{found:?}");
+}
+
+/// The findings of a project with one Jest config at `config_path`, a guarding setup file
+/// at `setup_path` and one test in the config's package.
+fn jest_config_findings(
+    name: &str,
+    config_path: &str,
+    config: &str,
+    setup_path: &str,
+) -> Vec<Value> {
+    let root = project(name);
+    write(&root, config_path, config);
+    write(&root, setup_path, GUARDING_SETUP);
+    let package = Path::new(config_path)
+        .parent()
+        .unwrap()
+        .join("src/a.test.js");
+    write(
+        &root,
+        package.to_str().unwrap(),
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    findings(&root)
+}
+
+#[test]
+fn root_dir_set_by_a_package_config_is_read_from_that_package() {
+    // `rootDir: 'src'` in `packages/app/jest.config.js` is `packages/app/src`.
+    let found = jest_config_findings(
+        "fcs-root-dir-explicit-package",
+        "packages/app/jest.config.js",
+        "module.exports = {\n\
+         \x20 rootDir: 'src',\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/setup.js'],\n\
+         };\n",
+        "packages/app/src/setup.js",
+    );
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}
+
+#[test]
+fn root_dir_written_without_a_slash_after_it_is_read() {
+    let found = jest_config_findings(
+        "fcs-root-dir-no-slash",
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>jest.setup.js'],\n\
+         };\n",
+        "jest.setup.js",
+    );
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}
+
+#[test]
+fn a_setup_file_named_as_a_module_of_a_package_leaves_the_gate_decided() {
+    // `@testing-library/jest-dom/extend-expect` and `jest-extended/all` have a slash in
+    // them and are modules of packages, not paths. They are not opened, and not finding
+    // them says nothing: the gate is judged on the setup file it can read, which guards
+    // nothing here.
+    let root = project("fcs-setup-package-module");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 setupFilesAfterEnv: [\n\
+         \x20   '@testing-library/jest-dom/extend-expect',\n\
+         \x20   'jest-extended/all',\n\
+         \x20   './jest.setup.js',\n\
+         \x20 ],\n\
+         };\n",
+    );
+    write(&root, "jest.setup.js", "export {};\n");
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(
+        invariants(&root),
+        ["console-guard", "restore-mocks"],
+        "{found:#?}"
+    );
+    assert!(
+        found.iter().all(|finding| finding["outcome"] == "finding"),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_setup_file_listed_twice_and_not_opened_is_named_once() {
+    // The gate lists each spelling once, whichever keys name it. Both files are looked for
+    // inside the project: `packages/app/generated/setup.js` and `packages/shared/setup.js`.
+    let root = project("fcs-setup-not-opened-twice");
+    write(
+        &root,
+        "packages/app/jest.config.js",
+        "module.exports = {\n\
+         \x20 setupFiles: ['./generated/setup.js'],\n\
+         \x20 setupFilesAfterEnv: ['./generated/setup.js', '../shared/setup.js'],\n\
+         };\n",
+    );
+    write(
+        &root,
+        "packages/app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "setup file './generated/setup.js' was not read; \
+         setup file '../shared/setup.js' was not read",
+    );
+}
+
+#[test]
+fn a_config_the_reader_cannot_read_whole_names_only_what_it_could_not_read() {
+    // `rootDir` is not read here, so the reader does not know where `<rootDir>` points and
+    // does not claim that the setup file was not read.
+    let root = project("fcs-opaque-and-setup");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 rootDir: somewhere(),\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],\n\
+         };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "`rootDir` is not a static project-relative path",
+    );
+    // The model records no unopened file either.
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let gates = json["gates"].as_array().unwrap();
+    assert!(
+        gates.iter().any(|gate| gate["source"] == "jest.config.js"),
+        "{gates:#?}"
+    );
+    assert!(
+        gates.iter().all(|gate| gate["setup"]["unopened"].is_null()),
+        "{gates:#?}"
+    );
+}
+
+#[test]
+fn a_vitest_config_does_not_read_root_dir_as_a_token() {
+    // `<rootDir>` is Jest's. On a Vitest config the spelling is read from the directory the
+    // analysis started in, and never from the config's `rootDir`.
+    let root = project("fcs-vitest-root-dir");
+    write(
+        &root,
+        "packages/app/vitest.config.ts",
+        "import { defineConfig } from 'vitest/config';\n\n\
+         export default defineConfig({\n\
+         \x20 test: { restoreMocks: true, setupFiles: ['<rootDir>/test/setup.ts'] },\n\
+         });\n",
+    );
+    write(
+        &root,
+        "packages/app/test/setup.ts",
+        "vi.spyOn(console, 'error').mockImplementation(() => { throw new Error('logged'); });\n",
+    );
+    write(
+        &root,
+        "packages/app/src/a.test.ts",
+        "it('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+    assert_eq!(invariants(&root), ["console-guard"]);
+}
+
+#[test]
+fn a_plain_or_absolute_setup_path_that_is_not_found_leaves_the_gate_decided() {
+    // Only a relative or `<rootDir>` path is the config's own word for a file in the
+    // project. A plain path may be a preset's or a package's, so it is not recorded.
+    let root = project("fcs-plain-not-found");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFiles: ['test/missing.js', '/nowhere/at/all/setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    assert_eq!(invariants(&root), ["console-guard", "restore-mocks"]);
+}
+
+#[test]
+fn a_root_dir_setup_file_that_is_not_found_is_one_could_not_decide_row() {
+    // The issue's second half, on its own spelling: `<rootDir>/…` is Jest's word for a file
+    // of the project, so a missing one leaves the config undecided.
+    let root = project("fcs-root-dir-not-found");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['<rootDir>/generated/setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "setup file '<rootDir>/generated/setup.js' was not read",
+    );
+}
+
+#[test]
+fn an_absolute_setup_path_inside_the_project_that_is_not_found_leaves_the_gate_decided() {
+    // An absolute path in a config is written for one machine. The reader does not take
+    // its absence on this one as a fact about the project.
+    let root = project("fcs-absolute-not-found");
+    let missing = root.join("generated/setup.js");
+    write(
+        &root,
+        "jest.config.js",
+        &format!(
+            "module.exports = {{ setupFiles: ['{}'] }};\n",
+            missing.display()
+        ),
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    assert_eq!(invariants(&root), ["console-guard", "restore-mocks"]);
+}
+
+#[test]
+fn a_setup_file_outside_the_analysed_directory_is_one_could_not_decide_row() {
+    // The analysis starts in the package, and its setup file is one directory up. The file
+    // is not read, so the package is not judged as if it had no setup.
+    let root = project("fcs-setup-outside");
+    write(
+        &root,
+        "packages/app/jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['../shared/setup.js'] };\n",
+    );
+    write(&root, "packages/shared/setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "packages/app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let package = root.join("packages/app");
+    policy_support::info(&package);
+    let found = findings(&package);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "setup file '../shared/setup.js' was not read",
+    );
+}
+
+#[test]
+fn a_setup_file_written_without_its_extension_is_undecided_and_the_row_says_why() {
+    // The runner completes `./jest.setup` to `jest.setup.js`. The reader opens the path as
+    // written, so it says it did not read the file and names that cause.
+    let root = project("fcs-setup-no-extension");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['./jest.setup'] };\n",
+    );
+    write(&root, "jest.setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    let explain = found[0]["explain"].as_str().unwrap();
+    assert!(
+        explain.contains("setup file './jest.setup' was not read")
+            && explain.contains("written without its extension"),
+        "{explain}"
+    );
+}
+
+#[test]
+fn a_plain_path_in_a_dot_directory_that_is_not_found_leaves_the_gate_decided() {
+    // `.config/setup.js` starts with a dot and is a plain path, not a relative one.
+    let root = project("fcs-dot-directory");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFiles: ['.config/setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    assert_eq!(invariants(&root), ["console-guard", "restore-mocks"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_setup_file_a_preset_lists_that_is_not_found_leaves_the_gate_decided() {
+    // The preset's `<rootDir>` path is spelled for whoever uses the preset. The reader does
+    // not claim to know where that is, and records nothing.
+    let root = carbon_preset_project("fcs-preset-setup-not-found");
+    write(
+        &root,
+        "config/jest-config-carbon/index.js",
+        "export default {\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/generated/setup.js'],\n\
+         \x20 testEnvironment: 'jsdom',\n\
+         };\n",
+    );
+    let found = findings(&root);
+    assert!(!found.is_empty(), "the gate is judged");
+    assert!(
+        found.iter().all(|row| row["outcome"] != "could_not_decide"),
+        "{found:#?}"
+    );
+}

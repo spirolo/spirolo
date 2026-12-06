@@ -1191,6 +1191,16 @@ pub struct SetupInvariants {
     /// The setup file the invariants were read from, when the gate has one — the file a
     /// finding points at. `None` when the gate declares no setup file.
     pub setup_file: Option<String>,
+    /// The setup files the config itself names by path (`./a.ts`, `../a.ts`, Jest's
+    /// `<rootDir>/a.js`) that the reader did not read, each as the config spells it, in the
+    /// order listed: the file is not there under that name, cannot be read, or is outside
+    /// the root. What such a file guards is not known, so a rule reads the invariants as
+    /// undecided while this is not empty, whatever they say. Never listed: a spelling that
+    /// may name a package (`jest-canvas-mock`, `jest-extended/all`), a plain or absolute
+    /// path, a setup file a preset lists, and anything on a gate that is already
+    /// [`Gate::opaque`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unopened: Vec<String>,
 }
 
 impl SetupInvariants {
@@ -1206,6 +1216,7 @@ impl SetupInvariants {
             msw_present: false,
             msw_inherited: false,
             setup_file: None,
+            unopened: Vec::new(),
         }
     }
 }

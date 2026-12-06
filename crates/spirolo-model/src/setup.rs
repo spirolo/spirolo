@@ -87,15 +87,24 @@ pub fn analyze(model: &mut Model, module_resolver: &crate::resolve::WorkspaceRes
         let mut own_file: Option<String> = None;
         let mut inherited_file: Option<String> = None;
         for spelling in &gate.setup_files {
-            let Some(resolved) = resolve_setup(&root, &gate.source, spelling) else {
+            let Some(named) = SetupPath::of(&root, gate, spelling) else {
                 continue;
             };
-            let Some(relative) = crate::relative_slash(&root, &resolved) else {
+            // Only files under the root are read.
+            let read = crate::relative_slash(&root, &named.file).and_then(|relative| {
+                let source = std::fs::read_to_string(&named.file).ok()?;
+                Some((relative, source))
+            });
+            let Some((relative, source)) = read else {
+                // A file the config itself names by path and the reader does not read guards
+                // an unknown amount: the gate is undecided on it, never judged as if the file
+                // were empty. A gate already opaque says so through its own causes.
+                if named.by_path && !gate.opaque && !gate.inherited_setup_files.contains(spelling) {
+                    invariants.unopened.push(spelling.clone());
+                }
                 continue;
             };
-            let Ok(source) = std::fs::read_to_string(&resolved) else {
-                continue;
-            };
+            let resolved = named.file;
             let file_signals =
                 scan_with_imports(&source, &resolved, Some((&root, module_resolver)));
             let inherited = gate.inherited_setup_files.contains(spelling);
@@ -159,27 +168,64 @@ const fn present(seen: bool) -> Invariant {
     }
 }
 
-/// Resolve a setup-file spelling from the config against the config's directory: a relative
-/// path joins the config's directory; an absolute one is taken as is. A bare package specifier
-/// (no `.`/`/` lead) is not a file the model reads, so it is skipped.
-fn resolve_setup(root: &Path, config_source: &str, spelling: &str) -> Option<PathBuf> {
-    if spelling.starts_with('.') {
-        let config_dir = Path::new(config_source).parent();
-        let joined = match config_dir {
-            Some(dir) if !dir.as_os_str().is_empty() => root.join(dir).join(spelling),
-            _ => root.join(spelling),
-        };
-        return Some(normalise(&joined));
+/// The file a setup-file spelling names.
+struct SetupPath {
+    /// Where the file is, when it is there.
+    file: PathBuf,
+    /// Whether the spelling can only be a path the config itself wrote: `./a.ts`, or Jest's
+    /// `<rootDir>/a.js`. A plain `a/b.ts` may be a path, a module of a package
+    /// (`@testing-library/jest-dom/vitest`, `jest-extended/all`) or a preset's setup file
+    /// spelled from the root, so not finding it says nothing.
+    by_path: bool,
+}
+
+impl SetupPath {
+    /// Read one spelling of `gate`'s `setup_files`. `None` for a bare package name, which is
+    /// not a file the model reads.
+    ///
+    /// - A relative path joins the config's directory.
+    /// - An absolute path is taken as is.
+    /// - On a Jest gate, `<rootDir>` is the `rootDir` the config sets or, without one, the
+    ///   config's directory.
+    /// - A plain path with a directory in it resolves from the root, which is how a preset's
+    ///   setup files are spelled.
+    fn of(root: &Path, gate: &crate::Gate, spelling: &str) -> Option<Self> {
+        let config_dir = Path::new(&gate.source)
+            .parent()
+            .map_or_else(|| root.to_path_buf(), |dir| root.join(dir));
+        if spelling.starts_with('.') {
+            return Some(Self {
+                file: normalise(&config_dir.join(spelling)),
+                // `.config/setup.ts` starts with a dot and is a plain path.
+                by_path: spelling.starts_with("./") || spelling.starts_with("../"),
+            });
+        }
+        if spelling.starts_with('/') {
+            return Some(Self {
+                file: PathBuf::from(spelling),
+                by_path: false,
+            });
+        }
+        if gate.tool == GateTool::Jest {
+            if let Some(rest) = spelling.strip_prefix("<rootDir>") {
+                let base = gate
+                    .collection_root
+                    .as_deref()
+                    .map_or(config_dir, |dir| root.join(dir));
+                return Some(Self {
+                    file: normalise(&base.join(rest.trim_start_matches('/'))),
+                    by_path: true,
+                });
+            }
+        }
+        // A plain path. `<rootDir>/` means nothing on a gate that is not Jest's, and is
+        // dropped there.
+        let plain = spelling.trim_start_matches("<rootDir>/");
+        plain.contains('/').then(|| Self {
+            file: normalise(&root.join(plain)),
+            by_path: false,
+        })
     }
-    if spelling.starts_with('/') {
-        return Some(PathBuf::from(spelling));
-    }
-    // `<rootDir>/…` (Jest) and a plain project-relative path both resolve from the root.
-    let trimmed = spelling.trim_start_matches("<rootDir>/");
-    if trimmed.contains('/') {
-        return Some(normalise(&root.join(trimmed)));
-    }
-    None
 }
 
 /// Collapse `.` and `..` segments so a joined path names one file the reader can open.
