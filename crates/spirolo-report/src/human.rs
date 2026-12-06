@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde::Serialize;
-use spirolo_model::{Diagnostic, Model, Severity, TestKind};
+use spirolo_model::{Diagnostic, Model, Module, ParseStatus, Severity, TestKind};
 
 /// The one line `spirolo list` opens with: what the model saw, and how long it took.
 ///
@@ -220,6 +220,101 @@ fn format_elapsed(elapsed: Duration) -> String {
     } else {
         format!("{:.1}s", elapsed.as_secs_f64())
     }
+}
+
+/// How many files the unread-files warning names before it counts the rest.
+const UNREAD_SHOWN: usize = 3;
+
+/// The files the run could not read at all ([`ParseStatus::Failed`]: not parsed, in a
+/// language Spirolo does not read, or never reaching the parser), in path order, each with
+/// the diagnostic that says why when the model has one: the file's first error, or without
+/// an error its first diagnostic. No rule saw anything in them, so a run that lists some has
+/// not checked the whole project.
+#[must_use]
+pub fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
+    let mut why: BTreeMap<&str, &Diagnostic> = BTreeMap::new();
+    for diagnostic in &model.diagnostics {
+        let Some(file) = diagnostic.file.as_deref() else {
+            continue;
+        };
+        let known = why.get(file).map(|known| known.severity);
+        if known.is_none()
+            || (known != Some(Severity::Error) && diagnostic.severity == Severity::Error)
+        {
+            why.insert(file, diagnostic);
+        }
+    }
+    model
+        .modules
+        .iter()
+        .filter(|module| module.parse_status == ParseStatus::Failed)
+        .map(|module| (module, why.get(module.path.as_str()).copied()))
+        .collect()
+}
+
+/// The warning a check-family human report prints under its health line when some files
+/// could not be read: how many of how many, then the first [`UNREAD_SHOWN`] with the line and
+/// the reason, then a count of the rest. Nothing when every file was read.
+pub fn write_unread_warning(out: &mut String, model: &Model) {
+    let unread = unread_files(model);
+    if unread.is_empty() {
+        return;
+    }
+    let _ = writeln!(
+        out,
+        "! {} of {} files could not be read: nothing in them was checked",
+        unread.len(),
+        model.modules.len(),
+    );
+    for (module, why) in unread.iter().take(UNREAD_SHOWN) {
+        let line = why
+            .and_then(|diagnostic| diagnostic.span)
+            .map_or_else(String::new, |span| format!(":{}", span.line));
+        let reason = why.map_or_else(String::new, |diagnostic| {
+            format!(" {}", printable(&diagnostic.message))
+        });
+        let _ = writeln!(out, "  {}{line}{reason}", module.path);
+    }
+    let more = unread.len().saturating_sub(UNREAD_SHOWN);
+    if more > 0 {
+        let files = if more == 1 { "file" } else { "files" };
+        let _ = writeln!(out, "  and {more} more {files} (spirolo list shows them)");
+    }
+}
+
+/// The agent rows for the files the run could not read: one `diagnostic` row a file, in the
+/// shape `spirolo list --agent` gives a diagnostic, however many files there are. A file the
+/// model gives no reason for is an `error` `parse_failed` row that says only that. Empty
+/// when every file was read.
+#[must_use]
+pub fn agent_unread_rows(model: &Model) -> String {
+    let mut out = String::new();
+    for (module, why) in unread_files(model) {
+        let _ = match why {
+            Some(diagnostic) => writeln!(
+                out,
+                "diagnostic\t{}\t{}\t{}\t{}",
+                token(&diagnostic.severity),
+                diagnostic.code,
+                module.path,
+                printable(&diagnostic.message),
+            ),
+            None => writeln!(
+                out,
+                "diagnostic\terror\tparse_failed\t{}\tthe file could not be read",
+                module.path,
+            ),
+        };
+    }
+    out
+}
+
+/// `text` without the characters that would break a row or drive a terminal. A parser
+/// message quotes the character it stopped on, which can be an escape or a line separator.
+fn printable(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+        .collect()
 }
 
 /// How many `tsconfig_unloadable` lines the resolution warning lists before it counts the rest.

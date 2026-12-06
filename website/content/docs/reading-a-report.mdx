@@ -52,6 +52,22 @@ that were dropped. `spirolo check --all` shows them, each labelled.
 A `note` line flags missing input. Here, without a churn file, `untested-hotspot` ranks modules by
 complexity and test weakness alone.
 
+## Files that could not be read
+
+A file Spirolo cannot read is left out of every rule: one the parser stops on, one in a dialect
+or language it does not read (Flow, CoffeeScript), one that is not UTF-8 or cannot be opened. The
+report says so under the health line, so that such a run is not taken for a clean one:
+
+```
+! 2 of 40 files could not be read: nothing in them was checked
+  src/add.js:1 Flow is not supported
+  src/legacy/menu.js:14 Unexpected token
+```
+
+It names the first three files with the reason and, when the parser gave one, the line, then
+counts the rest. The score and the rule sections are computed from the files that were read, so
+they can move either way, and the exit code does not change: read the warning first.
+
 ## Caps
 
 Long sections are capped by files and rows, and end with `… and N more files` and the command that

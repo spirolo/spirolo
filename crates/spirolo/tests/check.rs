@@ -583,3 +583,274 @@ fn an_info_finding_exits_zero_and_an_error_finding_exits_one() {
         .assert()
         .code(1);
 }
+
+// ----------------------------------------------------------------------- files not read
+
+/// Issue #44's project: a Jest project whose source and test are written with Flow, which
+/// the parser does not read, and `broken` more files that are not JavaScript at all.
+fn flow_project(name: &str, broken: usize) -> PathBuf {
+    let root = project(name);
+    write(
+        &root,
+        "package.json",
+        r#"{ "name": "repro", "private": true, "devDependencies": { "jest": "^29.0.0" } }"#,
+    );
+    write(
+        &root,
+        "src/add.js",
+        "/**\n * @flow\n */\n\
+         export type Pair = {| a: number, b: number |};\n\
+         export function add(p: Pair): number {\n\
+         \x20 return p.a + p.b;\n\
+         }\n",
+    );
+    write(
+        &root,
+        "src/__tests__/add-test.js",
+        "/**\n * @flow\n */\n\
+         import { add } from '../add';\n\
+         import type { Pair } from '../add';\n\
+         test('adds', () => {\n\
+         \x20 const p: Pair = { a: 1, b: 2 };\n\
+         \x20 expect(add(p)).toBe(3);\n\
+         });\n",
+    );
+    for index in 0..broken {
+        write(&root, &format!("src/broken{index}.js"), "const a = ;\n");
+    }
+    root
+}
+
+/// The lines of the human `check` report on `root`, with `args` after `check`.
+fn human_lines(root: &Path, args: &[&str]) -> Vec<String> {
+    let output = spirolo()
+        .arg("check")
+        .args(args)
+        .arg(root)
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_human_view_names_the_files_it_could_not_read_under_the_health_line() {
+    // Issue #44: both files fail to parse, and the report read as a clean project.
+    let root = flow_project("unread-two", 0);
+    let lines = human_lines(&root, &[]);
+    assert!(lines[1].starts_with("Health "), "{lines:#?}");
+    assert_eq!(
+        lines[2..5],
+        [
+            "! 2 of 2 files could not be read: nothing in them was checked",
+            "  src/__tests__/add-test.js:1 Flow is not supported",
+            "  src/add.js:1 Flow is not supported",
+        ],
+        "{lines:#?}"
+    );
+    assert_eq!(lines[5], "", "{lines:#?}");
+}
+
+#[test]
+fn the_human_view_lists_three_unread_files_and_counts_the_rest() {
+    let root = flow_project("unread-many", 3);
+    write(&root, "src/fine.js", "export const fine = 1;\n");
+    let lines = human_lines(&root, &[]);
+    assert_eq!(
+        lines[2..7],
+        [
+            "! 5 of 6 files could not be read: nothing in them was checked",
+            "  src/__tests__/add-test.js:1 Flow is not supported",
+            "  src/add.js:1 Flow is not supported",
+            "  src/broken0.js:1 Unexpected token",
+            "  and 2 more files (spirolo list shows them)",
+        ],
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn one_unread_file_past_the_three_listed_is_counted_in_the_singular() {
+    let root = flow_project("unread-four", 2);
+    let lines = human_lines(&root, &[]);
+    assert_eq!(
+        lines[6], "  and 1 more file (spirolo list shows them)",
+        "{lines:#?}"
+    );
+    assert_eq!(lines[7], "", "{lines:#?}");
+}
+
+#[test]
+fn a_file_the_parser_recovers_from_is_read_and_not_counted() {
+    // `const c;` is an error the parser reads past: the file's facts are kept, so it is
+    // not one of the unread files.
+    let root = flow_project("unread-recovered", 0);
+    write(&root, "src/half.js", "const c;\n");
+    let lines = human_lines(&root, &[]);
+    assert!(
+        lines[2].starts_with("! 2 of 3 files could not be read"),
+        "{lines:#?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("half.js")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn a_baselined_run_names_the_files_it_could_not_read_too() {
+    let root = flow_project("unread-baselined", 0);
+    spirolo().arg("ratchet").arg(&root).assert().success();
+    let lines = human_lines(&root, &[]);
+    assert_eq!(
+        lines[2], "! 2 of 2 files could not be read: nothing in them was checked",
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn the_agent_view_names_the_files_it_could_not_read() {
+    // The agent view printed nothing for this project, as it does for a clean one.
+    let root = flow_project("unread-agent", 0);
+    let output = spirolo()
+        .args(["check", "--agent"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "diagnostic\terror\tparse_failed\tsrc/__tests__/add-test.js\tFlow is not supported\n\
+         diagnostic\terror\tparse_failed\tsrc/add.js\tFlow is not supported\n"
+    );
+}
+
+#[test]
+fn a_project_read_whole_says_nothing_about_unread_files() {
+    let root = project("unread-none");
+    write(
+        &root,
+        "src/ok.test.ts",
+        "import { it, expect } from 'vitest'\n\
+         it('has a value', () => { expect(sum(1, 2)).toBe(3) })\n",
+    );
+    let human = human_lines(&root, &[]).join("\n");
+    assert!(!human.contains("could not be read"), "{human}");
+    let agent = spirolo()
+        .args(["check", "--agent"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(agent.stdout).unwrap(), "");
+}
+
+#[test]
+fn a_family_command_and_a_single_rule_run_name_the_unread_files_too() {
+    let root = flow_project("unread-family", 0);
+    let output = spirolo().arg("audit").arg(&root).output().unwrap();
+    let audit = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        audit.lines().nth(2),
+        Some("! 2 of 2 files could not be read: nothing in them was checked"),
+        "{audit}"
+    );
+    // `--rule` prints no health line: the warning comes straight under the summary.
+    let lines = human_lines(&root, &["--rule", "dead-skip"]);
+    assert_eq!(
+        lines.get(1).map(String::as_str),
+        Some("! 2 of 2 files could not be read: nothing in them was checked"),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn an_unread_file_is_named_with_the_line_that_stopped_the_parser() {
+    let root = project("unread-line");
+    write(
+        &root,
+        "src/late.js",
+        "export const a = 1;\nexport const b = 2;\nconst c = ;\n",
+    );
+    let lines = human_lines(&root, &[]);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.starts_with("  src/late.js:3 ")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn a_file_in_a_language_spirolo_does_not_read_is_named_with_that_reason() {
+    // A CoffeeScript file is not read, and the model says why with a warning, not an error.
+    let root = project("unread-coffee");
+    write(&root, "src/thing.coffee", "square = (x) -> x * x\n");
+    let lines = human_lines(&root, &[]);
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("! 1 of "))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    assert!(
+        lines[at + 1].starts_with("  src/thing.coffee file inventoried without case extraction"),
+        "{lines:#?}"
+    );
+    let agent = spirolo()
+        .args(["check", "--agent"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let agent = String::from_utf8(agent.stdout).unwrap();
+    assert!(
+        agent.starts_with("diagnostic\twarning\tlanguage_unsupported\tsrc/thing.coffee\t"),
+        "{agent}"
+    );
+}
+
+#[test]
+fn the_agent_view_names_every_unread_file_before_its_findings() {
+    // Five unread files, past the three the human view lists, and one finding after them.
+    let root = flow_project("unread-agent-order", 3);
+    write(
+        &root,
+        "src/skipped.test.js",
+        "it.skip('waits', () => {});\n",
+    );
+    let output = spirolo()
+        .args(["check", "--all", "--agent"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let agent = String::from_utf8(output.stdout).unwrap();
+    let rows: Vec<&str> = agent.lines().collect();
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.starts_with("diagnostic\t"))
+            .count(),
+        5,
+        "{agent}"
+    );
+    assert!(
+        rows[..5].iter().all(|row| row.starts_with("diagnostic\t")),
+        "{agent}"
+    );
+    assert!(
+        rows.len() > 5 && rows[5].starts_with("dead-skip\t"),
+        "{agent}"
+    );
+}
+
+#[test]
+fn a_reason_that_quotes_an_escape_character_does_not_print_it() {
+    // The parser's message quotes the character it stopped on. The escape itself must not
+    // reach a terminal.
+    let root = project("unread-escape");
+    write(&root, "src/e.js", "const a = \u{1b}[31m;\n");
+    let lines = human_lines(&root, &[]);
+    let line = lines
+        .iter()
+        .find(|line| line.starts_with("  src/e.js:1 "))
+        .unwrap_or_else(|| panic!("{lines:#?}"));
+    assert!(!line.contains('\u{1b}'), "{line:?}");
+}
