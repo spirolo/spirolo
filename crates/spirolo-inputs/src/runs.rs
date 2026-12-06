@@ -129,13 +129,27 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             }
             let mut title_path = result.ancestor_titles.clone();
             title_path.push(result.title.clone());
+            let title = title_path.join(" > ");
+            let duration_ms = result.duration.and_then(|ms| {
+                let duration = duration_ms(ms);
+                if duration.is_none() {
+                    diagnostics.push(time_unreadable(
+                        context,
+                        &format!(
+                            "test {title:?} in {file} has duration {ms}, which is not a duration \
+                             in milliseconds; its row is kept with no duration"
+                        ),
+                    ));
+                }
+                duration
+            });
             runs.push(Run {
                 file: file.clone(),
-                title: title_path.join(" > "),
+                title,
                 run_id: context.run_id.clone(),
                 attempt: context.attempt,
                 outcome,
-                duration_ms: result.duration.map(whole_ms),
+                duration_ms,
                 retries: vitest_retries(result),
                 tree_hash: context.tree_hash.clone(),
                 started_at_ms: root.start_time.map(whole_ms),

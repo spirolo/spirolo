@@ -525,14 +525,18 @@ fn vitest_retries_are_counted_from_the_messages_of_the_failed_attempts() {
     );
 }
 
+/// Vitest writes `duration` in milliseconds, a float, or leaves it out or `null` when a test
+/// has none. A number reads as whole milliseconds, rounded; a negative one is no duration and
+/// one diagnostic naming the value; no `duration` is no duration and no diagnostic.
 #[test]
-fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zero() {
+fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_is_a_diagnostic() {
     let results = [
         vitest_result("a", "passed", "2.5", &[]),
         vitest_result("b", "passed", "2.49", &[]),
         vitest_result("c", "passed", "-3", &[]),
         vitest_result("d", "passed", "0", &[]),
         vitest_result("e", "passed", "null", &[]),
+        r#"{"title": "f", "status": "passed"}"#.to_owned(),
     ]
     .join(",");
     let tables = read_vitest_json(
@@ -551,10 +555,20 @@ fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zer
         vec![
             ("a", Some(3), Some(STARTED)),
             ("b", Some(2), Some(STARTED)),
-            ("c", Some(0), Some(STARTED)),
+            ("c", None, Some(STARTED)),
             ("d", Some(0), Some(STARTED)),
             ("e", None, Some(STARTED)),
+            ("f", None, Some(STARTED)),
         ]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_time_unreadable",
+            "report.json",
+            "report.json: test \"c\" in src/price.test.ts has duration -3, which is not a \
+             duration in milliseconds; its row is kept with no duration",
+        )]
     );
 }
 
