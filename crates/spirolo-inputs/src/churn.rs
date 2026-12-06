@@ -103,13 +103,14 @@ fn count(field: &str) -> Option<u64> {
 /// otherwise; an empty side (`a/{b => }/c`) leaves a doubled slash, which is collapsed.
 /// Braces that close before they open (`a}b{c`) are not a rename group: the path is read as is.
 ///
-/// A path git quotes (see [`quoted`]) is unquoted. When either side of a rename needs quotes,
-/// git writes both paths whole, `old => new`, and quotes each side that needs it on its own.
-/// `None` when a quoted path does not decode.
+/// A path git quotes (see [`quoted`]) is unquoted, and the path counted is read as UTF-8. When
+/// either side of a rename needs quotes, git writes both paths whole, `old => new`, and quotes
+/// each side that needs it on its own. `None` when a quoted path does not decode, or when the
+/// path counted is not UTF-8.
 fn new_path(file: &str) -> Option<String> {
     if file.starts_with('"') {
         return match quoted(file)? {
-            (old, "") => Some(old),
+            (path, "") => String::from_utf8(path).ok(),
             (_, rest) => side(rest.strip_prefix(" => ")?),
         };
     }
@@ -136,21 +137,21 @@ fn side(text: &str) -> Option<String> {
         return Some(text.to_owned());
     }
     match quoted(text)? {
-        (path, "") => Some(path),
+        (path, "") => String::from_utf8(path).ok(),
         _ => None,
     }
 }
 
-/// The path `text` starts with, quoted as git quotes a path that holds a byte above 0x7F, a
-/// control character, `"` or `\` (its default `core.quotePath`), and what follows the closing
-/// quote. Git's C-style escapes are decoded: `\a \b \t \n \v \f \r \" \\` and `\ooo`, three
-/// octal digits for one byte. The bytes are read as UTF-8.
-fn quoted(text: &str) -> Option<(String, &str)> {
+/// The bytes of the path `text` starts with, quoted as git quotes a path that holds a byte above
+/// 0x7F, a control character, `"` or `\` (its default `core.quotePath`), and what follows the
+/// closing quote. Git's C-style escapes are decoded: `\a \b \t \n \v \f \r \" \\` and `\ooo`,
+/// three octal digits for one byte.
+fn quoted(text: &str) -> Option<(Vec<u8>, &str)> {
     let mut bytes = Vec::new();
     let mut rest = text.bytes().enumerate().skip(1);
     while let Some((at, byte)) = rest.next() {
         if byte == b'"' {
-            return Some((String::from_utf8(bytes).ok()?, &text[at + 1..]));
+            return Some((bytes, &text[at + 1..]));
         }
         if byte != b'\\' {
             bytes.push(byte);
