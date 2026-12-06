@@ -387,12 +387,13 @@ fn a_file_whose_mutants_are_not_an_array_is_skipped_with_one_diagnostic_and_othe
     );
 }
 
+/// The skipped block's key sorts before the other's, so the test file read after it is kept.
 #[test]
 fn a_test_file_whose_tests_are_not_an_array_is_skipped_with_one_diagnostic_and_others_are_kept() {
     let report = WITH_PER_TEST.replace(
         r#""testFiles": {"#,
         r#""testFiles": {
-    "src/sub.test.ts": {"tests": "t2"},"#,
+    "src/abs.test.ts": {"tests": "t2"},"#,
     );
     let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
 
@@ -402,7 +403,7 @@ fn a_test_file_whose_tests_are_not_an_array_is_skipped_with_one_diagnostic_and_o
     assert_eq!(
         tables.diagnostics,
         vec![record_skipped(
-            "test file `src/sub.test.ts` is not readable and its tests were skipped: \
+            "test file `src/abs.test.ts` is not readable and its tests were skipped: \
              invalid type: string \"t2\", expected a sequence"
         )]
     );
