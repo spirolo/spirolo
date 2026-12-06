@@ -3,12 +3,15 @@
 //! Both are views over the same rows the JSON carries. The only thing the human view
 //! knows that the JSON does not is how long the run took.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde::Serialize;
 use spirolo_model::{Diagnostic, Model, Severity, TestKind};
+
+use crate::terminal::escape_controls;
 
 /// The one line `spirolo list` opens with: what the model saw, and how long it took.
 ///
@@ -66,7 +69,7 @@ pub fn render_human(model: &Model, elapsed: Duration) -> String {
         }
         let _ = write!(out, "\n{name}\n");
         for row in rows {
-            let _ = writeln!(out, "  {}", row.join("  "));
+            let _ = writeln!(out, "  {}", escaped(&row).join("  "));
         }
     }
 
@@ -88,7 +91,7 @@ pub fn render_agent(model: &Model) -> String {
 
     for (name, rows) in sections(model) {
         for row in rows {
-            let _ = writeln!(out, "{name}\t{}", row.join("\t"));
+            let _ = writeln!(out, "{name}\t{}", escaped(&row).join("\t"));
         }
     }
 
@@ -97,6 +100,11 @@ pub fn render_agent(model: &Model) -> String {
     }
 
     out
+}
+
+/// A row's cells as the text views print them ([`escape_controls`]).
+fn escaped(row: &[String]) -> Vec<Cow<'_, str>> {
+    row.iter().map(|cell| escape_controls(cell)).collect()
 }
 
 /// Every table as (name, rows of already-stringified cells), in a fixed order.
@@ -185,9 +193,10 @@ fn render_diagnostics(model: &Model, indent: &str) -> String {
         });
         let _ = writeln!(
             out,
-            "{indent}{} {where_}{} [{}]",
+            "{indent}{} {}{} [{}]",
             token(&diagnostic.severity),
-            diagnostic.message,
+            escape_controls(&where_),
+            escape_controls(&diagnostic.message),
             diagnostic.code
         );
     }
@@ -199,8 +208,8 @@ fn agent_diagnostic(diagnostic: &Diagnostic) -> String {
         "{}\t{}\t{}\t{}",
         token(&diagnostic.severity),
         diagnostic.code,
-        diagnostic.file.as_deref().unwrap_or("-"),
-        diagnostic.message,
+        escape_controls(diagnostic.file.as_deref().unwrap_or("-")),
+        escape_controls(&diagnostic.message),
     )
 }
 
@@ -247,7 +256,7 @@ pub fn write_resolution_warning(out: &mut String, model: &Model) {
         .filter(|d| d.code == "tsconfig_unloadable")
         .collect();
     for diagnostic in unloadable.iter().take(UNLOADABLE_SHOWN) {
-        let _ = writeln!(out, "  {}", diagnostic.message);
+        let _ = writeln!(out, "  {}", escape_controls(&diagnostic.message));
     }
     if unloadable.len() > UNLOADABLE_SHOWN {
         let _ = writeln!(
@@ -258,7 +267,7 @@ pub fn write_resolution_warning(out: &mut String, model: &Model) {
     }
     // The message's clauses (what was left unresolved, the cause, the fix, what is marked)
     // are `; `-separated; one line each reads louder than one long line.
-    for clause in failure.message.split("; ") {
+    for clause in escape_controls(&failure.message).split("; ") {
         let _ = writeln!(out, "  {clause}");
     }
 }
