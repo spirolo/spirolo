@@ -326,6 +326,27 @@ fn a_mutant_without_its_id_is_skipped_with_one_diagnostic_and_the_mutants_around
 }
 
 #[test]
+fn a_test_definition_without_its_name_is_skipped_with_one_diagnostic_and_the_others_are_kept() {
+    let report = WITH_PER_TEST.replace(
+        r#"{"id": "t0", "name": "add adds two numbers"},"#,
+        r#"{"id": "t0", "name": "add adds two numbers"}, {"id": "t2"},"#,
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.tests.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(kept, ["t0", "t1"]);
+    assert_eq!(tables.mutants.len(), 2);
+    assert!(tables.reports[0].per_test_data);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "test 1 (id `t2`) of test file `src/add.test.ts` is not readable and was skipped: \
+             missing field `name`"
+        )]
+    );
+}
+
+#[test]
 fn each_status_the_schema_names_is_read_and_one_it_does_not_name_reads_as_pending() {
     let statuses = [
         ("Killed", MutantStatus::Killed),

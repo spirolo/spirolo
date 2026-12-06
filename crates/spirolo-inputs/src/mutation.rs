@@ -81,9 +81,20 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     }
 
     let mut tests = Vec::new();
-    for (file, test_file) in &root.test_files {
-        let file = in_tree(file);
-        for test in &test_file.tests {
+    for (key, test_file) in &root.test_files {
+        let file = in_tree(key);
+        for (index, record) in test_file.tests.iter().enumerate() {
+            let test = match TestDefinition::deserialize(record) {
+                Ok(test) => test,
+                Err(error) => {
+                    diagnostics.push(record_unreadable(
+                        path,
+                        &format!("test {index}{} of test file `{key}`", id_of(record)),
+                        &error,
+                    ));
+                    continue;
+                }
+            };
             tests.push(MutationTest {
                 report: path.to_owned(),
                 id: test.id.clone(),
@@ -292,8 +303,9 @@ struct Framework {
 /// One test file's block, naming the tests the report's ids reference.
 #[derive(Debug, Deserialize)]
 struct TestFile {
+    /// Each test is read on its own, so one that does not fit is skipped alone.
     #[serde(default)]
-    tests: Vec<TestDefinition>,
+    tests: Vec<serde_json::Value>,
 }
 
 /// One test the report names.
