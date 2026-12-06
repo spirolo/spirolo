@@ -28,8 +28,11 @@ pub struct MutationTables {
 /// Every row is tagged with `path` (the report's in-tree, slash-separated location).
 /// `test_cases` are the model's tests, used to join each named test to the row it
 /// describes; pass an empty slice when no join is wanted. The bytes are never trusted to be
-/// well-formed: a report that does not parse yields a single `mutation_report_unreadable`
-/// diagnostic and no rows.
+/// well-formed: a report that is not JSON or has no `files` object yields a single
+/// `mutation_report_unreadable` diagnostic and no rows. Below that, each file block, mutant
+/// and test definition is read on its own: one that does not fit the schema is skipped with
+/// one `mutation_record_unreadable` warning naming its file key, and its index and id when
+/// it has them, and the rest is kept. Per-test data and bail are read from the rows kept.
 #[must_use]
 pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -> MutationTables {
     let root: Root = match serde_json::from_slice(bytes) {

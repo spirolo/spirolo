@@ -1,6 +1,7 @@
 //! The mutation report reader on input it did not write: a Stryker `mutation.json` in,
 //! `Mutants`, `MutationTest` and `MutationReport` rows and diagnostics out. A report the
-//! reader cannot use is a diagnostic, and never ends the run.
+//! reader cannot use is a diagnostic, and never ends the run; a record it cannot use is a
+//! diagnostic, and the records around it are kept.
 //!
 //! Every report here is written by hand in the mutation-testing-elements schema Stryker
 //! writes (`files[].mutants[]`, `testFiles[].tests[]`, one-based `location`s), on invented
