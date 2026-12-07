@@ -333,6 +333,22 @@ test('a gated crate with a shard missing still fails the totals, and calls none 
   assert.equal(status, 1);
 });
 
+test('a survivor in a shard that reported is named even when another shard of its crate did not', () => {
+  const { status, summary } = totals('spirolo-inputs', { 'mutants-spirolo-inputs-0-of-2': inputs['mutants-spirolo-inputs-0-of-2'] }, {
+    survivors: { 'mutants-spirolo-inputs-0-of-2': { missed: ['crates/spirolo-inputs/src/runs.rs:241:49: replace && with || in read_junit_xml'] } },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Incomplete: 1 of 2 shards did not finish measuring, and their mutants are not counted.',
+    '',
+    'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo-inputs: `crates/spirolo-inputs/src/runs.rs:241:49: replace && with || in read_junit_xml` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+});
+
 test('each gated crate has a committed list, and every line of it gives a reason', () => {
   // The real lists, read from the repository root, over a run in which nothing survived.
   const cwd = mkdtempSync(join(tmpdir(), 'spirolo-mutants-'));
