@@ -10,7 +10,8 @@ use std::fmt;
 use proptest::prelude::*;
 use serde_json::{Map, Value};
 use spirolo_inputs::{
-    read_junit_xml, read_mutation_report, read_numstat, read_vitest_json, RunContext, RunTables,
+    read_junit_xml, read_mutation_report, read_numstat, read_run_file, read_vitest_json,
+    RunContext, RunTables,
 };
 use spirolo_model::{Span, TestCase, TestKind};
 
@@ -43,6 +44,15 @@ fn spliced(pieces: &'static [&'static str], len: usize) -> impl Strategy<Value =
     prop::collection::vec(part, 0..len).prop_map(|parts| parts.concat())
 }
 
+/// Three in four, one of `pieces` as is, so that a field often holds a value the reader
+/// knows; else up to `len` of them [`spliced`].
+fn piece(pieces: &'static [&'static str], len: usize) -> impl Strategy<Value = Vec<u8>> {
+    prop_oneof![
+        3 => prop::sample::select(pieces).prop_map(|piece| piece.as_bytes().to_vec()),
+        1 => spliced(pieces, len),
+    ]
+}
+
 /// Lines of `git log --numstat`: numstat lines, whose paths mix the rename and quoting syntax,
 /// and the commit headers and messages around them.
 fn numstat() -> impl Strategy<Value = Vec<u8>> {
@@ -65,7 +75,7 @@ fn numstat() -> impl Strategy<Value = Vec<u8>> {
         "\r",
     ];
     let line = prop_oneof![
-        3 => (spliced(COUNTS, 2), spliced(COUNTS, 2), spliced(PATH, 10))
+        3 => (piece(COUNTS, 2), piece(COUNTS, 2), spliced(PATH, 10))
             .prop_map(|fields| <[Vec<u8>; 3]>::from(fields).join(&b'\t')),
         1 => spliced(OTHER, 4),
     ];
@@ -112,23 +122,19 @@ fn number() -> BoxedStrategy<Value> {
     .boxed()
 }
 
-/// A string: two in three, one of `pieces` as is; else `pieces` and random bytes spliced, as
-/// JSON can hold it.
+/// A string as JSON can hold it, drawn as [`piece`] draws it.
 fn text(pieces: &'static [&'static str], len: usize) -> impl Strategy<Value = String> {
-    prop_oneof![
-        2 => prop::sample::select(pieces).prop_map(str::to_owned),
-        1 => spliced(pieces, len).prop_map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
-    ]
+    piece(pieces, len).prop_map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// A value of `shape`; one in twenty is any leaf instead, whatever the shape asks.
+/// A value of `shape`; one in fifty is any leaf instead, whatever the shape asks.
 fn json(shape: Shape) -> BoxedStrategy<Value> {
     let typed = match shape {
         Shape::Object(fields) => fields
             .iter()
             .map(|&(key, field)| {
                 prop::option::weighted(
-                    0.95,
+                    0.97,
                     json(field).prop_map(move |value| (key.to_owned(), value)),
                 )
             })
@@ -145,7 +151,7 @@ fn json(shape: Shape) -> BoxedStrategy<Value> {
         Shape::Number => number(),
         Shape::Flag => any::<bool>().prop_map(Value::Bool).boxed(),
     };
-    prop_oneof![19 => typed, 1 => leaf()].boxed()
+    prop_oneof![49 => typed, 1 => leaf()].boxed()
 }
 
 /// The bytes of a JSON document of `shape`, whole or, one in four, cut short at any byte.
@@ -356,6 +362,32 @@ fn junit_report() -> impl Strategy<Value = Vec<u8>> {
         })
 }
 
+/// A run file, as `spirolo flake ingest` writes it into the run ledger.
+fn run_file() -> impl Strategy<Value = Vec<u8>> {
+    const TEST: Shape = Shape::Object(&[
+        ("file", Shape::Text(PATHS)),
+        ("title_path", Shape::Array(&Shape::Text(TITLES))),
+        ("attempt", Shape::Number),
+        (
+            "outcome",
+            Shape::Text(&["passed", "failed", "skipped", "passed_on_retry"]),
+        ),
+        ("duration_ms", Shape::Number),
+        ("retries", Shape::Number),
+    ]);
+    const RUN_FILE: Shape = Shape::Object(&[
+        ("version", Shape::Number),
+        ("run_id", Shape::Text(&["run-1"])),
+        ("tree_hash", Shape::Text(&["abc123"])),
+        ("condition", Shape::Text(&["idle", "load"])),
+        ("started_at_ms", Shape::Number),
+        ("report", Shape::Text(&["reports/vitest.json"])),
+        ("runner_home", Shape::Text(&["vitest@shop"])),
+        ("tests", Shape::Array(&TEST)),
+    ]);
+    json_bytes(RUN_FILE)
+}
+
 /// What the binary knows about the run whose report a reader is given.
 fn context() -> RunContext {
     RunContext {
@@ -426,6 +458,13 @@ proptest! {
     #[test]
     fn read_junit_xml_returns_on_any_bytes(Bytes(bytes) in bytes(junit_report())) {
         let [first, second] = [(); 2].map(|()| read_junit_xml(&context(), &bytes, &test_cases()));
+        prop_assert!(same(&first, &second), "{first:?} != {second:?}");
+    }
+
+    #[test]
+    fn read_run_file_returns_on_any_bytes(Bytes(bytes) in bytes(run_file())) {
+        let path = ".spirolo/runs/run-1.json";
+        let [first, second] = [(); 2].map(|()| read_run_file(path, &bytes, &test_cases()));
         prop_assert!(same(&first, &second), "{first:?} != {second:?}");
     }
 }
