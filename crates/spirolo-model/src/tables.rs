@@ -1364,6 +1364,12 @@ pub struct Gate {
     /// in-memory fact.
     #[serde(skip)]
     pub selection_unapplied: bool,
+    /// True when Jest's rootDir is a directory outside the analysis root: a shared config
+    /// above the analysed directory sets `rootDir: __dirname`. [`Gate::collection_root`] is
+    /// then `None`, and the setup reader reads no `<rootDir>` setup file in its place. A
+    /// rootDir set later, by the gate's own config, clears it. An in-memory fact.
+    #[serde(skip)]
+    pub root_dir_outside: bool,
     /// The string entries of a Vitest/Jest `projects` list, as written (`packages/*`,
     /// `<rootDir>/packages/*/jest.config.js`): the directories or configs this run loads as
     /// its projects. An in-memory fact for [`crate::scope`].
@@ -1422,6 +1428,7 @@ impl Gate {
             jest_preset: None,
             collects_no_tests: false,
             selection_unapplied: false,
+            root_dir_outside: false,
             project_globs: Vec::new(),
         }
     }

@@ -91,6 +91,9 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         let own = std::mem::replace(gate, inherited);
         let imports = own.preset_imports.clone();
         merge_into(gate, own);
+        // A rootDir outside the root that the kit does not replace leaves what the gate
+        // collects unknown.
+        gate.selection_unapplied |= gate.root_dir_outside;
         gate.preset_imports = imports;
         gate.preset_chain = follower.chain;
     }
@@ -231,6 +234,16 @@ impl Follower<'_> {
                 ConfigPart::Object(object) => {
                     let mut sub = Gate::blank(&into.source, self.tool);
                     read_config(self.tool, object, &mut sub);
+                    if self.tool == GateTool::Jest && root_dir_is_dirname(object) {
+                        // `__dirname` is evaluated in the preset's own file, not in the config
+                        // that imports it. Outside the root it is no directory the model can
+                        // spell: what the gate collects, and its `<rootDir>` setup files,
+                        // are then unknown, and nothing else about the gate is.
+                        sub.collection_root = preset
+                            .parent()
+                            .and_then(|dir| crate::relative_slash(self.root, dir));
+                        sub.root_dir_outside = sub.collection_root.is_none();
+                    }
                     merge_into(&mut piece, sub);
                 }
                 ConfigPart::Import(nested) => {
@@ -276,6 +289,16 @@ impl Follower<'_> {
                 .unwrap_or_else(|| joined.to_string_lossy().into_owned()),
         )
     }
+}
+
+/// Whether a config object sets `rootDir: __dirname`.
+fn root_dir_is_dirname(object: &oxc_ast::ast::ObjectExpression<'_>) -> bool {
+    crate::config_reader::prop(object, "rootDir").is_some_and(|root| {
+        matches!(
+            root.get_inner_expression(),
+            oxc_ast::ast::Expression::Identifier(id) if id.name == "__dirname"
+        )
+    })
 }
 
 /// Resolve `specifier` against the directory of `from`, returning the file it names.

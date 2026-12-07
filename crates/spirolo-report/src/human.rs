@@ -271,9 +271,13 @@ pub fn write_unread_warning(out: &mut String, model: &Model) {
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
         let reason = why.map_or_else(String::new, |diagnostic| {
-            format!(" {}", printable(&diagnostic.message))
+            format!(" {}", crate::terminal::escape_controls(&diagnostic.message))
         });
-        let _ = writeln!(out, "  {}{line}{reason}", module.path);
+        let _ = writeln!(
+            out,
+            "  {}{line}{reason}",
+            crate::terminal::escape_controls(&module.path)
+        );
     }
     let more = unread.len().saturating_sub(UNREAD_SHOWN);
     if more > 0 {
@@ -296,25 +300,17 @@ pub fn agent_unread_rows(model: &Model) -> String {
                 "diagnostic\t{}\t{}\t{}\t{}",
                 token(&diagnostic.severity),
                 diagnostic.code,
-                module.path,
-                printable(&diagnostic.message),
+                crate::terminal::escape_controls(&module.path),
+                crate::terminal::escape_controls(&diagnostic.message),
             ),
             None => writeln!(
                 out,
                 "diagnostic\terror\tparse_failed\t{}\tthe file could not be read",
-                module.path,
+                crate::terminal::escape_controls(&module.path),
             ),
         };
     }
     out
-}
-
-/// `text` without the characters that would break a row or drive a terminal. A parser
-/// message quotes the character it stopped on, which can be an escape or a line separator.
-fn printable(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
-        .collect()
 }
 
 /// How many `tsconfig_unloadable` lines the resolution warning lists before it counts the rest.
