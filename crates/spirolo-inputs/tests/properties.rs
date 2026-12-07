@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use serde_json::{Map, Value};
 use spirolo_inputs::{
     read_junit_xml, read_mutation_report, read_numstat, read_run_file, read_sidecar,
-    read_vitest_json, RunContext, RunTables,
+    read_vitest_json, QuarantineFile, RunContext, RunTables,
 };
 use spirolo_model::{Span, TestCase, TestKind};
 
@@ -403,6 +403,30 @@ fn sidecar() -> impl Strategy<Value = Vec<u8>> {
     json_bytes(SIDECAR)
 }
 
+/// A quarantine file, as `spirolo flake quarantine` writes it, with an entry key it does not
+/// name.
+fn quarantine_file() -> impl Strategy<Value = Vec<u8>> {
+    const EVIDENCE: Shape = Shape::Object(&[
+        ("tree_hash", Shape::Text(&["abc123"])),
+        ("passed", Shape::Number),
+        ("failed", Shape::Number),
+    ]);
+    const ENTRY: Shape = Shape::Object(&[
+        ("file", Shape::Text(PATHS)),
+        ("test", Shape::Array(&Shape::Text(TITLES))),
+        ("tree_hash_first_seen", Shape::Text(&["abc123"])),
+        ("added", Shape::Text(&["ledger", "human"])),
+        ("reason", Shape::Text(&["flaky on CI"])),
+        ("evidence", Shape::Array(&EVIDENCE)),
+        ("owner", Shape::Text(&["a person"])),
+    ]);
+    const FILE: Shape = Shape::Object(&[
+        ("version", Shape::Number),
+        ("entries", Shape::Array(&ENTRY)),
+    ]);
+    json_bytes(FILE)
+}
+
 /// What the binary knows about the run whose report a reader is given.
 fn context() -> RunContext {
     RunContext {
@@ -486,5 +510,10 @@ proptest! {
     #[test]
     fn read_sidecar_returns_on_any_bytes(Bytes(bytes) in bytes(sidecar())) {
         prop_assert_eq!(read_sidecar(&bytes), read_sidecar(&bytes));
+    }
+
+    #[test]
+    fn quarantine_file_parse_returns_on_any_bytes(Bytes(bytes) in bytes(quarantine_file())) {
+        prop_assert_eq!(QuarantineFile::parse(&bytes), QuarantineFile::parse(&bytes));
     }
 }
