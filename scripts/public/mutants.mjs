@@ -13,7 +13,7 @@
 // (missed.txt or timeout.txt) in the gated scope is not on its crate's list in
 // mutants/accepted; a listed survivor that no longer appears is reported as stale.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Shards per mutated crate, about 120 mutants each. Measured on the first full run
@@ -71,6 +71,10 @@ function outcome(command) {
   if (!MEASURED.has(status)) {
     return { failure: `cargo-mutants exited ${status}: ${NOT_MEASURED.get(status) ?? 'unknown exit status'}.` };
   }
+  // Given --in-diff, cargo-mutants 27.1.0 exits 0 before writing mutants.out when the diff is
+  // empty, changes no Rust file, or changes no Rust line it can mutate (src/in_diff.rs).
+  const inDiff = command.some((argument) => argument === '--in-diff' || argument.startsWith('--in-diff='));
+  if (inDiff && status === 0 && !existsSync('mutants.out')) return { unchanged: true };
   let counts;
   try {
     counts = JSON.parse(readFileSync('mutants.out/outcomes.json', 'utf8'));
@@ -91,8 +95,9 @@ function unmeasured(counts) {
 }
 
 function run(title, command) {
-  const { failure, status, counts } = outcome(command);
-  const lines = failure ? [`Not measured. ${failure}`] : [
+  const { failure, unchanged, status, counts } = outcome(command);
+  const lines = failure ? [`Not measured. ${failure}`]
+    : unchanged ? ['No mutable Rust line: the diff changes no line cargo-mutants can mutate.'] : [
     '| Tested | Caught | Missed | Unviable | Timeout |',
     '| ---: | ---: | ---: | ---: | ---: |',
     `| ${counts.total_mutants} | ${counts.caught} | ${counts.missed} | ${counts.unviable} | ${counts.timeout} |`,

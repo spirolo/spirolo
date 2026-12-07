@@ -83,6 +83,21 @@ test('a passing exit status with no mutant tested is not a measurement', () => {
   assert.ok(absent.summary.endsWith('\nNot measured. cargo-mutants exited 2 and left no readable mutants.out/outcomes.json.\n'), absent.summary);
 });
 
+test('a run on a diff that changes no mutable Rust line is green, and says so in one line', () => {
+  // cargo-mutants 27.1.0 given --in-diff exits 0 and writes no mutants.out when the diff is
+  // empty, changes no Rust file, or changes only Rust lines it cannot mutate (a comment).
+  const exit = [process.execPath, '-e', 'process.exit(0)', '--'];
+  for (const argument of [['--in-diff', 'pr.diff'], ['--in-diff=pr.diff']]) {
+    const { status, summary } = run({ command: [...exit, ...argument] });
+    assert.equal(status, 0, argument.join(' '));
+    assert.equal(summary, '### Mutants: spirolo-inputs 0/2\n\nNo mutable Rust line: the diff changes no line cargo-mutants can mutate.\n');
+  }
+  // Without --in-diff the same run measured nothing, and fails.
+  assert.equal(run({ command: exit }).status, 1);
+  // With it, a run that failed before testing still fails.
+  assert.equal(run({ command: [process.execPath, '-e', 'process.exit(5)', '--', '--in-diff', 'pr.diff'] }).status, 1);
+});
+
 test('a command that cannot start did not measure', () => {
   const { status, stderr, summary } = run({ command: ['no-such-cargo'] });
   assert.equal(status, 1);
