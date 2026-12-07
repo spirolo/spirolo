@@ -195,3 +195,69 @@ fn a_dropped_call_is_unawaited_when_the_file_declares_its_callee_async() {
         ]
     );
 }
+
+#[test]
+fn a_double_that_waits_then_returns_a_value_built_before_the_wait_adds_no_fixed_wait() {
+    assert_eq!(
+        sites(
+            "built-results",
+            "import { expect, test } from 'vitest'\n\
+             \n\
+             const user = { id: 1, name: 'Ada' }\n\
+             const fixtures = { user }\n\
+             \n\
+             async function fetchUser() {\n\
+             \x20 await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 return user\n\
+             }\n\
+             async function fetchName() {\n\
+             \x20 await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 return fixtures.user.name\n\
+             }\n\
+             async function fetchLabel() {\n\
+             \x20 await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 return `user-${user.id}`\n\
+             }\n\
+             async function fetchUsers() {\n\
+             \x20 await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 return [user]\n\
+             }\n\
+             async function fetchPage() {\n\
+             \x20 await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 return { items: [user], total: 1 }\n\
+             }\n\
+             \n\
+             const api = { fetchUser, fetchName, fetchLabel, fetchUsers, fetchPage }\n\
+             \n\
+             test('fetches', async () => {\n\
+             \x20 const results = await Promise.all(Object.values(api).map((get) => get()))\n\
+             \x20 expect(results).toHaveLength(5)\n\
+             })\n",
+        ),
+        []
+    );
+}
+
+#[test]
+fn a_wait_before_a_return_that_reads_state_is_a_fixed_wait() {
+    assert_eq!(
+        sites(
+            "read-results",
+            "import { expect, test } from 'vitest'\n\
+             \n\
+             const saved: string[] = []\n\
+             \n\
+             async function settled() {\n\
+             \x20 await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 return saved.slice()\n\
+             }\n\
+             \n\
+             test('saves', async () => {\n\
+             \x20 saved.push('a')\n\
+             \x20 const results = await Promise.all([settled()])\n\
+             \x20 expect(results).toEqual([['a']])\n\
+             })\n",
+        ),
+        [(FlakeKind::FixedTimeout, 6)]
+    );
+}
