@@ -385,3 +385,47 @@ fn a_presets_named_export_reads_its_local_object_or_the_module_it_re_exports() {
         }]
     );
 }
+
+#[test]
+fn a_config_the_reader_cannot_see_into_is_recorded_with_its_reason() {
+    // Each of these resolves under its runner (`jest --showConfig`, Vitest) only by running
+    // the file: a function, a local factory, a wrapper given a function, a spread module.
+    let cases = [
+        (
+            GateTool::Jest,
+            "jest.config.js",
+            "module.exports = async () => ({ testMatch: ['**/*.spec.js'] });",
+            "the export is a function the reader does not evaluate",
+        ),
+        (
+            GateTool::Jest,
+            "jest.config.js",
+            "function createConfig(name) { return { displayName: name, testMatch: ['**/*.spec.js'] }; }
+             module.exports = createConfig('web');",
+            "`createConfig(…)` is passed a value that is not an object literal",
+        ),
+        (
+            GateTool::Vitest,
+            "vitest.config.ts",
+            "import * as vitest from 'vitest/config';
+             export default vitest.defineConfig(() => ({ test: { include: ['src/**/*.test.ts'] } }));",
+            "`defineConfig(…)` is passed a function the reader does not evaluate",
+        ),
+        (
+            GateTool::Vitest,
+            "vitest.config.ts",
+            "import base from './base.mjs';
+             export default { ...base, test: { include: ['src/**/*.test.ts'] } };",
+            "a spread (`...`) in the config object",
+        ),
+    ];
+    for (tool, path, source, reason) in cases {
+        let gate = read(tool, path, source);
+        assert_eq!(
+            (gate.unread, gate.preset_imports),
+            (vec![reason.to_owned()], Vec::new()),
+            "{source}"
+        );
+        assert!(gate.opaque, "{source}");
+    }
+}
