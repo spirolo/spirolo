@@ -280,19 +280,21 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   assert.equal(status, 0);
 });
 
-test('in spirolo-frameworks a survivor in the Playwright recogniser fails the totals, one elsewhere is only counted', () => {
+test('in spirolo-frameworks a survivor in the Playwright or Vitest recogniser fails the totals, one elsewhere is only counted', () => {
   const frameworks = Object.fromEntries(shardPlan('spirolo-frameworks').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
   const { status, summary } = totals('spirolo-frameworks', frameworks, {
     survivors: {
-      'mutants-spirolo-frameworks-0-of-5': { missed: ['crates/spirolo-frameworks/src/vitest.rs:40:5: replace is_suite -> bool with true'] },
+      'mutants-spirolo-frameworks-1-of-5': { missed: ['crates/spirolo-frameworks/src/analysis.rs:619:22: replace == with != in jsx_text'] },
       'mutants-spirolo-frameworks-3-of-5': { missed: ['crates/spirolo-frameworks/src/playwright.rs:512:5: replace is_hook -> bool with false'] },
+      'mutants-spirolo-frameworks-4-of-5': { missed: ['crates/spirolo-frameworks/src/vitest.rs:667:9: delete match arm "bench" in base_info'] },
     },
   });
   assert.ok(summary.endsWith([
     '',
-    'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
+    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
     '',
     '- spirolo-frameworks: `crates/spirolo-frameworks/src/playwright.rs:512:5: replace is_hook -> bool with false` (missed)',
+    '- spirolo-frameworks: `crates/spirolo-frameworks/src/vitest.rs:667:9: delete match arm "bench" in base_info` (missed)',
     '',
   ].join('\n')), summary);
   assert.equal(status, 1);

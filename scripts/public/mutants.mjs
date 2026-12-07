@@ -41,7 +41,10 @@ const SHARDS = {
 // crate's directory (ending in `/`) or one file. Elsewhere a survivor is only counted.
 const GATED = {
   spirolo: ['crates/spirolo/src/mcp.rs'],
-  'spirolo-frameworks': ['crates/spirolo-frameworks/src/playwright.rs'],
+  'spirolo-frameworks': [
+    'crates/spirolo-frameworks/src/playwright.rs',
+    'crates/spirolo-frameworks/src/vitest.rs',
+  ],
   'spirolo-inputs': ['crates/spirolo-inputs/'],
 };
 
