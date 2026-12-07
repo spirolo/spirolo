@@ -135,6 +135,21 @@ fn a_serial_describe_is_a_suite_with_the_serial_mode_and_its_cases_carry_no_modi
 }
 
 #[test]
+fn a_parallel_describe_is_a_suite_with_the_parallel_mode_and_a_configure_call_is_no_row() {
+    // Playwright lists the suite's two cases, and nothing for `test.describe.configure`.
+    let rows = recognise("parallel.spec.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Suite, Some("search")),
+            (TestKind::Test, Some("finds a page")),
+            (TestKind::Test, Some("finds nothing")),
+        ]
+    );
+    assert_eq!(rows[0].modifiers, ["parallel"]);
+}
+
+#[test]
 fn hooks_are_rows_of_their_own_and_a_case_is_set_up_by_the_before_hooks_only() {
     // Playwright lists the one case and none of the hooks.
     let rows = recognise("hooks.spec.ts");
