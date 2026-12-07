@@ -69,6 +69,28 @@ fn a_crypto_call_that_draws_nothing_is_no_site() {
 }
 
 #[test]
+fn a_crypto_draw_imported_without_the_node_prefix_is_an_unseeded_random() {
+    assert_eq!(
+        sites(
+            "crypto-unprefixed",
+            "import { randomInt } from 'crypto'\n\
+             import * as nodeCrypto from 'crypto'\n\
+             import { expect, test } from 'vitest'\n\
+             \n\
+             test('two draws stay in range', () => {\n\
+             \x20 const a = randomInt(10)\n\
+             \x20 const b = nodeCrypto.randomInt(10)\n\
+             \x20 expect(a + b).toBeLessThan(20)\n\
+             })\n",
+        ),
+        [
+            (FlakeKind::UnseededRandom, 6),
+            (FlakeKind::UnseededRandom, 7)
+        ]
+    );
+}
+
+#[test]
 fn only_the_set_timeout_of_timers_promises_is_a_fixed_wait() {
     assert_eq!(
         sites(
