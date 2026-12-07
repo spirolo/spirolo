@@ -261,3 +261,30 @@ fn a_wait_before_a_return_that_reads_state_is_a_fixed_wait() {
         [(FlakeKind::FixedTimeout, 6)]
     );
 }
+
+#[test]
+fn a_filesystem_read_or_a_copy_into_a_temp_dir_writes_nothing_outside_it() {
+    let (sites, _) = facts(
+        "fs-access",
+        "import * as fs from 'node:fs'\n\
+         import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'\n\
+         import { tmpdir } from 'node:os'\n\
+         import { join } from 'node:path'\n\
+         import { expect, test } from 'vitest'\n\
+         \n\
+         test('copies the fixture', () => {\n\
+         \x20 const out = join(tmpdir(), 'copy.ts')\n\
+         \x20 writeFileSync(out, '')\n\
+         \x20 copyFileSync(join(__dirname, 'a.test.ts'), out)\n\
+         \x20 const read = readFileSync(join(__dirname, 'a.test.ts'), 'utf8')\n\
+         \x20 expect(fs.existsSync(join(__dirname, 'a.test.ts'))).toBe(true)\n\
+         \x20 expect(fs.readFileSync(out, 'utf8')).toBe(read)\n\
+         })\n",
+    );
+    let io: Vec<_> = sites
+        .iter()
+        .filter(|site| site.kind == FlakeKind::RealIo)
+        .map(|site| (site.span.line, site.writes))
+        .collect();
+    assert_eq!(io, [(10, false), (11, false), (12, false)]);
+}
