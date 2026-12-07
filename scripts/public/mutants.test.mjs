@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { shardPlan } from './mutants.mjs';
 
 const script = fileURLToPath(new URL('./mutants.mjs', import.meta.url));
 
@@ -121,14 +122,22 @@ test('outside GitHub the summary goes to stdout and a failure is said once', () 
 });
 
 // Runs `totals` over downloaded shard artifacts: one directory per shard, named like the
-// artifact, holding that shard's mutants.out contents.
-function totals(crate, shards) {
+// artifact, holding that shard's mutants.out contents. `survivors` gives a shard's missed.txt
+// and timeout.txt lines, as cargo-mutants 27.1.0 writes them (file:line:column: description);
+// `accepted` gives the lists under mutants/accepted, by crate.
+function totals(crate, shards, { survivors = {}, accepted = { spirolo: '', 'spirolo-inputs': '' } } = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'spirolo-mutants-'));
   try {
     for (const [name, outcomes] of Object.entries(shards)) {
       mkdirSync(join(cwd, 'shards', name), { recursive: true });
-      if (outcomes) writeFileSync(join(cwd, 'shards', name, 'outcomes.json'), JSON.stringify(outcomes));
+      if (!outcomes) continue;
+      writeFileSync(join(cwd, 'shards', name, 'outcomes.json'), JSON.stringify(outcomes));
+      for (const kind of ['missed', 'timeout']) {
+        writeFileSync(join(cwd, 'shards', name, `${kind}.txt`), (survivors[name]?.[kind] ?? []).map(line => `${line}\n`).join(''));
+      }
     }
+    mkdirSync(join(cwd, 'mutants/accepted'), { recursive: true });
+    for (const [listed, text] of Object.entries(accepted)) writeFileSync(join(cwd, `mutants/accepted/${listed}.txt`), text);
     const summary = join(cwd, 'summary.md');
     writeFileSync(summary, '');
     const result = spawnSync(process.execPath, [script, 'totals', 'shards'], {
@@ -184,4 +193,176 @@ test('a crate with a shard that did not finish measuring is shown incomplete, an
   assert.ok(summary.endsWith(`|\n\n${reason}\n`), summary);
   assert.equal(status, 1);
   assert.ok(stderr.includes(reason));
+});
+
+const inputs = {
+  'mutants-spirolo-inputs-0-of-2': { ...finished, total_mutants: 112, caught: 105, missed: 1, unviable: 5, timeout: 1 },
+  'mutants-spirolo-inputs-1-of-2': { ...finished, total_mutants: 111, caught: 108, missed: 1, unviable: 2, timeout: 0 },
+};
+
+test('a survivor in the gated scope that its crate does not accept fails the totals, named in the summary', () => {
+  const { status, stderr, summary } = totals('spirolo-inputs', inputs, {
+    survivors: {
+      'mutants-spirolo-inputs-0-of-2': {
+        missed: ['crates/spirolo-inputs/src/churn.rs:129:31: replace + with - in new_path'],
+        timeout: ['crates/spirolo-inputs/src/churn.rs:40:9: replace += with *= in read_numstat'],
+      },
+      'mutants-spirolo-inputs-1-of-2': { missed: ['crates/spirolo-inputs/src/runs.rs:606:30: replace >= with < in whole_ms'] },
+    },
+  });
+  const reason = 'Not accepted: 3 survivors in the gated scope are not on their crate\'s list in mutants/accepted.';
+  assert.ok(summary.endsWith([
+    '| **Total** | 2/2 | 223 | 213 | 2 | 7 | 1 |',
+    '',
+    reason,
+    '',
+    '- spirolo-inputs: `crates/spirolo-inputs/src/churn.rs:129:31: replace + with - in new_path` (missed)',
+    '- spirolo-inputs: `crates/spirolo-inputs/src/churn.rs:40:9: replace += with *= in read_numstat` (timeout)',
+    '- spirolo-inputs: `crates/spirolo-inputs/src/runs.rs:606:30: replace >= with < in whole_ms` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+  assert.ok(stderr.includes(reason));
+  assert.ok(stderr.includes('replace >= with < in whole_ms'), 'the log names the survivors too');
+});
+
+test('a survivor its crate accepts does not fail the totals, wherever its line and column moved', () => {
+  const { status, summary } = totals('spirolo-inputs', inputs, {
+    survivors: {
+      'mutants-spirolo-inputs-0-of-2': { missed: ['crates/spirolo-inputs/src/churn.rs:129:31: replace + with * in new_path'] },
+      'mutants-spirolo-inputs-1-of-2': { timeout: ['crates/spirolo-inputs/src/runs.rs:606:30: replace >= with < in whole_ms'] },
+    },
+    accepted: {
+      spirolo: '',
+      'spirolo-inputs': [
+        '# Accepted survivors of spirolo-inputs.',
+        '',
+        'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: the { goes to the old side, which is discarded',
+        'crates/spirolo-inputs/src/runs.rs: replace >= with < in whole_ms # slow: a timeout, not a miss',
+        '',
+      ].join('\n'),
+    },
+  });
+  assert.ok(summary.endsWith('| **Total** | 2/2 | 223 | 213 | 2 | 7 | 1 |\n'), summary);
+  assert.equal(status, 0);
+});
+
+test('a survivor outside the gated scope is counted and does not fail the totals', () => {
+  const full = { ...finished, total_mutants: 100, caught: 90, missed: 3, unviable: 7, timeout: 0 };
+  const { status, summary } = totals('', Object.fromEntries(shardPlan().map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, full])), {
+    survivors: {
+      // In the binary crate only mcp.rs is gated.
+      'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
+      'mutants-spirolo-model-0-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] },
+      'mutants-spirolo-rules-9-of-10': { timeout: ['crates/spirolo-rules/src/lib.rs:7:9: replace < with <= in limit'] },
+    },
+  });
+  assert.ok(summary.endsWith('| **Total** | 44/44 | 4400 | 3960 | 132 | 308 | 0 |\n'), summary);
+  assert.equal(status, 0);
+});
+
+test('an accepted survivor that no longer survives is reported as stale, and does not fail the totals', () => {
+  const { status, summary } = totals('spirolo-inputs', inputs, {
+    survivors: { 'mutants-spirolo-inputs-0-of-2': { missed: ['crates/spirolo-inputs/src/churn.rs:129:31: replace + with * in new_path'] } },
+    accepted: {
+      spirolo: '',
+      'spirolo-inputs': [
+        'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: the { goes to the old side, which is discarded',
+        'crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms # equivalent: 0 rounds to 0 either way',
+        '',
+      ].join('\n'),
+    },
+  });
+  assert.ok(summary.endsWith([
+    '| **Total** | 2/2 | 223 | 213 | 2 | 7 | 1 |',
+    '',
+    'Stale: 1 accepted survivor was caught or is gone; its line can be removed from mutants/accepted.',
+    '',
+    '- spirolo-inputs: `crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms`',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 0);
+});
+
+test('a line of a list that gives no reason fails the totals, even when it matches a survivor', () => {
+  const { status, stderr, summary } = totals('spirolo-inputs', inputs, {
+    survivors: {
+      'mutants-spirolo-inputs-0-of-2': { missed: ['crates/spirolo-inputs/src/churn.rs:129:31: replace + with * in new_path'] },
+      'mutants-spirolo-inputs-1-of-2': { missed: ['crates/spirolo-inputs/src/runs.rs:606:30: replace > with >= in whole_ms'] },
+    },
+    accepted: {
+      spirolo: '',
+      'spirolo-inputs': [
+        '# Accepted survivors of spirolo-inputs.',
+        'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path',
+        'crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms # ',
+        '',
+      ].join('\n'),
+    },
+  });
+  const reason = [
+    'Unreadable list: each line of mutants/accepted is `<file>: <description> # <reason>`.',
+    '',
+    '- mutants/accepted/spirolo-inputs.txt line 2 gives no reason: `crates/spirolo-inputs/src/churn.rs: replace + with * in new_path`',
+    '- mutants/accepted/spirolo-inputs.txt line 3 gives no reason: `crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms # `',
+  ].join('\n');
+  assert.ok(summary.endsWith(`| **Total** | 2/2 | 223 | 213 | 2 | 7 | 1 |\n\n${reason}\n`), summary);
+  assert.equal(status, 1);
+  assert.ok(stderr.includes(reason));
+});
+
+test('a list is read whole, so a line without a reason fails the totals with no survivor in the run', () => {
+  const { status, summary } = totals('spirolo', {
+    'mutants-spirolo-0-of-3': finished, 'mutants-spirolo-1-of-3': finished, 'mutants-spirolo-2-of-3': finished,
+  }, { accepted: { spirolo: 'crates/spirolo/src/mcp.rs: replace serve -> u8 with 0\n' } });
+  assert.ok(summary.includes('\n- mutants/accepted/spirolo.txt line 1 gives no reason: `crates/spirolo/src/mcp.rs: replace serve -> u8 with 0`\n'), summary);
+  assert.equal(status, 1);
+});
+
+test('a gated crate with a shard missing still fails the totals, and calls none of its accepted survivors stale', () => {
+  const { status, summary } = totals('spirolo-inputs', { 'mutants-spirolo-inputs-0-of-2': inputs['mutants-spirolo-inputs-0-of-2'] }, {
+    accepted: {
+      spirolo: '',
+      // Its survivor may be in the shard that did not report.
+      'spirolo-inputs': 'crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms # equivalent: 0 rounds to 0 either way\n',
+    },
+  });
+  assert.ok(summary.endsWith('\n\nIncomplete: 1 of 2 shards did not finish measuring, and their mutants are not counted.\n'), summary);
+  assert.ok(!summary.includes('Stale'), summary);
+  assert.equal(status, 1);
+});
+
+test('each gated crate has a committed list, and every line of it gives a reason', () => {
+  // The real lists, read from the repository root, over a run in which nothing survived.
+  const cwd = mkdtempSync(join(tmpdir(), 'spirolo-mutants-'));
+  try {
+    for (const { crate, shard, shards } of shardPlan()) {
+      const name = join(cwd, `mutants-${crate}-${shard}-of-${shards}`);
+      mkdirSync(name);
+      writeFileSync(join(name, 'outcomes.json'), JSON.stringify(finished));
+      for (const kind of ['missed', 'timeout']) writeFileSync(join(name, `${kind}.txt`), '');
+    }
+    const result = spawnSync(process.execPath, [script, 'totals', cwd], {
+      cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8', env: { ...process.env, CRATE: '', GITHUB_STEP_SUMMARY: '' },
+    });
+    assert.equal(result.stderr, '');
+    assert.equal(result.status, 0, result.stdout);
+    assert.doesNotMatch(result.stdout, /Unreadable list/);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('one survivor that is not accepted is named in the singular', () => {
+  const { status, summary } = totals('spirolo', {
+    'mutants-spirolo-0-of-3': finished, 'mutants-spirolo-1-of-3': finished, 'mutants-spirolo-2-of-3': finished,
+  }, { survivors: { 'mutants-spirolo-2-of-3': { missed: ['crates/spirolo/src/mcp.rs:310:9: delete ! in serve'] } } });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo: `crates/spirolo/src/mcp.rs:310:9: delete ! in serve` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
 });

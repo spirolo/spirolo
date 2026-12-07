@@ -208,7 +208,7 @@ test('the required check formats, lints, spell-checks and audits dependencies, w
   }
 });
 
-test('the weekly mutation run measures every mutated crate and fails only when it measured nothing', async () => {
+test('the weekly mutation run measures every mutated crate, and fails when it measured nothing or a gated survivor is not accepted', async () => {
   const { source, workflow } = documents.find(({ name }) => name === 'mutants.yml');
   assert.equal(workflow.on.schedule.length, 1);
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ['crate']);
@@ -258,9 +258,11 @@ test('the weekly mutation run measures every mutated crate and fails only when i
   const upload = mutants.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.equal(upload.if, '${{ !cancelled() }}', 'a run that measured nothing still uploads its logs');
   assert.equal(upload.with.name, 'mutants-${{ matrix.crate }}-${{ matrix.shard }}-of-${{ matrix.shards }}');
+  // The whole folder: outcomes.json for the counts, missed.txt and timeout.txt for the survivors.
   assert.equal(upload.with.path, 'mutants.out');
 
-  // One table for the run: a row per crate summed over its shards, written even when a shard failed.
+  // One table for the run: a row per crate summed over its shards, written even when a shard
+  // failed, then each survivor of the gated scope that its crate's list does not accept.
   assert.equal(totals.needs, 'mutants');
   assert.equal(totals.if, '${{ !cancelled() }}');
   const download = totals.steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
@@ -268,6 +270,8 @@ test('the weekly mutation run measures every mutated crate and fails only when i
   assert.ok(download >= 0 && sum > download, 'the shard artifacts are downloaded before they are summed');
   assert.deepEqual(totals.steps[download].with, { pattern: 'mutants-*', path: 'shards' });
   assert.equal(totals.steps[sum].run, 'node scripts/public/mutants.mjs totals shards');
+  const checkout = totals.steps.findIndex(step => step.uses?.startsWith('actions/checkout@'));
+  assert.ok(checkout >= 0 && checkout < sum, 'the lists in mutants/accepted are read from the commit that was mutated');
   assert.equal(totals.steps[sum].env.CRATE, planned.env.CRATE, 'the totals expect the shards that were planned');
 });
 
