@@ -102,7 +102,7 @@ function lex(source) {
       strings.push({ start: at, value: source.slice(at + match[0].length, end) });
       code += match[0] + blank(source.slice(at + match[0].length, end)) + '"';
       at = end + 1;
-    } else if ((match = /^'(?:\\[^']+|[^\\'])'/u.exec(rest))) {
+    } else if ((match = /^'(?:\\(?:u\{[\da-fA-F_]+\}|x[\da-fA-F]{2}|.)|[^\\'])'/u.exec(rest))) {
       code += `'${blank(match[0].slice(1, -1))}'`;
       at += match[0].length;
     } else {

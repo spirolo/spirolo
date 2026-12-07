@@ -37,6 +37,7 @@ test('code in comments, string literals and #[cfg(test)] items is not production
     'const RAW: &str = r#"File::open(path) and "quotes""#;',
     "const QUOTE: char = '\"';",
     "fn lifetime<'a>(path: &'a Path) -> bool { path.exists() }",
+    "fn quote(c: char) -> bool { matches!(c, '\\''|'\"'|'\\\"') && \"fs::read(path)\".is_empty() }",
     '#[cfg(test)]',
     'fn helper(path: &Path) { fs::remove_file(path).unwrap() }',
     '#[cfg(test)]',
@@ -46,7 +47,7 @@ test('code in comments, string literals and #[cfg(test)] items is not production
     '}',
     'fn after(path: &Path) -> bool { path.is_file() }',
   ].join('\n');
-  assert.deepEqual(lines(measureSource(source).fs), [7, 15]);
+  assert.deepEqual(lines(measureSource(source).fs), [7, 16]);
 });
 
 test('a file uses oxc when its code names an oxc_ crate in a use or a path', () => {
