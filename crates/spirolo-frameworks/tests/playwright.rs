@@ -79,3 +79,32 @@ fn an_only_definition_is_a_case_that_focuses_the_run() {
     );
     assert_eq!(row(&rows, "left out").skip, None);
 }
+
+#[test]
+fn a_modifier_called_in_a_case_body_annotates_that_case_with_its_condition_and_reason() {
+    // Playwright reports `heavy` slow, and the other three skipped with the reason each
+    // gives. A reason built from a substitution is read as no reason: the recogniser quotes
+    // only what it does not have to compute (Playwright reports `skipped on linux` here).
+    let rows = recognise("conditions.spec.ts");
+    let skip = |title| {
+        let skip = row(&rows, title).skip.as_ref().expect("an annotation");
+        (skip.kind, skip.condition.as_deref(), skip.reason.as_deref())
+    };
+    assert_eq!(skip("heavy"), (SkipKind::Slow, None, None));
+    assert_eq!(
+        skip("not on chromium"),
+        (
+            SkipKind::Skip,
+            Some("browserName === 'chromium'"),
+            Some("chromium has no such API")
+        )
+    );
+    assert_eq!(
+        skip("known broken"),
+        (SkipKind::Fixme, Some("true"), Some("see the tracker"))
+    );
+    assert_eq!(
+        skip("computed reason"),
+        (SkipKind::Skip, Some("true"), None)
+    );
+}
