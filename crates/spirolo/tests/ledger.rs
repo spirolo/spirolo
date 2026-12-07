@@ -167,3 +167,59 @@ fn ingest_writes_one_run_file_per_report_and_prints_its_path() {
         }])
     );
 }
+
+#[test]
+fn a_run_id_names_the_run_file_of_the_one_report_ingested() {
+    let root = project("run-id");
+    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
+
+    let stdout = ingest(
+        &root,
+        &["reports/*.json", "--tree-hash", "aaa111", "--run-id", "nightly-7"],
+    );
+
+    assert_eq!(stdout, ".spirolo/runs/nightly-7.json\n");
+    assert_eq!(run_files(&root), [".spirolo/runs/nightly-7.json"]);
+    assert_eq!(json(&root, ".spirolo/runs/nightly-7.json")["run_id"], "nightly-7");
+}
+
+#[test]
+fn a_run_id_for_two_reports_is_refused_and_nothing_is_written() {
+    let root = project("run-id-two");
+    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
+    write(&root, "reports/run-2.json", &report(&root, 1_790_848_900_000, "failed"));
+
+    let output = spirolo()
+        .args(["flake", "ingest", "--root"])
+        .arg(&root)
+        .args(["reports/*.json", "--tree-hash", "aaa111", "--run-id", "nightly-7"])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "spirolo flake ingest: --run-id names one run, but 2 reports match; ingest them one at \
+         a time\n"
+    );
+    assert_eq!(output.stdout, b"");
+    assert_eq!(run_files(&root), Vec::<String>::new());
+}
+
+#[test]
+fn two_reports_without_a_run_id_are_two_runs() {
+    let root = project("two-reports");
+    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
+    write(&root, "reports/run-2.json", &report(&root, 1_790_848_900_000, "failed"));
+
+    let stdout = ingest(&root, &["reports/*.json", "--tree-hash", "aaa111"]);
+
+    let files = run_files(&root);
+    assert_eq!(files.len(), 2, "{files:?}");
+    let mut printed: Vec<&str> = stdout.lines().collect();
+    printed.sort_unstable();
+    assert_eq!(printed, files);
+    let mut reports: Vec<Value> = files.iter().map(|file| json(&root, file)["report"].clone()).collect();
+    reports.sort_by_key(ToString::to_string);
+    assert_eq!(reports, ["reports/run-1.json", "reports/run-2.json"]);
+}
