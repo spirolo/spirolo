@@ -58,10 +58,18 @@ fn piece(pieces: &'static [&'static str], len: usize) -> impl Strategy<Value = V
 /// Lines of `git log --numstat`: numstat lines, whose paths mix the rename and quoting syntax,
 /// and the commit headers and messages around them.
 fn numstat() -> impl Strategy<Value = Vec<u8>> {
-    const COUNTS: &[&str] = &["0", "1", "42", "-", "18446744073709551616", " ", "x"];
+    const COUNTS: &[&str] = &[
+        "0",
+        "1",
+        "42",
+        "-",
+        "18446744073709551615",
+        "18446744073709551616",
+        " ",
+        "x",
+    ];
     const PATH: &[&str] = &[
-        "src/", "a", "b.ts", "{", "}", " => ", "\"", "\\", "\\t", "\\303", "\\251", "\\7", "é",
-        "//", "\t",
+        "src/", "a", "b.ts", "{", "}", " => ", "\"", "\\", "\\t", "é", "//", "\t",
     ];
     const OTHER: &[&str] = &[
         "commit ",
@@ -76,8 +84,23 @@ fn numstat() -> impl Strategy<Value = Vec<u8>> {
         "message",
         "\r",
     ];
+    // A path's parts: pieces of the syntax, random bytes, or git's escape for one byte, a
+    // backslash and up to three octal digits, drawn so its value can pass a byte. One path in
+    // three starts with a quote, as git quotes a path.
+    let parts = prop::collection::vec(
+        prop_oneof![
+            4 => prop::sample::select(PATH).prop_map(|piece| piece.as_bytes().to_vec()),
+            1 => prop::collection::vec(any::<u8>(), 1..4),
+            1 => "\\\\[0-7]{1,3}".prop_map(String::into_bytes),
+        ],
+        0..10,
+    );
+    let path = (prop::bool::weighted(1.0 / 3.0), parts).prop_map(|(quoted, parts)| {
+        let quote: &[u8] = if quoted { b"\"" } else { b"" };
+        [quote, &parts.concat()].concat()
+    });
     let line = prop_oneof![
-        3 => (piece(COUNTS, 2), piece(COUNTS, 2), spliced(PATH, 10))
+        3 => (piece(COUNTS, 2), piece(COUNTS, 2), path)
             .prop_map(|fields| <[Vec<u8>; 3]>::from(fields).join(&b'\t')),
         1 => spliced(OTHER, 4),
     ];
