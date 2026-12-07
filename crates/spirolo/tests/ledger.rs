@@ -336,3 +336,32 @@ fn a_quarantine_file_that_cannot_be_read_is_an_error_not_a_new_file() {
     );
     assert_eq!(output.stdout, b"");
 }
+
+/// A test that flipped on two trees was first seen on the tree whose runs started first,
+/// here the one whose hash sorts last.
+#[test]
+fn a_flake_on_two_trees_is_first_seen_on_the_tree_that_ran_first() {
+    let root = project("first-seen");
+    ingest_runs(
+        &root,
+        &[
+            ("fff999", 1_790_848_800_000, "passed"),
+            ("fff999", 1_790_848_850_000, "failed"),
+            ("aaa111", 1_790_848_900_000, "passed"),
+            ("aaa111", 1_790_848_950_000, "failed"),
+        ],
+    );
+
+    let output = quarantine(&root);
+
+    assert_eq!(output.status.code(), Some(0));
+    let entries = &json(&root, ".spirolo/quarantine.json")["entries"];
+    assert_eq!(entries[0]["tree_hash_first_seen"], "fff999");
+    assert_eq!(
+        entries[0]["evidence"],
+        serde_json::json!([
+            { "tree_hash": "aaa111", "passed": 1, "failed": 1 },
+            { "tree_hash": "fff999", "passed": 1, "failed": 1 },
+        ])
+    );
+}
