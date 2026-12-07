@@ -1,0 +1,82 @@
+//! What the config reader takes from a Vitest, Jest, Playwright or Stryker config without
+//! running it. Each input is a config written for the test; what a test expects of it is
+//! what the runner itself resolves for that file (Jest 30.5.2 `--showConfig`, Vitest 4.1.12
+//! and Playwright 1.65.2 loading it), or what Node 20.20.2 evaluates an expression to.
+
+use oxc_allocator::Allocator;
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+use spirolo_model::config_reader::{export_parts, read_parts};
+use spirolo_model::{Gate, GateTool};
+
+/// Read the config `source`, found at `path`, as `tool` reads it.
+fn read(tool: GateTool, path: &str, source: &str) -> Gate {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::from_path(path).unwrap()).parse();
+    assert!(parsed.diagnostics.is_empty(), "{source} parses");
+    let mut gate = Gate::blank(path, tool);
+    read_parts(tool, &export_parts(&parsed.program), &mut gate);
+    gate
+}
+
+/// The truth of each expression once `process.env.CI` is set to a non-empty string, or
+/// `None` where it depends on something else. Every decided row prints the same truth from
+/// `CI=true node -p 'Boolean(<expression>)'` and from `CI=1`, with `DEBUG` unset and set; each
+/// undecided row prints `true` under one of those and `false` under another (`-process.env.CI`
+/// is `NaN` for `CI=true` and `-1` for `CI=1`), or under two values of the binding it reads.
+const TRUTH_UNDER_CI: &[(&str, Option<bool>)] = &[
+    ("true", Some(true)),
+    ("false", Some(false)),
+    ("process.env.CI", Some(true)),
+    ("process.env['CI']", Some(true)),
+    ("!process.env.CI", Some(false)),
+    ("!!process.env.CI", Some(true)),
+    ("Boolean(process.env.CI)", Some(true)),
+    ("!Boolean(process.env.CI)", Some(false)),
+    ("process.env.CI !== undefined", Some(true)),
+    ("process.env.CI === undefined", Some(false)),
+    ("undefined !== process.env.CI", Some(true)),
+    ("process.env.CI != null", Some(true)),
+    ("process.env.CI !== ''", Some(true)),
+    ("process.env.CI || process.env.DEBUG", Some(true)),
+    ("process.env.DEBUG || process.env.CI", Some(true)),
+    ("!process.env.CI || false", Some(false)),
+    ("!process.env.CI && process.env.DEBUG", Some(false)),
+    ("process.env.CI && true", Some(true)),
+    ("process.env.CI ? true : false", Some(true)),
+    ("process.env.CI ? false : true", Some(false)),
+    ("process.env.DEBUG", None),
+    ("options.env.CI", None),
+    ("-process.env.CI", None),
+    ("Number(process.env.CI)", None),
+    ("undefined !== process.env.DEBUG", None),
+    ("process.env.CI === expected", None),
+    ("process.env.CI && process.env.DEBUG", None),
+    ("!process.env.CI || process.env.DEBUG", None),
+];
+
+#[test]
+fn a_ternary_on_an_expression_around_ci_takes_the_branch_its_truth_under_ci_picks() {
+    // Playwright's scaffold writes `retries: process.env.CI ? 2 : 0`; the gate is judged for
+    // the build CI runs, so the reader takes the branch the test picks once CI is set, and
+    // leaves `retries` unread when the test depends on anything else.
+    for &(expression, truth) in TRUTH_UNDER_CI {
+        let gate = read(
+            GateTool::Playwright,
+            "playwright.config.ts",
+            &format!("export default {{ retries: ({expression}) ? 1 : 0 }};"),
+        );
+        let unread = gate
+            .unread
+            .contains(&"`retries` is not a number literal".to_owned());
+        assert_eq!(
+            (gate.retries, unread),
+            match truth {
+                Some(true) => (Some(1), false),
+                Some(false) => (Some(0), false),
+                None => (None, true),
+            },
+            "{expression}"
+        );
+    }
+}
