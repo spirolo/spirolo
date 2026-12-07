@@ -34,8 +34,8 @@ const SCHEMA_URI: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 ///
 /// # Panics
 ///
-/// Never in practice: the document is a plain tree of owned values, and `serde_json` only
-/// fails to serialize a value whose `Serialize` implementation errors, which none here has.
+/// Never in practice: the only `expect`s left insert a key into an object literal built just
+/// above them.
 pub fn to_sarif(findings: &[Finding], version: &str) -> String {
     let decided: Vec<&Finding> = findings
         .iter()
