@@ -315,3 +315,37 @@ fn a_site_in_a_hook_records_the_hook_whether_it_is_bare_or_a_member() {
         [(4, Some(Hook::BeforeEach)), (7, Some(Hook::AfterAll))]
     );
 }
+
+#[test]
+fn a_stub_global_back_to_the_global_or_to_a_module_const_holding_it_puts_it_back() {
+    let (sites, guards) = facts(
+        "put-back",
+        "import { afterEach, expect, test, vi } from 'vitest'\n\
+         \n\
+         const originalFetch = globalThis.fetch\n\
+         let currentUrl = globalThis.URL\n\
+         \n\
+         afterEach(() => {\n\
+         \x20 vi.stubGlobal('fetch', originalFetch)\n\
+         \x20 vi.stubGlobal('URL', currentUrl)\n\
+         \x20 vi.stubGlobal('performance', globalThis.performance)\n\
+         })\n\
+         \n\
+         test('stubs fetch', () => {\n\
+         \x20 vi.stubGlobal('fetch', vi.fn())\n\
+         \x20 expect(fetch).not.toBe(originalFetch)\n\
+         })\n",
+    );
+    let put_back: Vec<_> = guards
+        .iter()
+        .map(|guard| (guard.span.line, guard.target.as_deref()))
+        .collect();
+    assert_eq!(put_back, [(7, Some("fetch")), (9, Some("performance"))]);
+    let installed: Vec<_> = sites
+        .iter()
+        .filter(|site| site.kind == FlakeKind::MissingRestore)
+        .map(|site| site.span.line)
+        .collect();
+    // A `let` may hold something else by the time the hook runs.
+    assert_eq!(installed, [8, 13]);
+}
