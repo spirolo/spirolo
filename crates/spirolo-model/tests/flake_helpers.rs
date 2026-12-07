@@ -389,6 +389,35 @@ fn a_stub_global_back_to_the_global_or_to_a_module_const_holding_it_puts_it_back
 }
 
 #[test]
+fn a_stub_global_back_to_a_module_const_read_off_global_or_window_puts_it_back() {
+    let (_, guards) = facts(
+        "put-back-global-window",
+        "// @vitest-environment jsdom\n\
+         import { afterEach, expect, test, vi } from 'vitest'\n\
+         \n\
+         const originalFetch = global.fetch\n\
+         const originalScrollTo = window.scrollTo\n\
+         \n\
+         afterEach(() => {\n\
+         \x20 vi.stubGlobal('fetch', originalFetch)\n\
+         \x20 vi.stubGlobal('scrollTo', originalScrollTo)\n\
+         })\n\
+         \n\
+         test('stubs fetch and scrollTo', () => {\n\
+         \x20 vi.stubGlobal('fetch', vi.fn())\n\
+         \x20 vi.stubGlobal('scrollTo', vi.fn())\n\
+         \x20 expect(fetch).not.toBe(originalFetch)\n\
+         \x20 expect(window.scrollTo).not.toBe(originalScrollTo)\n\
+         })\n",
+    );
+    let put_back: Vec<_> = guards
+        .iter()
+        .map(|guard| (guard.span.line, guard.target.as_deref()))
+        .collect();
+    assert_eq!(put_back, [(8, Some("fetch")), (9, Some("scrollTo"))]);
+}
+
+#[test]
 fn fake_timers_of_another_library_than_the_runner_are_no_missing_restore() {
     assert_eq!(
         sites(
