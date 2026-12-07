@@ -398,3 +398,109 @@ test('one survivor that is not accepted is named in the singular', () => {
   ].join('\n')), summary);
   assert.equal(status, 1);
 });
+
+// Runs `survivors` over one mutants.out directory, as an in-diff run leaves it: `survivors`
+// gives its missed.txt and timeout.txt lines, or `null` for a run that wrote no mutants.out;
+// `accepted` gives the lists under mutants/accepted, by crate.
+function survivors({ missed = [], timeout = [] } = {}, { accepted = { spirolo: '', 'spirolo-inputs': '' }, written = true } = {}) {
+  const cwd = mkdtempSync(join(tmpdir(), 'spirolo-mutants-'));
+  try {
+    if (written) {
+      mkdirSync(join(cwd, 'mutants.out'));
+      for (const [kind, lines] of Object.entries({ missed, timeout })) {
+        writeFileSync(join(cwd, `mutants.out/${kind}.txt`), lines.map(line => `${line}\n`).join(''));
+      }
+    }
+    mkdirSync(join(cwd, 'mutants/accepted'), { recursive: true });
+    for (const [listed, text] of Object.entries(accepted)) writeFileSync(join(cwd, `mutants/accepted/${listed}.txt`), text);
+    const summary = join(cwd, 'summary.md');
+    writeFileSync(summary, '');
+    const result = spawnSync(process.execPath, [script, 'survivors', 'mutants.out'], {
+      cwd, encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+    });
+    return { status: result.status, stderr: result.stderr, summary: readFileSync(summary, 'utf8') };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+test('in a diff, a survivor in any crate that its crate does not accept fails, named in the summary', () => {
+  const { status, stderr, summary } = survivors({
+    missed: [
+      // A crate with no list accepts nothing.
+      'crates/spirolo-model/src/lib.rs:12:5: delete ! in visible',
+      // Outside the weekly run's gated scope, but in the lines the diff changed.
+      'crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true',
+    ],
+    timeout: ['crates/spirolo-inputs/src/churn.rs:40:9: replace += with *= in read_numstat'],
+  });
+  const reason = 'Not accepted: 3 survivors are not on their crate\'s list in mutants/accepted.';
+  assert.equal(summary, [
+    '### Survivors',
+    '',
+    reason,
+    '',
+    '- spirolo-model: `crates/spirolo-model/src/lib.rs:12:5: delete ! in visible` (missed)',
+    '- spirolo: `crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true` (missed)',
+    '- spirolo-inputs: `crates/spirolo-inputs/src/churn.rs:40:9: replace += with *= in read_numstat` (timeout)',
+    '',
+  ].join('\n'));
+  assert.equal(status, 1);
+  assert.ok(stderr.includes(reason));
+  assert.ok(stderr.includes('delete ! in visible'), 'the log names the survivors too');
+});
+
+test('in a diff, survivors their crates accept pass, wherever their line and column moved', () => {
+  const { status, summary } = survivors({
+    missed: ['crates/spirolo-inputs/src/churn.rs:131:31: replace + with * in new_path'],
+    timeout: ['crates/spirolo/src/lsp.rs:90:5: replace publish -> bool with true'],
+  }, {
+    accepted: {
+      spirolo: 'crates/spirolo/src/lsp.rs: replace publish -> bool with true # slow: a timeout, not a miss\n',
+      'spirolo-inputs': 'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: the { goes to the old side, which is discarded\n',
+    },
+  });
+  assert.equal(summary, "### Survivors\n\n2 survivors, each on its crate's list in mutants/accepted.\n");
+  assert.equal(status, 0);
+});
+
+test('in a diff, a run with no survivor passes, and so does one that tested no mutant', () => {
+  const none = survivors();
+  assert.equal(none.summary, '### Survivors\n\nNo survivor.\n');
+  assert.equal(none.status, 0);
+  // The run step already passed only because the diff changes no mutable Rust line.
+  const untested = survivors({}, { written: false });
+  assert.equal(untested.summary, '### Survivors\n\nNo survivor: no mutant was tested.\n');
+  assert.equal(untested.status, 0);
+});
+
+test('in a diff, a line of a list that gives no reason fails, even when it matches the survivor', () => {
+  const { status, summary } = survivors({ missed: ['crates/spirolo-inputs/src/churn.rs:131:31: replace + with * in new_path'] }, {
+    accepted: { spirolo: '', 'spirolo-inputs': 'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path\n' },
+  });
+  assert.equal(summary, [
+    '### Survivors',
+    '',
+    'Unreadable list: each line of mutants/accepted is `<file>: <description> # <reason>`.',
+    '',
+    '- mutants/accepted/spirolo-inputs.txt line 1 gives no reason: `crates/spirolo-inputs/src/churn.rs: replace + with * in new_path`',
+    '',
+  ].join('\n'));
+  assert.equal(status, 1);
+});
+
+test('in a diff, one survivor is named in the singular', () => {
+  const line = 'crates/spirolo-inputs/src/churn.rs:131:31: replace + with * in new_path';
+  assert.equal(survivors({ missed: [line] }).summary, [
+    '### Survivors',
+    '',
+    'Not accepted: 1 survivor is not on its crate\'s list in mutants/accepted.',
+    '',
+    `- spirolo-inputs: \`${line}\` (missed)`,
+    '',
+  ].join('\n'));
+  const listed = survivors({ missed: [line] }, {
+    accepted: { 'spirolo-inputs': 'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: the { goes to the old side\n' },
+  });
+  assert.equal(listed.summary, "### Survivors\n\n1 survivor, on its crate's list in mutants/accepted.\n");
+});
