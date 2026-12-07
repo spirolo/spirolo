@@ -93,3 +93,24 @@ fn a_file_one_byte_over_the_limit_is_one_warning_and_leaves_the_other_findings_a
     assert_eq!(row["parse_status"], "failed");
     assert_eq!(row["exports"], serde_json::json!([]));
 }
+
+#[test]
+fn a_file_over_the_limit_is_a_note_in_the_check_view() {
+    let root = project("file-over-limit-note");
+    write_module(&root.join("vendor/bundle.js"), MAX_FILE_BYTES + 1);
+
+    let output = spirolo().arg("check").arg(&root).output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("vendor/bundle.js"))
+        .collect();
+    assert_eq!(
+        notes,
+        [format!(
+            " note   vendor/bundle.js is {} bytes, above the limit of {MAX_FILE_BYTES}: not read",
+            MAX_FILE_BYTES + 1
+        )],
+        "{stdout}"
+    );
+}
