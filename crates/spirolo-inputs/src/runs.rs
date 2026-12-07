@@ -48,8 +48,9 @@ pub struct RunTables {
 /// A `beforeAll` inside a `describe` that throws leaves no message and no trace on the tests
 /// it stopped, which vitest writes exactly as a test skipped on purpose: they read as skipped.
 ///
-/// The bytes are never trusted to be well-formed: a report that is not JSON or whose top
-/// level is not an object yields a single `run_report_unreadable` diagnostic and no rows.
+/// The bytes are never trusted to be well-formed: a report that is not JSON, whose top level
+/// is not an object, or that has no `testResults` array yields a single
+/// `run_report_unreadable` diagnostic and no rows.
 /// Below that, each file result and each of its results is read on its own: one that does
 /// not fit the schema is not recorded, with one `run_record_unreadable` warning naming its
 /// index (and a result's file), and the rest is kept. A negative `duration` or `startTime`
@@ -696,7 +697,6 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Record<T> {
 struct VitestRoot {
     #[serde(default)]
     start_time: Option<f64>,
-    #[serde(default)]
     test_results: Vec<Record<FileResult>>,
 }
 

@@ -285,11 +285,22 @@ fn a_vitest_json_report_yields_one_row_per_result() {
 
 #[test]
 fn a_vitest_json_report_with_no_results_yields_no_rows_and_no_diagnostics() {
-    for report in [r#"{"startTime": 1790848800000, "testResults": []}"#, "{}"] {
-        let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
+    let report = r#"{"startTime": 1790848800000, "testResults": []}"#;
+    let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
 
-        assert_eq!(tables.runs, vec![], "{report}");
-        assert_eq!(tables.diagnostics, vec![], "{report}");
+    assert_eq!(tables.runs, vec![]);
+    assert_eq!(tables.diagnostics, vec![]);
+}
+
+/// Vitest writes `testResults` in every report, empty when no file ran; a report without it,
+/// or with its key damaged, says nothing about which tests ran, so it is no vitest report.
+#[test]
+fn a_vitest_json_report_without_test_results_is_one_diagnostic_and_no_rows() {
+    let report = "reports/run-1.json";
+    for bytes in ["{}", r#"{"startTime": 1790848800000, "testResultz": []}"#] {
+        let tables = read_vitest_json(&context(report), bytes.as_bytes(), &[]);
+
+        assert_unreadable(&tables, report, "vitest JSON");
     }
 }
 
