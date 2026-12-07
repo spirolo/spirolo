@@ -57,6 +57,26 @@ fn cli(args: &[&str], root: &Path) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+/// The message a command prints on stderr after `spirolo <command>: ` when it fails in
+/// `root`.
+fn cli_error(args: &[&str], root: &Path) -> String {
+    let output = Command::cargo_bin("spirolo")
+        .unwrap()
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    let prefix = format!("spirolo {}: ", args[0]);
+    stderr
+        .strip_prefix(&prefix)
+        .and_then(|message| message.strip_suffix('\n'))
+        .filter(|message| !message.is_empty())
+        .unwrap_or_else(|| panic!("stderr is not one `{prefix}` line with a message: {stderr:?}"))
+        .to_owned()
+}
+
 fn ratchet(root: &Path) {
     Command::cargo_bin("spirolo")
         .unwrap()
@@ -580,14 +600,23 @@ fn analysis_errors_are_tool_errors_carrying_the_commands_message() {
             .unwrap()
             .to_owned()
     };
-    let not_a_directory = format!("{} is not a directory", missing.display());
-    assert_eq!(tool_error(&responses[1]), not_a_directory);
+    let missing_arg = missing.to_str().unwrap();
+    assert_eq!(
+        tool_error(&responses[1]),
+        cli_error(&["check", missing_arg], &root)
+    );
     assert_eq!(
         tool_error(&responses[2]),
-        "no finding with id 'no-such-finding'"
+        cli_error(&["explain", "no-such-finding"], &root)
     );
-    assert_eq!(tool_error(&responses[3]), not_a_directory);
-    assert_eq!(tool_error(&responses[4]), not_a_directory);
+    assert_eq!(
+        tool_error(&responses[3]),
+        cli_error(&["list", missing_arg], &root)
+    );
+    assert_eq!(
+        tool_error(&responses[4]),
+        cli_error(&["impact", SOURCE, "--root", missing_arg], &root)
+    );
     assert_eq!(responses[5]["result"]["tools"].as_array().unwrap().len(), 5);
 }
 
@@ -636,7 +665,7 @@ impl Client {
         self.send(message);
         let response = self
             .responses
-            .recv_timeout(std::time::Duration::from_secs(60))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the server answers a request before stdin closes");
         serde_json::from_str(&response).unwrap()
     }
