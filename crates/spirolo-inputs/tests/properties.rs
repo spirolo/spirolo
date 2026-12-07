@@ -8,7 +8,9 @@
 use std::fmt;
 
 use proptest::prelude::*;
-use spirolo_inputs::read_numstat;
+use serde_json::{Map, Value};
+use spirolo_inputs::{read_mutation_report, read_numstat};
+use spirolo_model::{Span, TestCase, TestKind};
 
 /// The bytes a reader is given, shown as an escaped byte string when a case fails.
 #[derive(Clone)]
@@ -25,9 +27,9 @@ fn random_bytes() -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(any::<u8>(), 0..4096)
 }
 
-/// Random bytes, or the bytes `format` writes.
+/// Random bytes, or, three in four, the bytes `format` writes.
 fn bytes(format: impl Strategy<Value = Vec<u8>>) -> impl Strategy<Value = Bytes> {
-    prop_oneof![random_bytes(), format].prop_map(Bytes)
+    prop_oneof![1 => random_bytes(), 3 => format].prop_map(Bytes)
 }
 
 /// Up to `len` parts, each a piece of the format or one to three random bytes, end to end.
@@ -68,9 +70,211 @@ fn numstat() -> impl Strategy<Value = Vec<u8>> {
     prop::collection::vec(line, 0..48).prop_map(|lines| lines.join(&b'\n'))
 }
 
+/// The JSON a reader reads, as a shape [`json`] draws values of.
+#[derive(Clone, Copy)]
+enum Shape {
+    /// An object with these keys, each of them present or not.
+    Object(&'static [(&'static str, Self)]),
+    /// An object whose keys are made of these pieces, each holding a value of the shape.
+    Map(&'static [&'static str], &'static Self),
+    /// An array of values of the shape.
+    Array(&'static Self),
+    /// A string made of these pieces.
+    Text(&'static [&'static str]),
+    /// A number: small, at a bound of the integer types, or a fraction.
+    Number,
+    /// `true` or `false`.
+    Flag,
+}
+
+/// Any JSON leaf: null, a flag, a number or a string.
+fn leaf() -> BoxedStrategy<Value> {
+    prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::Bool),
+        number(),
+        ".*".prop_map(Value::String),
+    ]
+    .boxed()
+}
+
+/// A JSON number, mostly small so that it falls inside the text it points into.
+fn number() -> BoxedStrategy<Value> {
+    prop_oneof![
+        6 => (0..4_u64).prop_map(Value::from),
+        1 => any::<u32>().prop_map(Value::from),
+        1 => Just(Value::from(u64::MAX)),
+        1 => any::<i64>().prop_map(Value::from),
+        1 => any::<f64>().prop_map(Value::from),
+    ]
+    .boxed()
+}
+
+/// A string made of `pieces` and random bytes, as JSON can hold it.
+fn text(pieces: &'static [&'static str], len: usize) -> impl Strategy<Value = String> {
+    spliced(pieces, len).prop_map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A value of `shape`; one in twenty is any leaf instead, whatever the shape asks.
+fn json(shape: Shape) -> BoxedStrategy<Value> {
+    let typed = match shape {
+        Shape::Object(fields) => fields
+            .iter()
+            .map(|&(key, field)| {
+                prop::option::weighted(
+                    0.95,
+                    json(field).prop_map(move |value| (key.to_owned(), value)),
+                )
+            })
+            .collect::<Vec<_>>()
+            .prop_map(|fields| Value::Object(fields.into_iter().flatten().collect()))
+            .boxed(),
+        Shape::Map(keys, field) => prop::collection::vec((text(keys, 3), json(*field)), 0..4)
+            .prop_map(|entries| Value::Object(entries.into_iter().collect::<Map<_, _>>()))
+            .boxed(),
+        Shape::Array(item) => prop::collection::vec(json(*item), 0..5)
+            .prop_map(Value::Array)
+            .boxed(),
+        Shape::Text(pieces) => text(pieces, 8).prop_map(Value::String).boxed(),
+        Shape::Number => number(),
+        Shape::Flag => any::<bool>().prop_map(Value::Bool).boxed(),
+    };
+    prop_oneof![19 => typed, 1 => leaf()].boxed()
+}
+
+/// The bytes of a JSON document of `shape`, whole or, one in four, cut short at any byte.
+fn json_bytes(shape: Shape) -> impl Strategy<Value = Vec<u8>> {
+    (
+        json(shape),
+        prop::bool::weighted(0.25),
+        any::<prop::sample::Index>(),
+    )
+        .prop_map(|(value, cut, at)| {
+            let mut bytes = serde_json::to_vec(&value).unwrap_or_default();
+            if cut {
+                bytes.truncate(at.index(bytes.len() + 1));
+            }
+            bytes
+        })
+}
+
+/// Pieces of the in-tree paths the reports name.
+const PATHS: &[&str] = &["src/", "a.ts", "a.test.ts", "/", "..", "é"];
+/// Pieces of the ids that tie a mutant to the tests that cover and kill it.
+const IDS: &[&str] = &["0", "1", "2", "-"];
+/// Pieces of a source file a mutant points into.
+const SOURCE: &[&str] = &["const a = 1;", "\n", "\r\n", "\n", "é", "😀", "\t", ""];
+
+/// A Stryker mutation report (`mutation-testing-report-schema`).
+fn mutation_report() -> impl Strategy<Value = Vec<u8>> {
+    const POSITION: Shape = Shape::Object(&[("line", Shape::Number), ("column", Shape::Number)]);
+    const MUTANT: Shape = Shape::Object(&[
+        ("id", Shape::Text(IDS)),
+        ("mutatorName", Shape::Text(&["BooleanLiteral"])),
+        (
+            "location",
+            Shape::Object(&[("start", POSITION), ("end", POSITION)]),
+        ),
+        (
+            "status",
+            Shape::Text(&[
+                "Killed",
+                "Survived",
+                "NoCoverage",
+                "Timeout",
+                "RuntimeError",
+                "CompileError",
+                "Ignored",
+                "Pending",
+            ]),
+        ),
+        ("killedBy", Shape::Array(&Shape::Text(IDS))),
+        ("coveredBy", Shape::Array(&Shape::Text(IDS))),
+    ]);
+    const TEST: Shape = Shape::Object(&[
+        ("id", Shape::Text(IDS)),
+        ("name", Shape::Text(&["a", " ", "b"])),
+    ]);
+    const REPORT: Shape = Shape::Object(&[
+        ("schemaVersion", Shape::Text(&["1", "."])),
+        (
+            "files",
+            Shape::Map(
+                PATHS,
+                &Shape::Object(&[
+                    ("source", Shape::Text(SOURCE)),
+                    ("mutants", Shape::Array(&MUTANT)),
+                ]),
+            ),
+        ),
+        (
+            "testFiles",
+            Shape::Map(PATHS, &Shape::Object(&[("tests", Shape::Array(&TEST))])),
+        ),
+        (
+            "framework",
+            Shape::Object(&[
+                ("name", Shape::Text(&["vitest"])),
+                ("version", Shape::Text(&["2", "."])),
+            ]),
+        ),
+        (
+            "config",
+            Shape::Object(&[
+                (
+                    "jsonReporter",
+                    Shape::Object(&[(
+                        "fileName",
+                        Shape::Text(&["./", "reports/", "mutation.json"]),
+                    )]),
+                ),
+                ("disableBail", Shape::Flag),
+            ]),
+        ),
+    ]);
+    json_bytes(REPORT)
+}
+
+/// Tests the model holds, for the readers to join the rows they read to.
+fn test_cases() -> Vec<TestCase> {
+    ["a", "b"]
+        .into_iter()
+        .zip(1..)
+        .map(|(title, start)| TestCase {
+            file: "src/a.test.ts".to_owned(),
+            span: Span::new(start, start + 1),
+            framework: Some("vitest".to_owned()),
+            title: Some(title.to_owned()),
+            kind: TestKind::Test,
+            suite_path: Vec::new(),
+            assertions: Vec::new(),
+            throwing_queries: Vec::new(),
+            mocks: Vec::new(),
+            skip: None,
+            each: None,
+            loops: Vec::new(),
+            modifiers: Vec::new(),
+            tags: Vec::new(),
+            body_hash: None,
+            empty: false,
+            context: Vec::new(),
+        })
+        .collect()
+}
+
 proptest! {
     #[test]
     fn read_numstat_returns_on_any_bytes(Bytes(bytes) in bytes(numstat())) {
         prop_assert_eq!(read_numstat("churn.txt", &bytes), read_numstat("churn.txt", &bytes));
+    }
+
+    #[test]
+    fn read_mutation_report_returns_on_any_bytes(Bytes(bytes) in bytes(mutation_report())) {
+        let path = "reports/mutation/mutation.json";
+        let [first, second] = [(); 2].map(|()| read_mutation_report(path, &bytes, &test_cases()));
+        prop_assert_eq!(first.mutants, second.mutants);
+        prop_assert_eq!(first.tests, second.tests);
+        prop_assert_eq!(first.reports, second.reports);
+        prop_assert_eq!(first.diagnostics, second.diagnostics);
     }
 }
