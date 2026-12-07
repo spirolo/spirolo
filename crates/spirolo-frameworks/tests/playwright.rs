@@ -108,3 +108,16 @@ fn a_modifier_called_in_a_case_body_annotates_that_case_with_its_condition_and_r
         (SkipKind::Skip, Some("true"), None)
     );
 }
+
+#[test]
+fn a_case_carries_the_tags_of_its_tag_option_and_the_at_tokens_of_its_title() {
+    // Playwright's JSON report gives the same tags without their `@`: smoke, payments and
+    // slow; account twice; none for a lone `@` or a title without one.
+    let rows = recognise("tags.spec.ts");
+    let tags = |title| row(&rows, title).tags.clone();
+    assert_eq!(tags("checkout @smoke"), ["@payments", "@slow", "@smoke"]);
+    assert_eq!(tags("profile"), ["@account"]);
+    assert_eq!(tags("settings"), ["@account"]);
+    assert_eq!(tags("email @ home"), Vec::<String>::new());
+    assert_eq!(tags("no tags here"), Vec::<String>::new());
+}
