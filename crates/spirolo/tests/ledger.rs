@@ -144,7 +144,11 @@ fn ingest(root: &Path, args: &[&str]) -> String {
 #[test]
 fn ingest_writes_one_run_file_per_report_and_prints_its_path() {
     let root = project("one-report");
-    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
+    write(
+        &root,
+        "reports/run-1.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
 
     let stdout = ingest(&root, &["reports/*.json", "--tree-hash", "aaa111"]);
 
@@ -171,28 +175,55 @@ fn ingest_writes_one_run_file_per_report_and_prints_its_path() {
 #[test]
 fn a_run_id_names_the_run_file_of_the_one_report_ingested() {
     let root = project("run-id");
-    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
+    write(
+        &root,
+        "reports/run-1.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
 
     let stdout = ingest(
         &root,
-        &["reports/*.json", "--tree-hash", "aaa111", "--run-id", "nightly-7"],
+        &[
+            "reports/*.json",
+            "--tree-hash",
+            "aaa111",
+            "--run-id",
+            "nightly-7",
+        ],
     );
 
     assert_eq!(stdout, ".spirolo/runs/nightly-7.json\n");
     assert_eq!(run_files(&root), [".spirolo/runs/nightly-7.json"]);
-    assert_eq!(json(&root, ".spirolo/runs/nightly-7.json")["run_id"], "nightly-7");
+    assert_eq!(
+        json(&root, ".spirolo/runs/nightly-7.json")["run_id"],
+        "nightly-7"
+    );
 }
 
 #[test]
 fn a_run_id_for_two_reports_is_refused_and_nothing_is_written() {
     let root = project("run-id-two");
-    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
-    write(&root, "reports/run-2.json", &report(&root, 1_790_848_900_000, "failed"));
+    write(
+        &root,
+        "reports/run-1.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
+    write(
+        &root,
+        "reports/run-2.json",
+        &report(&root, 1_790_848_900_000, "failed"),
+    );
 
     let output = spirolo()
         .args(["flake", "ingest", "--root"])
         .arg(&root)
-        .args(["reports/*.json", "--tree-hash", "aaa111", "--run-id", "nightly-7"])
+        .args([
+            "reports/*.json",
+            "--tree-hash",
+            "aaa111",
+            "--run-id",
+            "nightly-7",
+        ])
         .output()
         .unwrap();
 
@@ -209,8 +240,16 @@ fn a_run_id_for_two_reports_is_refused_and_nothing_is_written() {
 #[test]
 fn two_reports_without_a_run_id_are_two_runs() {
     let root = project("two-reports");
-    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
-    write(&root, "reports/run-2.json", &report(&root, 1_790_848_900_000, "failed"));
+    write(
+        &root,
+        "reports/run-1.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
+    write(
+        &root,
+        "reports/run-2.json",
+        &report(&root, 1_790_848_900_000, "failed"),
+    );
 
     let stdout = ingest(&root, &["reports/*.json", "--tree-hash", "aaa111"]);
 
@@ -219,7 +258,10 @@ fn two_reports_without_a_run_id_are_two_runs() {
     let mut printed: Vec<&str> = stdout.lines().collect();
     printed.sort_unstable();
     assert_eq!(printed, files);
-    let mut reports: Vec<Value> = files.iter().map(|file| json(&root, file)["report"].clone()).collect();
+    let mut reports: Vec<Value> = files
+        .iter()
+        .map(|file| json(&root, file)["report"].clone())
+        .collect();
     reports.sort_by_key(ToString::to_string);
     assert_eq!(reports, ["reports/run-1.json", "reports/run-2.json"]);
 }
@@ -244,13 +286,28 @@ fn a_sidecar_gives_the_tree_hash_and_its_homes_make_the_report_name_the_runner_h
 }
 "#,
     );
-    write(&root, "runs/01-idle/report-root.json", &report(&root, 1_790_848_800_000, "passed"));
-    write(&root, "runs/02-load/run.json", "{ \"tree_hash\": \"ccc333\", \"condition\": \"load\" }\n");
-    write(&root, "runs/02-load/report-root.json", &report(&root, 1_790_848_900_000, "failed"));
+    write(
+        &root,
+        "runs/01-idle/report-root.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
+    write(
+        &root,
+        "runs/02-load/run.json",
+        "{ \"tree_hash\": \"ccc333\", \"condition\": \"load\" }\n",
+    );
+    write(
+        &root,
+        "runs/02-load/report-root.json",
+        &report(&root, 1_790_848_900_000, "failed"),
+    );
 
     ingest(&root, &["runs/*/report-*.json"]);
 
-    let mut runs: Vec<Value> = run_files(&root).iter().map(|file| json(&root, file)).collect();
+    let mut runs: Vec<Value> = run_files(&root)
+        .iter()
+        .map(|file| json(&root, file))
+        .collect();
     runs.sort_by_key(|run| run["tree_hash"].to_string());
     let contexts: Vec<_> = runs
         .iter()
@@ -259,7 +316,11 @@ fn a_sidecar_gives_the_tree_hash_and_its_homes_make_the_report_name_the_runner_h
     assert_eq!(
         contexts,
         [
-            (&Value::from("bbb222"), &Value::from("idle"), Some(&Value::from("report-root.json"))),
+            (
+                &Value::from("bbb222"),
+                &Value::from("idle"),
+                Some(&Value::from("report-root.json"))
+            ),
             (&Value::from("ccc333"), &Value::from("load"), None),
         ]
     );
@@ -372,7 +433,11 @@ fn a_flake_on_two_trees_is_first_seen_on_the_tree_that_ran_first() {
 fn check_reads_the_json_run_files_and_skips_other_files_beside_them() {
     let root = project("read-back");
     ingest_runs(&root, &[("aaa111", 1_790_848_800_000, "passed")]);
-    write(&root, ".spirolo/runs/README.md", "Runs of the nightly job.\n");
+    write(
+        &root,
+        ".spirolo/runs/README.md",
+        "Runs of the nightly job.\n",
+    );
 
     let output = spirolo()
         .args(["flake", "--format", "json"])
@@ -385,7 +450,14 @@ fn check_reads_the_json_run_files_and_skips_other_files_beside_them() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|run| (&run["file"], &run["title"], &run["outcome"], &run["tree_hash"]))
+        .map(|run| {
+            (
+                &run["file"],
+                &run["title"],
+                &run["outcome"],
+                &run["tree_hash"],
+            )
+        })
         .collect();
     assert_eq!(
         runs,
@@ -402,5 +474,8 @@ fn check_reads_the_json_run_files_and_skips_other_files_beside_them() {
         .iter()
         .map(|diagnostic| &diagnostic["code"])
         .collect();
-    assert!(!codes.contains(&&Value::from("run_file_unreadable")), "{codes:?}");
+    assert!(
+        !codes.contains(&&Value::from("run_file_unreadable")),
+        "{codes:?}"
+    );
 }

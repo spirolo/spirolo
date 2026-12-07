@@ -128,7 +128,14 @@ exports[`was removed 1`] = `1`;
 /// line and kind.
 fn stale_snapshots(root: &Path) -> Vec<(String, u64, String)> {
     let output = spirolo()
-        .args(["check", "--all", "--format", "json", "--rule", "stale-snapshot"])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--rule",
+            "stale-snapshot",
+        ])
         .arg(root)
         .output()
         .unwrap();
@@ -178,7 +185,11 @@ fn a_snap_file_under_node_modules_or_git_is_not_read() {
     let root = project("snapshot-pruned");
     write(&root, "src/widget.test.ts", WIDGET_TEST);
     write(&root, "src/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
-    write(&root, "node_modules/widget-kit/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
+    write(
+        &root,
+        "node_modules/widget-kit/__snapshots__/widget.test.ts.snap",
+        WIDGET_SNAP,
+    );
     write(&root, ".git/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
 
     assert_eq!(
@@ -205,8 +216,16 @@ fn a_mutation_report_under_node_modules_or_git_is_not_read() {
     let root = project("reports-pruned");
     write(&root, "reports/mutation/mutation.json", MUTATION_REPORT);
     write(&root, ".gitignore", "reports/\n");
-    write(&root, "node_modules/kit/reports/mutation/mutation.json", MUTATION_REPORT);
-    write(&root, ".git/reports/mutation/mutation.json", MUTATION_REPORT);
+    write(
+        &root,
+        "node_modules/kit/reports/mutation/mutation.json",
+        MUTATION_REPORT,
+    );
+    write(
+        &root,
+        ".git/reports/mutation/mutation.json",
+        MUTATION_REPORT,
+    );
 
     let output = spirolo()
         .args(["check", "--all", "--format", "json"])
