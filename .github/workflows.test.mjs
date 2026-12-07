@@ -388,10 +388,13 @@ test('one job builds with the minimum Rust version, read from Cargo.toml', () =>
   // The first step, run on this Cargo.toml and on one that names another version: the job follows the file.
   for (const version of [declared, '1.23']) {
     const directory = mkdtempSync(join(tmpdir(), 'rust-version-'));
-    writeFileSync(join(directory, 'Cargo.toml'), manifest.replace(`rust-version = "${declared}"`, `rust-version = "${version}"`));
-    const environment = join(directory, 'environment');
-    execFileSync('bash', ['-e', '-c', read], { cwd: directory, env: { ...process.env, GITHUB_ENV: environment } });
-    assert.equal(readFileSync(environment, 'utf8'), `RUST_VERSION=${version}\n`);
-    rmSync(directory, { recursive: true });
+    try {
+      writeFileSync(join(directory, 'Cargo.toml'), manifest.replace(`rust-version = "${declared}"`, `rust-version = "${version}"`));
+      const environment = join(directory, 'environment');
+      execFileSync('bash', ['-e', '-c', read], { cwd: directory, env: { ...process.env, GITHUB_ENV: environment } });
+      assert.equal(readFileSync(environment, 'utf8'), `RUST_VERSION=${version}\n`);
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
   }
 });
