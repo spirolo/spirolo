@@ -175,7 +175,7 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
       installs += 1;
     }
   }
-  assert.equal(installs, 3, 'the required check, the mutation shards and the release build');
+  assert.equal(installs, 4, 'the required check, the mutation shards, the mutation run on a diff and the release build');
 });
 
 test('the required check formats, lints, spell-checks and audits dependencies, with its tools installed', () => {
@@ -291,4 +291,44 @@ test('the mutation run leaves half the job slots free, and two mutation runs nev
   for (const [jobName, job] of Object.entries(workflow.jobs)) {
     assert.equal(job.concurrency, undefined, `${jobName}: the run's group is the only one`);
   }
+});
+
+test('a pull request mutates the lines it changes, in one run at a time, outside the required check', () => {
+  const { source, workflow } = documents.find(({ name }) => name === 'mutants-diff.yml');
+  assert.deepEqual(Object.keys(workflow.on), ['pull_request']);
+  // A new push cancels the run still measuring the commit before it.
+  assert.deepEqual(workflow.concurrency, { group: 'mutants-diff-${{ github.event.pull_request.number }}', 'cancel-in-progress': true });
+  assert.doesNotMatch(source, /\|\||continue-on-error|set \+e/);
+  const [[jobName, job], ...others] = Object.entries(workflow.jobs);
+  assert.deepEqual(others, [], 'one job');
+  // The required check is the job named `build and test` (ci.yml); this one must never take its name.
+  assert.equal(documents.find(({ name }) => name === 'ci.yml').workflow.jobs.snapshot.name, 'build and test');
+  assert.notEqual(job.name ?? jobName, 'build and test');
+  assert.ok(Number.isInteger(job['timeout-minutes']) && job['timeout-minutes'] <= 90, 'the run stops within 90 minutes');
+  assert.equal(job.if, undefined, 'no condition can skip the run and leave it green');
+
+  const { steps } = job;
+  const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  // The base branch and the merge base must be there to diff against.
+  assert.equal(checkout.with['fetch-depth'], 0);
+  const index = (predicate) => steps.findIndex(step => predicate(step.run ?? ''));
+  const baseline = index(run => run === 'cargo nextest run --workspace');
+  const diff = index(run => run.includes('git diff'));
+  const measure = index(run => run.includes('cargo mutants'));
+  const judge = index(run => run.startsWith('node scripts/public/mutants.mjs survivors '));
+  assert.ok(baseline >= 0 && baseline < measure, 'the whole suite passes unmutated before any mutant is judged by it');
+  assert.ok(diff >= 0 && diff < measure && measure < judge, 'diff, then mutate, then judge');
+  // The base branch reaches the shell as data, never as shell text.
+  assert.deepEqual(steps[diff].env, { BASE_REF: '${{ github.base_ref }}' });
+  assert.equal(steps[diff].run, 'git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/pull-request.diff"');
+  for (const step of steps) assert.ok(!step.run?.includes('${{'), `no expression in a shell line: ${step.run}`);
+
+  const { run } = steps[measure];
+  assert.match(run, /^node scripts\/public\/mutants\.mjs run \S.* -- cargo mutants /);
+  for (const argument of [
+    '--in-diff "$RUNNER_TEMP/pull-request.diff"', '--in-place', '--baseline=skip', '--timeout 120 ',
+    '--test-tool nextest', '--test-workspace=true', '--cargo-test-arg=--fail-fast',
+  ]) assert.ok(run.includes(argument), `cargo mutants runs with ${argument}`);
+  assert.doesNotMatch(run, /--package|--shard/, 'every crate the diff touches, in one run');
+  assert.equal(steps[judge].run, 'node scripts/public/mutants.mjs survivors mutants.out');
 });

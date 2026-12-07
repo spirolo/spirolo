@@ -70,6 +70,11 @@ Every line needs a reason: a line without one fails the run. A listed survivor t
 survives is reported as stale in the run's summary; remove its line. To measure one crate on a
 branch, run `gh workflow run mutants.yml --ref <branch> -f crate=<crate>`.
 
+Each pull request also runs `cargo mutants --in-diff` on the lines it changes
+([`.github/workflows/mutants-diff.yml`](.github/workflows/mutants-diff.yml)). It is not a
+required check. There a survivor in any crate, gated or not, fails the job unless its crate's
+list accepts it; a pull request that changes no mutable Rust line passes and says so.
+
 ## Commits
 
 One concern per commit. Subjects follow [Conventional Commits](https://www.conventionalcommits.org)

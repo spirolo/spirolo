@@ -1,0 +1,51 @@
+name: mutants-diff
+permissions:
+  contents: read
+# The weekly run (mutants.yml) finds an untested line days after its merge; this run mutates
+# only the lines a pull request changes, so the pull request that adds one shows it. It is
+# not a required check.
+on:
+  pull_request:
+# One run per pull request: a new push cancels the run still measuring the commit before it.
+concurrency:
+  group: mutants-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  mutants:
+    name: mutants in diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The base branch, to diff the pull request's merge commit against.
+          fetch-depth: 0
+      # The version rust-toolchain.toml names, the one the required check uses.
+      - run: rustup toolchain install
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: "22" }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with: { tool: "cargo-mutants, cargo-nextest" }
+      # The baseline, as in the weekly run: the suite every mutant is judged by passes unmutated.
+      - run: cargo nextest run --workspace
+      # The base branch's name is data from the event, so it reaches the shell as a variable.
+      - run: git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/pull-request.diff"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+      # Every crate the diff touches, in place, in the tree the baseline just passed in. A diff
+      # that changes no mutable Rust line is green, with one line in the summary saying so.
+      - run: >-
+          node scripts/public/mutants.mjs run "lines this pull request changes" --
+          cargo mutants --in-diff "$RUNNER_TEMP/pull-request.diff" --in-place --baseline=skip --timeout 120
+          --test-tool nextest --test-workspace=true --cargo-test-arg=--fail-fast
+      # Red on a survivor, in any crate, that its crate's list in mutants/accepted does not accept.
+      - run: node scripts/public/mutants.mjs survivors mutants.out
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-diff
+          path: mutants.out
+          # A diff with no mutable Rust line leaves no mutants.out.
+          if-no-files-found: ignore
