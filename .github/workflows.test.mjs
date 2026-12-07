@@ -202,7 +202,7 @@ function justfile() {
   return recipes;
 }
 
-test('the required check formats, lints, spell-checks and audits dependencies, with its tools installed', () => {
+test('the required check formats, lints, spell-checks, finds unused dependencies and audits them, with its tools installed', () => {
   // `just ci` is the whole required check, so a gate missing from the recipe is a gate nobody runs.
   const recipes = justfile();
   const runs = recipes.get('ci').needs.flatMap(name => recipes.get(name).runs);
@@ -210,6 +210,7 @@ test('the required check formats, lints, spell-checks and audits dependencies, w
     'cargo fmt --all --check',
     'cargo clippy --locked --workspace --all-targets --all-features -- -D warnings',
     'typos',
+    'cargo machete --with-metadata',
     'cargo deny check',
   ]) assert.ok(runs.includes(gate), `just ci runs: ${gate}`);
 
@@ -221,7 +222,7 @@ test('the required check formats, lints, spell-checks and audits dependencies, w
   for (const component of ['clippy', 'rustfmt']) {
     assert.ok(components.includes(component), `toolchain component: ${component}`);
   }
-  for (const tool of ['cargo-deny', 'cargo-nextest', 'just', 'typos']) {
+  for (const tool of ['cargo-deny', 'cargo-machete', 'cargo-nextest', 'just', 'typos']) {
     assert.ok(listed('taiki-e/install-action', 'tool').includes(tool), `runner tool: ${tool}`);
   }
 });

@@ -1,4 +1,4 @@
-# The snapshot's standalone gate. Requires Rust, cargo-nextest, typos, cargo-deny, Node >=20.10, npm and Git.
+# The snapshot's standalone gate. Requires Rust, cargo-nextest, typos, cargo-machete, cargo-deny, Node >=20.10, npm and Git.
 default:
     @just --list
 
@@ -13,6 +13,11 @@ typos:
 # Clippy over every target and feature; a warning is an error.
 clippy:
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+
+# A dependency no crate uses (reads sources and manifests, builds nothing); a false positive
+# goes under [package.metadata.cargo-machete] in its crate's Cargo.toml, with a comment saying why.
+machete:
+    cargo machete --with-metadata
 
 # Advisories, licences, bans and sources, as configured in deny.toml.
 deny:
@@ -46,4 +51,4 @@ rc-test:
 website:
     cd website && pnpm install --frozen-lockfile && pnpm check:public && pnpm types:check && pnpm build
 
-ci: fmt-check typos clippy build test node-tests deny
+ci: fmt-check typos clippy build test node-tests machete deny
