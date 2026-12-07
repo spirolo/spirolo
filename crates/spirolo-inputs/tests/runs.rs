@@ -1644,6 +1644,7 @@ proptest! {
             "a JSON object with a testResults array read as unreadable: {new:?}"
         );
     }
+
     /// A copy of a valid `JUnit` report, cut short or with one byte replaced, reads without
     /// panicking, and yields fewer rows only with a diagnostic the intact report does not
     /// give. That diagnostic is `run_report_unreadable` only when the copy is not
