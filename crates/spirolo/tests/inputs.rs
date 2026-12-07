@@ -190,3 +190,36 @@ fn a_snap_file_under_node_modules_or_git_is_not_read() {
         )]
     );
 }
+
+// ---------------------------------------------------------------- reports
+
+/// A mutation report holding only the three keys mutation-testing-report-schema 3.9.0
+/// requires.
+const MUTATION_REPORT: &str =
+    "{\"schemaVersion\": \"1.0\", \"thresholds\": {\"high\": 80, \"low\": 60}, \"files\": {}}\n";
+
+/// Reports are often kept in ignored directories, so the walk for them reads no ignore
+/// file, but none is ever kept in a dependency or in git's own directory.
+#[test]
+fn a_mutation_report_under_node_modules_or_git_is_not_read() {
+    let root = project("reports-pruned");
+    write(&root, "reports/mutation/mutation.json", MUTATION_REPORT);
+    write(&root, ".gitignore", "reports/\n");
+    write(&root, "node_modules/kit/reports/mutation/mutation.json", MUTATION_REPORT);
+    write(&root, ".git/reports/mutation/mutation.json", MUTATION_REPORT);
+
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
+        .arg(&root)
+        .output()
+        .unwrap();
+
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let paths: Vec<_> = view["mutation_reports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|report| &report["path"])
+        .collect();
+    assert_eq!(paths, [&Value::from("reports/mutation/mutation.json")]);
+}
