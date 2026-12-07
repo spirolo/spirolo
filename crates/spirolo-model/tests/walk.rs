@@ -181,12 +181,10 @@ fn a_file_one_byte_over_the_limit_gets_a_failed_row_and_one_warning_and_is_not_r
     assert_eq!(diagnostic.code, "file_too_large");
     assert_eq!(diagnostic.severity, Severity::Warning);
     assert_eq!(diagnostic.file.as_deref(), Some("src/big.js"));
+    // The limit is public surface: 10 MiB, written out rather than read off the constant.
     assert_eq!(
         diagnostic.message,
-        format!(
-            "src/big.js is {} bytes, above the limit of {MAX_FILE_BYTES}: not read",
-            MAX_FILE_BYTES + 1
-        )
+        "src/big.js is 10485761 bytes, above the limit of 10485760: not read"
     );
 }
 
