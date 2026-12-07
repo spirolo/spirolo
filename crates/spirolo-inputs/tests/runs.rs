@@ -1089,14 +1089,16 @@ fn a_junit_suite_timestamp_in_utc_reads_as_milliseconds_since_the_unix_epoch() {
         ("2024-02-29T23:59:59.999Z", 1_709_251_199_999),
         ("2024-03-01T00:00:00.0004Z", 1_709_251_200_000),
         ("2026-10-01T10:00:00.25Z", STARTED + 250),
+        ("292278994-08-18T00:00:00Z", 9_223_372_036_915_200_000),
     ];
     for (stamp, ms) in stamps {
         assert_eq!(junit_start_and_duration(stamp, "0").0, Some(ms), "{stamp}");
     }
 }
 
-/// A timestamp with no `Z` names no zone, and one that is not a date and a time names no
-/// instant: the rows are kept with no start.
+/// A timestamp with no `Z` names no zone, one that is not a date and a time names no
+/// instant, and one before the Unix epoch or too far after it has no whole milliseconds
+/// since it: the rows are kept with no start.
 #[test]
 fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_start() {
     let stamps = [
@@ -1108,6 +1110,8 @@ fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_sta
         "2026-10-01T10:00:00.12xZ",
         "yesterdayZ",
         "1969-12-31T23:59:59Z",
+        "584556020-01-01T00:00:00Z",
+        "9223372036854775807-12-31T23:59:59Z",
         "",
     ];
     for stamp in stamps {

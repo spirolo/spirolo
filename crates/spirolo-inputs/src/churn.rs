@@ -2,7 +2,8 @@
 //! reads (PRD 0005, "Churn input").
 //!
 //! Each numstat line is `added<TAB>deleted<TAB>path`. Lines are summed per path into one
-//! [`Churn`] row. The binary never runs git; the user supplies this file.
+//! [`Churn`] row, each sum stopping at `u64::MAX`. The binary never runs git; the user
+//! supplies this file.
 
 use std::collections::BTreeMap;
 
@@ -44,8 +45,8 @@ pub fn read_numstat(path: &str, bytes: &[u8]) -> ChurnTable {
             continue;
         };
         let sum = sums.entry(file).or_default();
-        sum.0 += added;
-        sum.1 += deleted;
+        sum.0 = sum.0.saturating_add(added);
+        sum.1 = sum.1.saturating_add(deleted);
     }
     ChurnTable {
         churn: sums
