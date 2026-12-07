@@ -121,3 +121,39 @@ fn a_case_defined_in_a_for_in_loop_is_read() {
     let rows = recognise("for-in.test.ts");
     assert_eq!(kinds(&rows), [(TestKind::Test, None)]);
 }
+
+#[test]
+fn a_case_in_the_callback_of_a_helper_s_mock_method_is_read() {
+    // Only a `vi.mock` / `jest.mock` factory runs outside the suite. A helper of the
+    // project's own that happens to be called `mock` runs its callback where it is called,
+    // and Vitest runs the case defined there.
+    let rows = recognise("helper-mock.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [(TestKind::Test, Some("defined through a helper"))]
+    );
+}
+
+#[test]
+fn a_renamed_import_of_test_or_describe_defines_cases_under_its_local_name() {
+    // Vitest runs `a check` in the suite `a group`.
+    let rows = recognise("aliases.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Suite, Some("a group")),
+            (TestKind::Test, Some("a check")),
+        ]
+    );
+    assert_eq!(row(&rows, "a check").suite_path, ["a group"]);
+}
+
+#[test]
+fn a_bench_call_is_a_benchmark() {
+    // `vitest bench` runs one benchmark, `sorts a hundred numbers`.
+    let rows = recognise("sorting.bench.ts");
+    assert_eq!(
+        kinds(&rows),
+        [(TestKind::Benchmark, Some("sorts a hundred numbers"))]
+    );
+}
