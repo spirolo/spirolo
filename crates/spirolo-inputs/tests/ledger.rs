@@ -3,6 +3,9 @@
 //!
 //! Every run file and sidecar here is written by hand, on invented files.
 
+mod damage;
+
+use proptest::prelude::*;
 use spirolo_inputs::{
     content_run_id, read_run_file, read_sidecar, RunContext, RunFile, Sidecar, SidecarHome,
 };
@@ -398,4 +401,30 @@ fn a_run_id_whose_hash_starts_with_zero_bits_keeps_its_leading_zeros() {
     let id = content_run_id(b"{\"numTotalTests\": 40}\n");
 
     assert_eq!(id, "0202e3ddd5e44dd139841defcb2986a1");
+}
+
+// ------------------------------------------------------------ damaged copies
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    /// A copy of a valid run file, cut short or with one byte replaced, reads without
+    /// panicking, and yields fewer rows only with a diagnostic the intact file does not give.
+    /// Spirolo writes the run file itself, so it is read whole: a copy that does not fit is
+    /// one `run_file_unreadable` error.
+    #[test]
+    fn a_damaged_run_file_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::copies(&[RUN_FILE])
+    ) {
+        let path = ".spirolo/runs/run-1.json";
+        let intact = read_run_file(path, copy.intact.as_bytes(), &[]);
+        let damaged = read_run_file(path, &copy.bytes, &[]);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            damaged.runs.len() >= intact.runs.len() || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            intact.runs.len() - damaged.runs.len(),
+            intact.runs.len()
+        );
+    }
 }
