@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use spirolo_model::{BuildOptions, FlakeKind, FlakeSite, Model};
+use spirolo_model::{BuildOptions, FlakeKind, FlakeSite, FlakeSource, Model};
 
 /// The model of the fixture folder.
 fn model() -> Model {
@@ -21,6 +21,16 @@ fn sites(file: &str, kind: FlakeKind) -> Vec<FlakeSite> {
         .flake_sites
         .into_iter()
         .filter(|site| site.file == file && site.kind == kind)
+        .collect()
+}
+
+/// The `(line, what, covers)` of each guard in `file`, in span order.
+fn guards(file: &str) -> Vec<(u32, String, Vec<FlakeSource>)> {
+    model()
+        .flake_guards
+        .into_iter()
+        .filter(|guard| guard.file == file)
+        .map(|guard| (guard.span.line, guard.what, guard.covers))
         .collect()
 }
 
@@ -63,4 +73,46 @@ fn a_calendar_field_expected_through_string_is_a_site_and_one_handed_to_code_aft
         .map(|site| (site.span.line, site.calendar))
         .collect();
     assert_eq!(calendar, [(14, true)]);
+}
+
+#[test]
+fn a_draw_is_an_imported_crypto_function_or_a_faker_chain_and_a_guard_names_its_source() {
+    let draws: Vec<(u32, String, FlakeSource)> = sites("random.test.ts", FlakeKind::UnseededRandom)
+        .into_iter()
+        .map(|site| (site.span.line, site.what, site.source))
+        .collect();
+    assert_eq!(
+        draws,
+        [
+            (10, "randomUUID()".to_owned(), FlakeSource::Crypto),
+            (
+                14,
+                "allFakers['de'].person.firstName()".to_owned(),
+                FlakeSource::Faker
+            ),
+            (
+                19,
+                "faker.person.firstName()".to_owned(),
+                FlakeSource::Faker
+            ),
+            (51, "Math.random()".to_owned(), FlakeSource::MathRandom),
+        ]
+    );
+    assert_eq!(
+        guards("random.test.ts"),
+        [
+            (6, "vi.restoreAllMocks()".to_owned(), vec![FlakeSource::Spy]),
+            (18, "faker.seed(42)".to_owned(), vec![FlakeSource::Faker]),
+            (
+                49,
+                "Math.random = () => 0.5".to_owned(),
+                vec![FlakeSource::MathRandom]
+            ),
+            (
+                52,
+                "Math.random = original".to_owned(),
+                vec![FlakeSource::MathRandom]
+            ),
+        ]
+    );
 }
