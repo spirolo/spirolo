@@ -1,0 +1,64 @@
+//! What the Vitest/Jest recogniser reads from a test file: its cases, suites and
+//! benchmarks, how each is skipped or run, the fixtures it carries, and which calls are no
+//! case at all. Each input is a file in `fixtures/vitest-recogniser`, and what a test
+//! expects of it is what Vitest 4.1.12 itself runs and reports for that file (see the
+//! README there).
+
+use oxc_allocator::Allocator;
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+use spirolo_frameworks::VitestJest;
+use spirolo_model::{FileContext, Language, Recogniser, SkipKind, TestCase};
+
+/// Run the recogniser over one fixture file.
+fn recognise(name: &str) -> Vec<TestCase> {
+    let path = format!(
+        "{}/tests/fixtures/vitest-recogniser/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read_to_string(&path).expect("a fixture file");
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &source, SourceType::from_path(name).unwrap()).parse();
+    let file = FileContext {
+        path: name,
+        language: Language::TypeScript,
+        source: &source,
+        program: &parsed.program,
+        handler_globs: None,
+    };
+    VitestJest.recognise(&file)
+}
+
+/// The row titled `title`.
+fn row<'a>(rows: &'a [TestCase], title: &str) -> &'a TestCase {
+    rows.iter()
+        .find(|row| row.title.as_deref() == Some(title))
+        .unwrap_or_else(|| panic!("a row titled {title}"))
+}
+
+#[test]
+fn a_fails_or_run_if_definition_carries_that_modifier_and_its_condition() {
+    // Vitest reports `expected to fail` passed, as its assertion fails, and skips
+    // `on windows only` on any other platform.
+    let rows = recognise("modifiers.test.ts");
+    let skip = |title| {
+        let skip = row(&rows, title).skip.as_ref().expect("a modifier");
+        (skip.kind, skip.condition.as_deref())
+    };
+    assert_eq!(skip("expected to fail"), (SkipKind::Fails, None));
+    assert_eq!(
+        skip("on windows only"),
+        (SkipKind::RunIf, Some("process.platform === 'win32'"))
+    );
+}
+
+#[test]
+fn a_concurrent_suite_and_a_sequential_case_carry_their_mode() {
+    // Vitest runs the suite's first two cases at once (the first waits for the second) and
+    // the sequential case after both: all three pass, and each fails without its modifier.
+    let rows = recognise("modifiers.test.ts");
+    let modifiers = |title| row(&rows, title).modifiers.clone();
+    assert_eq!(modifiers("checkout"), ["concurrent"]);
+    assert_eq!(modifiers("waits for the next case"), Vec::<String>::new());
+    assert_eq!(modifiers("runs once both are done"), ["sequential"]);
+}
