@@ -65,6 +65,19 @@ test('two binaries that print the same bytes and exit the same on every fixture 
   }
 });
 
+test('a repository with no fixture directory fails the comparison: nothing was compared', () => {
+  const root = repository({ 'crates/a/src/lib.rs': '\n', 'crates/b/tests/fixtures/notes.json': '{}\n' });
+  try {
+    const same = "print('{}\\n');";
+    const { status, stdout, stderr } = compare(root, binary(root, 'base', same), binary(root, 'head', same));
+    assert.equal(status, 1);
+    assert.doesNotMatch(stdout, /runs matched/);
+    assert.match(stderr, /^no directory under crates\/\*\/tests\/fixtures\/: nothing to compare$/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('the first run whose stdout differs fails the comparison, naming its fixture and format, with a diff', () => {
   const root = repository(fixtures);
   try {

@@ -12,7 +12,8 @@
 // `compare` runs both binaries with `check <fixture> --all --format json` and `--format sarif`
 // on every directory directly under crates/*/tests/fixtures/ of the repository it is run in
 // (both read the working tree's fixtures), and compares the stdout bytes and the exit code of
-// each pair of runs. It stops at the first difference, naming the fixture and format.
+// each pair of runs. It stops at the first difference, naming the fixture and format, and
+// fails when it finds no fixture to run.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,6 +59,10 @@ function diff(format, before, after) {
 function compare(base, head) {
   const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
   const found = fixtures(root);
+  if (found.length === 0) {
+    console.error('no directory under crates/*/tests/fixtures/: nothing to compare');
+    return 1;
+  }
   let runs = 0;
   for (const fixture of found) {
     for (const format of FORMATS) {
