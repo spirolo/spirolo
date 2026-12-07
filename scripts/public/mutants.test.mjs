@@ -418,6 +418,26 @@ test('a survivor in a shard that reported is named even when another shard of it
   assert.equal(status, 1);
 });
 
+test('in spirolo-report a survivor in the sidebar or impact renderer fails the totals, one elsewhere is only counted', () => {
+  const report = Object.fromEntries(shardPlan('spirolo-report').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo-report', report, {
+    survivors: {
+      'mutants-spirolo-report-0-of-5': { missed: ['crates/spirolo-report/src/findings.rs:341:5: replace tier -> u8 with 0'] },
+      'mutants-spirolo-report-2-of-5': { missed: ['crates/spirolo-report/src/impact.rs:197:5: replace hundredths -> f64 with 0.0'] },
+      'mutants-spirolo-report-4-of-5': { timeout: ['crates/spirolo-report/src/sidebar.rs:657:21: replace > with >= in mutation'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo-report: `crates/spirolo-report/src/impact.rs:197:5: replace hundredths -> f64 with 0.0` (missed)',
+    '- spirolo-report: `crates/spirolo-report/src/sidebar.rs:657:21: replace > with >= in mutation` (timeout)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+});
+
 test('each gated crate has a committed list, and every line of it gives a reason', () => {
   // The real lists, read from the repository root, over a run in which nothing survived.
   const cwd = mkdtempSync(join(tmpdir(), 'spirolo-mutants-'));

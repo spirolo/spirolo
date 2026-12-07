@@ -46,6 +46,10 @@ const GATED = {
     'crates/spirolo-frameworks/src/vitest.rs',
   ],
   'spirolo-inputs': ['crates/spirolo-inputs/'],
+  'spirolo-report': [
+    'crates/spirolo-report/src/impact.rs',
+    'crates/spirolo-report/src/sidebar.rs',
+  ],
 };
 
 export function shardPlan(only = '') {
