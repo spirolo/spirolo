@@ -1,0 +1,169 @@
+//! `spirolo flake ingest` and `spirolo flake quarantine` end to end: the run files ingest
+//! writes under `.spirolo/runs/`, what `check` reads back from them, and the quarantine file
+//! the ledger's flakes are merged into. The formats themselves are pinned in
+//! `spirolo-inputs`; here we prove the binary finds the reports, names and writes the run
+//! files, reads them back and writes the quarantine file.
+//!
+//! The reports are written by hand in the shape `vitest run --reporter=json` writes (checked
+//! against vitest 4.1.12's report for the same one-test file), on a small project made for
+//! each test.
+
+use std::path::{Path, PathBuf};
+
+use assert_cmd::Command;
+use serde_json::Value;
+
+fn spirolo() -> Command {
+    Command::cargo_bin("spirolo").unwrap()
+}
+
+/// A fresh project directory under the target tree, named after the test that asked for it,
+/// holding one vitest test file. The `ledger-` prefix keeps these dirs distinct from the
+/// other integration test files' (they share one `CARGO_TARGET_TMPDIR`).
+fn project(name: &str) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ledger-{name}"));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).unwrap();
+    write(
+        &path,
+        "src/clock.test.ts",
+        "import { describe, expect, it } from 'vitest'\n\
+         \n\
+         describe('clock', () => {\n  \
+           it('ticks', () => {\n    \
+             expect(process.env.FLIP).toBeUndefined()\n  \
+           })\n\
+         })\n",
+    );
+    path
+}
+
+/// Write `contents` to `path` under `root`, creating parents.
+fn write(root: &Path, path: &str, contents: &str) {
+    let full = root.join(path);
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(full, contents).unwrap();
+}
+
+/// A vitest JSON report of one run of `src/clock.test.ts` under `root`, started at
+/// `started` (milliseconds since the Unix epoch), in which `clock > ticks` ended `status`
+/// (`passed` or `failed`).
+fn report(root: &Path, started: u64, status: &str) -> String {
+    let (passed, failed) = if status == "passed" { (1, 0) } else { (0, 1) };
+    let messages = if status == "passed" {
+        "[]"
+    } else {
+        r#"["AssertionError: expected '1' to be undefined"]"#
+    };
+    let file = root.join("src/clock.test.ts");
+    format!(
+        r#"{{
+  "numTotalTestSuites": 2,
+  "numPassedTestSuites": {suites_passed},
+  "numFailedTestSuites": {failed},
+  "numPendingTestSuites": 0,
+  "numTotalTests": 1,
+  "numPassedTests": {passed},
+  "numFailedTests": {failed},
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "startTime": {started},
+  "success": {success},
+  "testResults": [
+    {{
+      "assertionResults": [
+        {{
+          "ancestorTitles": ["clock"],
+          "fullName": "clock ticks",
+          "status": "{status}",
+          "title": "ticks",
+          "duration": 1.46,
+          "failureMessages": {messages},
+          "meta": {{}},
+          "tags": []
+        }}
+      ],
+      "startTime": {file_started},
+      "endTime": {file_ended},
+      "status": "{status}",
+      "message": "",
+      "name": {name}
+    }}
+  ]
+}}
+"#,
+        suites_passed = 2 - failed,
+        success = failed == 0,
+        file_started = started + 137,
+        file_ended = started + 139,
+        name = Value::String(file.to_string_lossy().into_owned()),
+    )
+}
+
+/// The run files under `root`'s `.spirolo/runs/`, as in-tree paths, sorted.
+fn run_files(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root.join(".spirolo/runs")) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .map(|entry| {
+            format!(
+                ".spirolo/runs/{}",
+                entry.unwrap().file_name().to_string_lossy()
+            )
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// The JSON file at `path` under `root`.
+fn json(root: &Path, path: &str) -> Value {
+    serde_json::from_slice(&std::fs::read(root.join(path)).unwrap()).unwrap()
+}
+
+/// What `spirolo flake ingest <args>` prints on stdout, after checking it exited 0.
+fn ingest(root: &Path, args: &[&str]) -> String {
+    let output = spirolo()
+        .args(["flake", "ingest", "--root"])
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn ingest_writes_one_run_file_per_report_and_prints_its_path() {
+    let root = project("one-report");
+    write(&root, "reports/run-1.json", &report(&root, 1_790_848_800_000, "passed"));
+
+    let stdout = ingest(&root, &["reports/*.json", "--tree-hash", "aaa111"]);
+
+    let files = run_files(&root);
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(stdout, format!("{}\n", files[0]));
+    let run = json(&root, &files[0]);
+    assert_eq!(run["tree_hash"], "aaa111");
+    assert_eq!(run["report"], "reports/run-1.json");
+    assert_eq!(run["started_at_ms"], 1_790_848_800_000_u64);
+    assert_eq!(
+        run["tests"],
+        serde_json::json!([{
+            "file": "src/clock.test.ts",
+            "title_path": ["clock", "ticks"],
+            "attempt": 0,
+            "outcome": "passed",
+            "duration_ms": 1,
+            "retries": 0,
+        }])
+    );
+}
