@@ -1,7 +1,7 @@
-//! What the config reader takes from a Vitest, Jest, Playwright or Stryker config without
-//! running it. Each input is a config written for the test; what a test expects of it is
-//! what the runner itself resolves for that file (Jest 30.5.2 `--showConfig`, Vitest 4.1.12
-//! and Playwright 1.65.2 loading it), or what Node 20.20.2 evaluates an expression to.
+//! What the config reader takes from a Vitest, Jest or Playwright config without running
+//! it. Each input is a config written for the test; what a test expects of it is what the
+//! runner itself resolves for that file (Jest 30.5.2 `--showConfig`, Vitest 4.1.12 and
+//! Playwright 1.65.2 loading it), or what Node 20.20.2 evaluates an expression to.
 
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
