@@ -29,3 +29,25 @@ describe('totals', () => {
     expect(process.env.LANG).toBe('C')
   })
 })
+
+// Register their hooks in whichever suite calls them, bound to a `const`.
+const useCLocale = (): void => {
+  beforeEach(() => {
+    vi.stubEnv('LC_ALL', 'C')
+  })
+}
+const useNoColor = function (): void {
+  beforeEach(() => {
+    vi.stubEnv('NO_COLOR', '1')
+  })
+}
+
+describe('plain output', () => {
+  useCLocale()
+  useNoColor()
+
+  test('output is read in the C locale and without colour', () => {
+    expect(process.env.LC_ALL).toBe('C')
+    expect(process.env.NO_COLOR).toBe('1')
+  })
+})

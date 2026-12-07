@@ -32,4 +32,5 @@ name of another global. `mocks.test.ts` mocks `node:fs` and
 `node:path`. `clock.spec.ts` installs and fixes a page's clock.
 
 `hooks.test.ts` stubs the environment in a suite's own hook and in a hook a declared function
-registers, after a declared function and a function bound to a `const`.
+registers, after a declared function and a function bound to a `const`, then in hooks an arrow
+and a function expression bound to a `const` register.

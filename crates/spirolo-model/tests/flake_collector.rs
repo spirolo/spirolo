@@ -223,5 +223,5 @@ fn a_site_in_a_hook_is_undecided_only_where_a_declared_function_registers_the_ho
         .into_iter()
         .map(|site| (site.span.line, site.decided))
         .collect();
-    assert_eq!(decided, [(12, false), (22, true)]);
+    assert_eq!(decided, [(12, false), (22, true), (36, false), (41, false)]);
 }
