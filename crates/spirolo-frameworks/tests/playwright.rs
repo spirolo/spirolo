@@ -162,3 +162,11 @@ fn a_case_defined_through_an_extended_test_is_a_case_with_fixtures() {
     assert_eq!(kinds(&rows), [(TestKind::Test, Some("greets the user"))]);
     assert_eq!(rows[0].modifiers, ["fixtures"]);
 }
+
+#[test]
+fn an_extend_on_anything_but_a_test_root_defines_no_root() {
+    // A zod schema's `extend` and `describe` are not Playwright's: Playwright lists the one
+    // case and no suite.
+    let rows = recognise("other-extend.spec.ts");
+    assert_eq!(kinds(&rows), [(TestKind::Test, Some("parses a user"))]);
+}
