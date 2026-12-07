@@ -66,8 +66,8 @@ fn cli_error(args: &[&str], root: &Path) -> String {
         .current_dir(root)
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
     let prefix = format!("spirolo {}: ", args[0]);
     stderr
         .strip_prefix(&prefix)
