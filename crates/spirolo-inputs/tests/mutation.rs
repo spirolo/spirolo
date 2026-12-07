@@ -412,6 +412,29 @@ fn a_test_file_whose_tests_are_not_an_array_is_skipped_with_one_diagnostic_and_o
     );
 }
 
+/// The schema requires `tests` in every test file block. One without it, its key damaged
+/// after the run, names no test: it is skipped with one diagnostic, and the tests of the
+/// other test files are kept.
+#[test]
+fn a_test_file_without_its_tests_is_skipped_with_one_diagnostic_and_others_are_kept() {
+    let report = WITH_PER_TEST.replace(
+        r#""testFiles": {"#,
+        r#""testFiles": {
+    "src/abs.test.ts": {"testz": [{"id": "t2", "name": "abs keeps a positive number"}]},"#,
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    let kept: Vec<&str> = tables.tests.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(kept, ["t0", "t1"]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![record_skipped(
+            "test file `src/abs.test.ts` is not readable and its tests were skipped: \
+             missing field `tests`"
+        )]
+    );
+}
+
 /// Per-test data is read from the tests that were kept: a report whose only test was
 /// skipped has none, and says so beside the warning for the skipped test.
 #[test]
