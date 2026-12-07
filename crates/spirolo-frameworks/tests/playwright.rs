@@ -68,3 +68,14 @@ fn a_skip_fixme_or_fail_definition_is_a_case_carrying_that_modifier() {
         ]
     );
 }
+
+#[test]
+fn an_only_definition_is_a_case_that_focuses_the_run() {
+    // Playwright lists both tests and runs only the focused one.
+    let rows = recognise("only.spec.ts");
+    assert_eq!(
+        row(&rows, "focused").skip.as_ref().map(|skip| skip.kind),
+        Some(SkipKind::Only)
+    );
+    assert_eq!(row(&rows, "left out").skip, None);
+}
