@@ -197,3 +197,15 @@ fn playwright_projects_read_as_their_names_in_order() {
     );
     assert_eq!(gate.projects, ["chromium", "firefox"]);
 }
+
+#[test]
+fn a_vitest_setup_file_resolved_from_the_configs_directory_reads_as_a_relative_path() {
+    // Vitest resolves the entry to the `setup.ts` beside the config.
+    let gate = read(
+        GateTool::Vitest,
+        "vitest.config.ts",
+        "import path from 'node:path';\n\
+         export default { test: { setupFiles: [path.resolve(__dirname, 'setup.ts')] } };",
+    );
+    assert_eq!(gate.setup_files, ["./setup.ts"]);
+}
