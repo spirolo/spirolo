@@ -548,3 +548,39 @@ fn read_bounded(path: &Path) -> std::io::Result<Result<Vec<u8>, u64>> {
     }
     Ok(Ok(bytes))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{read_bounded, MAX_FILE_BYTES};
+
+    /// A named pipe reports a length of 0, then yields what is written to it: it stands for
+    /// a file that passes the length check and grows past the limit before the read ends.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_grows_past_the_limit_during_the_read_is_reported_not_cut() {
+        use std::io::Write;
+
+        let dir = std::env::temp_dir().join(format!("spirolo-read-bounded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pipe = dir.join("growing.js");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let writer = {
+            let pipe = pipe.clone();
+            std::thread::spawn(move || {
+                let mut file = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
+                // The read stops one byte past the limit and closes the pipe, so the rest
+                // of this write fails with a broken pipe.
+                let length = usize::try_from(MAX_FILE_BYTES).unwrap() + 2;
+                let _ = file.write_all(&vec![b' '; length]);
+            })
+        };
+
+        let read = read_bounded(&pipe).unwrap().map(|bytes| bytes.len());
+
+        writer.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read, Err(MAX_FILE_BYTES + 1));
+    }
+}
