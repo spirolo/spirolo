@@ -19,3 +19,6 @@ methods of the same names on test doubles that draw nothing.
 `paths.test.ts` reads and writes files through paths built in each way the collector follows:
 added onto, chosen between or awaited from a temporary directory, beside the test file, read
 off an object, constructed by a `URL` subclass, and copied into a temporary directory.
+
+`promises.test.ts` starts a dynamic import nobody waits for, and a load whose rejection a
+`.catch` handles before its `.then`.

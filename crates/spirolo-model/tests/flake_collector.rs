@@ -135,3 +135,11 @@ fn a_real_io_site_is_decided_by_what_its_path_is_added_chosen_awaited_or_constru
         ]
     );
 }
+
+#[test]
+fn a_dynamic_import_is_dropped_and_a_chain_handled_before_its_then_is_not() {
+    assert_eq!(
+        lines("promises.test.ts", FlakeKind::UnawaitedPromise),
+        [(14, "import('node:os')".to_owned())]
+    );
+}
