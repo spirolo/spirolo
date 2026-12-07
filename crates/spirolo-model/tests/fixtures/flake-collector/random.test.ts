@@ -52,3 +52,8 @@ test('replacing Math.random is a guard, and setting a random property is not', (
   Math.random = original
   expect(settings.random).toBe(0.5)
 })
+
+test('a randomUUID off globalThis.crypto is a draw, and one off a member of a double is not', () => {
+  const doubles = { ids: { randomUUID: () => 'fixed' } }
+  expect(globalThis.crypto.randomUUID()).not.toBe(doubles.ids.randomUUID())
+})

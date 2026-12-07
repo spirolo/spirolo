@@ -96,6 +96,11 @@ fn a_draw_is_an_imported_crypto_function_or_a_faker_chain_and_a_guard_names_its_
                 FlakeSource::Faker
             ),
             (51, "Math.random()".to_owned(), FlakeSource::MathRandom),
+            (
+                58,
+                "globalThis.crypto.randomUUID()".to_owned(),
+                FlakeSource::Crypto
+            ),
         ]
     );
     assert_eq!(

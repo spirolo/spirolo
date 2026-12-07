@@ -16,8 +16,8 @@ the assertion.
 `calendar.test.ts` expects a calendar field of a fresh read, once typed through `String` and
 once after the date was handed to the code under test.
 
-`random.test.ts` draws from `node:crypto` and `@faker-js/faker`, guards the draws, and calls
-methods of the same names on test doubles that draw nothing.
+`random.test.ts` draws from `node:crypto`, `globalThis.crypto` and `@faker-js/faker`, guards
+the draws, and calls methods of the same names on test doubles that draw nothing.
 
 `paths.test.ts` reads and writes files through paths built in each way the collector follows:
 added onto, chosen between or awaited from a temporary directory, beside the test file, read
