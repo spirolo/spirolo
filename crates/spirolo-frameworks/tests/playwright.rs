@@ -121,3 +121,15 @@ fn a_case_carries_the_tags_of_its_tag_option_and_the_at_tokens_of_its_title() {
     assert_eq!(tags("email @ home"), Vec::<String>::new());
     assert_eq!(tags("no tags here"), Vec::<String>::new());
 }
+
+#[test]
+fn a_serial_describe_is_a_suite_with_the_serial_mode_and_its_cases_carry_no_modifier() {
+    // Playwright runs the suite serially: the first case fails, so it skips the second.
+    let rows = recognise("serial.spec.ts");
+    assert_eq!(row(&rows, "signup flow").kind, TestKind::Suite);
+    assert_eq!(row(&rows, "signup flow").modifiers, ["serial"]);
+    for title in ["creates the account", "confirms the email"] {
+        assert_eq!(row(&rows, title).suite_path, ["signup flow"]);
+        assert_eq!(row(&rows, title).modifiers, Vec::<String>::new());
+    }
+}
