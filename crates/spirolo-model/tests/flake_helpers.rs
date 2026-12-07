@@ -454,3 +454,25 @@ fn a_wait_in_a_for_bounded_only_by_its_counter_is_a_fixed_wait() {
         [(FlakeKind::FixedTimeout, 7)]
     );
 }
+
+#[test]
+fn a_clock_comparison_joined_to_a_state_read_by_or_holds_the_wait_and_is_no_deadline() {
+    // Polling stops only once the time is past too: the clock sets a minimum wait.
+    assert_eq!(
+        sites(
+            "or-deadline",
+            "import { expect, test } from 'vitest'\n\
+             \n\
+             test('settles for at least a second', async () => {\n\
+             \x20 const queue = ['a']\n\
+             \x20 const until = Date.now() + 1000\n\
+             \x20 setTimeout(() => queue.pop(), 100)\n\
+             \x20 while (queue.length > 0 || Date.now() < until) {\n\
+             \x20   await new Promise((resolve) => setTimeout(resolve, 50))\n\
+             \x20 }\n\
+             \x20 expect(queue).toEqual([])\n\
+             })\n",
+        ),
+        [(FlakeKind::WallClock, 5), (FlakeKind::WallClock, 7)]
+    );
+}
