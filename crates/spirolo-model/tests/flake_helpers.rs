@@ -108,6 +108,22 @@ fn only_the_set_timeout_of_timers_promises_is_a_fixed_wait() {
 }
 
 #[test]
+fn the_set_timeout_of_timers_promises_without_the_node_prefix_is_a_fixed_wait() {
+    assert_eq!(
+        sites(
+            "timers-promises-unprefixed",
+            "import { setTimeout as sleep } from 'timers/promises'\n\
+             import { test } from 'vitest'\n\
+             \n\
+             test('waits', async () => {\n\
+             \x20 await sleep(100)\n\
+             })\n",
+        ),
+        [(FlakeKind::FixedTimeout, 5)]
+    );
+}
+
+#[test]
 fn a_navigation_waits_for_networkidle_only_through_that_wait_until() {
     assert_eq!(
         sites(
