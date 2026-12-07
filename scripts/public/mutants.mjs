@@ -1,8 +1,10 @@
-// The weekly mutation run (.github/workflows/mutants.yml).
+// The weekly mutation run (.github/workflows/mutants.yml) and the run on the lines a pull
+// request changes (.github/workflows/mutants-diff.yml).
 //
 //   CRATE=<crate or empty> node scripts/public/mutants.mjs plan
 //   node scripts/public/mutants.mjs run <title> -- cargo mutants ...
 //   CRATE=<crate or empty> node scripts/public/mutants.mjs totals <directory>
+//   node scripts/public/mutants.mjs survivors <directory>
 //
 // `plan` prints the job matrix as a `matrix=` line for $GITHUB_OUTPUT: one row per shard.
 // `run` executes cargo-mutants, appends the counts it left in mutants.out/outcomes.json to
@@ -12,6 +14,8 @@
 // one job-summary row per crate. It fails when a shard did not finish, and when a survivor
 // (missed.txt or timeout.txt) in the gated scope is not on its crate's list in
 // mutants/accepted; a listed survivor that no longer appears is reported as stale.
+// `survivors` judges the one mutants.out of an in-diff run: every survivor, in any crate,
+// fails unless its crate's list accepts it.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
