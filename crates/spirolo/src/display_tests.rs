@@ -1,4 +1,4 @@
-//! Human display regressions over the captured email-kit project, through a real check.
+//! Human display regressions over a small project written for them, through a real check.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -407,8 +407,8 @@ fn numeric_scores_rank_files_and_human_rows_drop_only_the_leading_path() {
     std::fs::create_dir_all(root.join("zz")).unwrap();
     std::fs::copy(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/m6-subject/src/utils/payment-analytics.ts"),
-        root.join("zz/payment-analytics.ts"),
+            .join("tests/fixtures/human-view/clones/totals.ts"),
+        root.join("zz/totals.ts"),
     )
     .unwrap();
     let run = super::try_build_run(
@@ -740,8 +740,8 @@ fn project(name: &str, copies: usize) -> PathBuf {
         .join("../../target")
         .join(format!("display-305-{name}"));
     let _ = std::fs::remove_dir_all(&root);
-    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/redundant-test-email-kit-engine");
+    let fixture =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/human-view/engine");
     for index in 0..copies {
         let dir = root.join(format!("{index:02}"));
         std::fs::create_dir_all(&dir).unwrap();
@@ -753,39 +753,36 @@ fn project(name: &str, copies: usize) -> PathBuf {
     root
 }
 
-/// Copy email-kit's real `client.ts`, which no test reaches, into `root`: an
+/// Copy the fixture's `client.ts`, which no test reaches, into `root`: an
 /// `untested-hotspot` row now that the engine's tests, which reference every value export,
 /// keep `engine.ts` off the ranking (#456).
 fn unreached_module(root: &std::path::Path) {
     std::fs::copy(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/redundant-test-email-kit/client.ts"),
+            .join("tests/fixtures/human-view/client/client.ts"),
         root.join("client.ts"),
     )
     .unwrap();
 }
 
-/// [`project`] plus copies of a test whose bodies read only imports of one shared module,
-/// `clones/payment-analytics.ts`: the copies are the duplicates the real check groups, all
-/// anchored in `clones/00/`. The engine copies are not duplicates of each other, since each
+/// [`project`] plus copies of a test whose bodies, all but one, read only imports of one
+/// shared module, `clones/totals.ts`: the copies are the duplicates the real check groups, all
+/// anchored in `clones/00/`. The one that reads its file's own `order` is weak and no
+/// duplicate, so its rows sit between duplicate rows. The engine copies are not duplicates of each other, since each
 /// reads its own file-level helpers and runs under its own hooks.
 fn clone_project(name: &str, copies: usize) -> PathBuf {
     let root = project(name, copies);
     let fixture =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/m6-subject/src/utils");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/human-view/clones");
     let clones = root.join("clones");
     std::fs::create_dir_all(&clones).unwrap();
-    std::fs::copy(
-        fixture.join("payment-analytics.ts"),
-        clones.join("payment-analytics.ts"),
-    )
-    .unwrap();
+    std::fs::copy(fixture.join("totals.ts"), clones.join("totals.ts")).unwrap();
     for index in 0..copies {
         let dir = clones.join(format!("{index:02}"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(
-            fixture.join("__tests__/payment-analytics.test.ts"),
-            dir.join("payment-analytics.test.ts"),
+            fixture.join("__tests__/totals.test.ts"),
+            dir.join("totals.test.ts"),
         )
         .unwrap();
     }
@@ -922,7 +919,7 @@ fn fixture_project(name: &str, fixture: &str) -> PathBuf {
 
 #[test]
 fn check_prints_the_health_line_under_the_header_without_a_proof_label() {
-    let root = fixture_project("score-line", "redundant-test-email-kit-engine");
+    let root = fixture_project("score-line", "human-view/engine");
     captured_status::with(|| {
         let run = super::try_build_run(Some(&root), None, None, None, false, None).unwrap();
         let report =
@@ -942,7 +939,7 @@ fn check_prints_the_health_line_under_the_header_without_a_proof_label() {
 
 #[test]
 fn a_baselined_check_scores_only_the_findings_it_surfaces() {
-    let root = fixture_project("score-baselined", "redundant-test-email-kit-engine");
+    let root = fixture_project("score-baselined", "human-view/engine");
     captured_status::with(|| {
         let run = super::try_build_run(Some(&root), None, None, None, false, None).unwrap();
         let diff = spirolo_report::Baseline::from_findings(&run.findings).diff(&run.findings);
@@ -968,7 +965,7 @@ fn a_baselined_check_scores_only_the_findings_it_surfaces() {
 
 #[test]
 fn a_family_subcommand_prints_only_its_own_part_of_the_score() {
-    let root = fixture_project("score-part", "redundant-test-email-kit-engine");
+    let root = fixture_project("score-part", "human-view/engine");
     captured_status::with(|| {
         let family = spirolo_rules::Family::Audit;
         let run = super::try_build_run(Some(&root), None, None, Some(family), false, None).unwrap();
@@ -1018,7 +1015,7 @@ fn the_more_files_hint_names_the_family_subcommand_that_ran() {
 
 #[test]
 fn a_rule_with_only_undecided_rows_has_a_heading_and_counts_under_could_not_decide() {
-    let root = fixture_project("undecided-only", "redundant-test-email-kit");
+    let root = fixture_project("undecided-only", "human-view/client");
     let run = super::try_build_run(
         Some(&root),
         None,
@@ -1073,7 +1070,7 @@ fn human_view(root: &std::path::Path, family: Option<spirolo_rules::Family>) -> 
 
 #[test]
 fn check_view_with_findings_in_three_families_is_stable() {
-    let root = fixture_project("snap-check", "redundant-test-email-kit-engine");
+    let root = fixture_project("snap-check", "human-view/engine");
     unreached_module(&root);
     insta::assert_snapshot!("human_check_three_families", human_view(&root, None));
 }
@@ -1082,7 +1079,7 @@ fn check_view_with_findings_in_three_families_is_stable() {
 fn each_family_subcommand_view_is_stable() {
     use spirolo_rules::Family;
     for (family, fixture) in [
-        (Family::Audit, "redundant-test-email-kit-engine"),
+        (Family::Audit, "human-view/engine"),
         (Family::Gate, "stale-snapshot-vitest-3.2.7"),
         (Family::Hygiene, "stale-snapshot-vitest-3.2.7"),
         (Family::Flake, "impact-runs-vitest-2.1.9"),
@@ -1106,7 +1103,7 @@ fn the_hint_under_a_family_subcommand_is_stable() {
 
 #[test]
 fn an_undecided_only_rule_view_is_stable() {
-    let root = fixture_project("snap-undecided", "redundant-test-email-kit");
+    let root = fixture_project("snap-undecided", "human-view/client");
     insta::assert_snapshot!(
         "human_hygiene_undecided_only",
         human_view(&root, Some(spirolo_rules::Family::Hygiene))
