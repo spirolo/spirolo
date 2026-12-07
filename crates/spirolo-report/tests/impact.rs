@@ -177,3 +177,32 @@ fn the_hotspots_document_rounds_weakness_and_score_to_two_decimals() {
 "#
     );
 }
+
+#[test]
+fn the_hotspots_view_lists_each_module_with_its_product_then_what_the_ranking_guessed() {
+    // With no churn input read, every module's churn counts as 1 and the ranking says so.
+    let note = spirolo_rules::churn_missing(&spirolo_model::Model::default()).unwrap();
+    let hotspots = Hotspots {
+        hotspots: vec![
+            Hotspot {
+                churn_known: false,
+                ..hotspot("src/price.ts", 1, 6, 0.75)
+            },
+            Hotspot {
+                churn_known: false,
+                ..hotspot("src/cart.ts", 1, 3, 0.5)
+            },
+        ],
+        diagnostics: vec![note.clone()],
+    };
+    assert_eq!(
+        spirolo_report::render_hotspots_human(&hotspots),
+        format!(
+            "2 hotspots (score = churn × complexity × weakness)\n\
+             1  src/price.ts  4.50 = 1 × 6 × 0.75\n\
+             2  src/cart.ts   1.50 = 1 × 3 × 0.50\n\
+             note: {} (untested_hotspot_no_churn)\n",
+            note.message
+        )
+    );
+}
