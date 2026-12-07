@@ -314,3 +314,19 @@ fn a_jest_presets_module_name_mapper_stays_when_the_config_sets_none() {
     );
     assert_eq!(gate.include, ["**/*.test.js"]);
 }
+
+#[test]
+fn only_an_assignment_to_module_exports_is_a_commonjs_export() {
+    // `jest --showConfig` gives `testMatch` as the config's own: the assignments before
+    // `module.exports` set other things.
+    let gate = read(
+        GateTool::Jest,
+        "jest.config.js",
+        "process.env.TZ = 'UTC';
+         let isCI;
+         isCI = !!process.env.CI;
+         module.id = 'jest-config';
+         module.exports = { testMatch: ['**/*.spec.js'] };",
+    );
+    assert_eq!(gate.include, ["**/*.spec.js"]);
+}
