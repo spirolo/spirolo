@@ -80,9 +80,11 @@ pub fn cut(reports: &[&str]) -> impl Strategy<Value = Damaged> {
 
 /// A copy of one of `reports` with one byte replaced by any other.
 pub fn replaced(reports: &[&str]) -> impl Strategy<Value = Damaged> {
-    (owned(reports), any::<prop::sample::Index>(), any::<u8>()).prop_map(|(intact, at, byte)| {
+    (owned(reports), any::<prop::sample::Index>(), 0..u8::MAX).prop_map(|(intact, at, byte)| {
         let mut bytes = intact.as_bytes().to_vec();
         let at = at.index(bytes.len());
+        // One of the 255 bytes other than the one there, so that every copy is damaged.
+        let byte = if byte < bytes[at] { byte } else { byte + 1 };
         bytes[at] = byte;
         Damaged {
             intact,
