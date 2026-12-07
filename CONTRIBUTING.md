@@ -54,6 +54,22 @@ Test inputs (the files in a `fixtures/` folder and the strings inside tests) fol
   bug in the test, unless the test is about such input (a damaged or truncated report) and a
   comment in the test says so.
 
+The weekly mutation run ([`.github/workflows/mutants.yml`](.github/workflows/mutants.yml))
+mutates every crate and counts the mutants the tests catch. In the gated scope (`GATED` in
+[`scripts/public/mutants.mjs`](scripts/public/mutants.mjs): all of `spirolo-inputs`, and
+`crates/spirolo/src/mcp.rs`), a mutant that survives (missed or timed out) fails the run unless
+its crate's list in [`mutants/accepted/`](mutants/accepted) accepts it. Kill a survivor with a
+test where one can; to accept one, add a line to its crate's list: the file and the description
+cargo-mutants prints, without the line and column, then ` # ` and the reason, for example
+
+```text
+crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: moves the { into the old side, which is discarded
+```
+
+Every line needs a reason: a line without one fails the run. A listed survivor that no longer
+survives is reported as stale in the run's summary; remove its line. To measure one crate on a
+branch, run `gh workflow run mutants.yml --ref <branch> -f crate=<crate>`.
+
 ## Commits
 
 One concern per commit. Subjects follow [Conventional Commits](https://www.conventionalcommits.org)

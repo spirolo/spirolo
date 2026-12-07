@@ -6,10 +6,12 @@
 //
 // `plan` prints the job matrix as a `matrix=` line for $GITHUB_OUTPUT: one row per shard.
 // `run` executes cargo-mutants, appends the counts it left in mutants.out/outcomes.json to
-// the job summary, and exits 0 whenever mutants were tested, survivors or not. A survivor
-// is a number to report; a run that tested nothing is the failure.
+// the job summary, and exits 0 whenever mutants were tested, survivors or not: a shard
+// measures, and `totals` judges the survivors. A run that tested nothing is the failure.
 // `totals` sums the shards' outcomes.json files, one directory per downloaded artifact, into
-// one job-summary row per crate.
+// one job-summary row per crate. It fails when a shard did not finish, and when a survivor
+// (missed.txt or timeout.txt) in the gated scope is not on its crate's list in
+// mutants/accepted; a listed survivor that no longer appears is reported as stale.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +31,13 @@ const SHARDS = {
   'spirolo-model': 19,
   'spirolo-report': 5,
   'spirolo-rules': 10,
+};
+
+// Where a survivor fails the run unless its crate's list in mutants/accepted accepts it: a
+// crate's directory (ending in `/`) or one file. Elsewhere a survivor is only counted.
+const GATED = {
+  spirolo: ['crates/spirolo/src/mcp.rs'],
+  'spirolo-inputs': ['crates/spirolo-inputs/'],
 };
 
 export function shardPlan(only = '') {
@@ -97,12 +106,16 @@ const COUNTS = ['total_mutants', 'caught', 'missed', 'unviable', 'timeout'];
 
 function totals(directory, only) {
   const rows = [];
+  const { accepted, unreadable } = acceptedLists([...new Set(shardPlan(only).map(({ crate }) => crate))]);
+  const unaccepted = [];
+  const survived = new Set();
   for (const { crate, shard, shards } of shardPlan(only)) {
     let row = rows.find((candidate) => candidate.crate === crate);
     if (!row) rows.push(row = { crate, reported: 0, shards, counts: COUNTS.map(() => 0) });
+    const shardDirectory = `${directory}/mutants-${crate}-${shard}-of-${shards}`;
     let counts;
     try {
-      counts = JSON.parse(readFileSync(`${directory}/mutants-${crate}-${shard}-of-${shards}/outcomes.json`, 'utf8'));
+      counts = JSON.parse(readFileSync(`${shardDirectory}/outcomes.json`, 'utf8'));
     } catch {
       continue;
     }
@@ -110,6 +123,13 @@ function totals(directory, only) {
     if (!counts.end_time || unmeasured(counts)) continue;
     row.reported += 1;
     row.counts = row.counts.map((sum, index) => sum + counts[COUNTS[index]]);
+    for (const kind of ['missed', 'timeout']) {
+      for (const line of readFileSync(`${shardDirectory}/${kind}.txt`, 'utf8').split('\n').filter(Boolean)) {
+        if (!gated(crate, line)) continue;
+        if (accepted.get(crate).has(key(line))) survived.add(`${crate} ${key(line)}`);
+        else unaccepted.push(`- ${crate}: \`${line}\` (${kind})`);
+      }
+    }
   }
   const sum = (pick) => rows.reduce((total, row) => total + pick(row), 0);
   rows.push({
@@ -123,10 +143,67 @@ function totals(directory, only) {
     ...rows.map((row) => `| ${row.crate} | ${shards(row)} | ${row.counts.join(' | ')} |`),
   ];
   const { reported, shards: planned } = rows.at(-1);
-  const failure = reported < planned
-    && `Incomplete: ${planned - reported} of ${planned} shards did not finish measuring, and their mutants are not counted.`;
+  const failures = [];
+  if (reported < planned) {
+    failures.push(`Incomplete: ${planned - reported} of ${planned} shards did not finish measuring, and their mutants are not counted.`);
+  }
+  if (unaccepted.length) {
+    failures.push(unaccepted.length === 1
+      ? "Not accepted: 1 survivor in the gated scope is not on its crate's list in mutants/accepted."
+      : `Not accepted: ${unaccepted.length} survivors in the gated scope are not on their crate's list in mutants/accepted.`,
+    unaccepted.join('\n'));
+  }
+  if (unreadable.length) {
+    failures.push('Unreadable list: each line of mutants/accepted is `<file>: <description> # <reason>`.', unreadable.join('\n'));
+  }
+  const failure = failures.join('\n\n');
   if (failure) lines.push('', failure);
+  // Only a crate whose every shard reported can say that a listed survivor is gone.
+  const stale = rows.filter((row) => Object.hasOwn(GATED, row.crate) && row.reported === row.shards)
+    .flatMap(({ crate }) => [...accepted.get(crate)].filter((listed) => !survived.has(`${crate} ${listed}`))
+      .map((listed) => `- ${crate}: \`${listed}\``));
+  if (stale.length) {
+    lines.push('', stale.length === 1
+      ? 'Stale: 1 accepted survivor was caught or is gone; its line can be removed from mutants/accepted.'
+      : `Stale: ${stale.length} accepted survivors were caught or are gone; their lines can be removed from mutants/accepted.`,
+    '', ...stale);
+  }
   report(`### Mutants per crate\n\n${lines.join('\n')}\n`, failure);
+}
+
+// A survivor as missed.txt or timeout.txt names it (file:line:column: description), without
+// the line and column, so that an edit above the mutant leaves its key as it was.
+function key(survivor) {
+  return survivor.replace(/^(.*?):\d+:\d+: /, '$1: ');
+}
+
+// The keys each gated crate's list accepts: one line each, `<file>: <description> # <reason>`;
+// a blank line or one starting with `#` is a comment. A line without a reason is unreadable,
+// and still names its key, so that its survivor is not reported a second time.
+function acceptedLists(crates) {
+  const unreadable = [];
+  const accepted = new Map(crates.filter((crate) => Object.hasOwn(GATED, crate)).map((crate) => {
+    const keys = new Set();
+    readFileSync(`mutants/accepted/${crate}.txt`, 'utf8').split('\n').forEach((line, index) => {
+      if (!line.trim() || line.startsWith('#')) return;
+      const [listed, reason] = splitOnce(line, ' # ');
+      if (!reason?.trim()) unreadable.push(`- mutants/accepted/${crate}.txt line ${index + 1} gives no reason: \`${line}\``);
+      keys.add(listed);
+    });
+    return [crate, keys];
+  }));
+  return { accepted, unreadable };
+}
+
+function splitOnce(text, separator) {
+  const at = text.indexOf(separator);
+  return at < 0 ? [text] : [text.slice(0, at), text.slice(at + separator.length)];
+}
+
+// Whether a survivor, as missed.txt or timeout.txt names it, is in its crate's gated scope.
+function gated(crate, survivor) {
+  const file = survivor.slice(0, survivor.indexOf(':'));
+  return (GATED[crate] ?? []).some((scope) => (scope.endsWith('/') ? file.startsWith(scope) : file === scope));
 }
 
 // To the job summary on GitHub, with a failure repeated in the log; to stdout elsewhere.
