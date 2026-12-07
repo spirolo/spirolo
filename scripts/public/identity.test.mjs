@@ -149,9 +149,10 @@ test('a binary that cannot be started fails the comparison, naming it', () => {
   }
 });
 
-// A stand-in for cargo on PATH: `cargo build` logs its directory and CARGO_TARGET_DIR to
-// `log`, writes into the target directory a spirolo that prints the tree's `message.txt`,
-// and prints the compiler-artifact line cargo prints for it under --message-format=json.
+// A stand-in for cargo on PATH: `cargo build` logs its directory, CARGO_TARGET_DIR and
+// arguments to `log`, writes into the target directory a spirolo that prints the tree's
+// `message.txt`, and prints the compiler-artifact line cargo prints for it under
+// --message-format=json.
 function cargo(dir, log) {
   const bin = join(dir, 'bin');
   mkdirSync(bin);
@@ -161,7 +162,7 @@ function cargo(dir, log) {
     "const { join } = require('node:path');",
     "if (process.argv[2] !== 'build') process.exit(101);",
     "const target = process.env.CARGO_TARGET_DIR || join(process.cwd(), 'target');",
-    `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), target }) + '\\n');`,
+    `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ cwd: process.cwd(), target, args: process.argv.slice(2) }) + '\\n');`,
     "const message = readFileSync('message.txt', 'utf8');",
     "const executable = join(target, 'debug', 'spirolo');",
     "mkdirSync(join(target, 'debug'), { recursive: true });",
@@ -206,6 +207,7 @@ test('identity builds the base ref in its own worktree and target directory, and
 
     const builds = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(builds.length, 2);
+    for (const build of builds) assert.ok(build.args.includes('--locked'), `${build.cwd} builds with its committed lockfile`);
     const [base] = builds.filter((build) => build.cwd !== realpathSync(root));
     assert.ok(base, 'one build runs outside the working tree');
     assert.ok(!base.target.startsWith(realpathSync(root)), `the base target ${base.target} is outside the working tree`);
