@@ -116,3 +116,22 @@ fn a_draw_is_an_imported_crypto_function_or_a_faker_chain_and_a_guard_names_its_
         ]
     );
 }
+
+#[test]
+fn a_real_io_site_is_decided_by_what_its_path_is_added_chosen_awaited_or_constructed_from() {
+    let io: Vec<(u32, bool, bool)> = sites("paths.test.ts", FlakeKind::RealIo)
+        .into_iter()
+        .map(|site| (site.span.line, site.decided, site.writes))
+        .collect();
+    // (line, decided, writes)
+    assert_eq!(
+        io,
+        [
+            (34, true, false),
+            (35, true, false),
+            (41, false, false),
+            (42, false, true),
+            (48, true, false),
+        ]
+    );
+}
