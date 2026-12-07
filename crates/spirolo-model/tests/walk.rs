@@ -191,7 +191,7 @@ fn a_file_nested_past_a_thousand_brackets_gets_a_failed_row_and_one_diagnostic()
     assert_eq!(model.diagnostics[0].file.as_deref(), Some("src/over.ts"));
     assert_eq!(
         model.diagnostics[0].message,
-        "brackets nest deeper than 1000: the file was not parsed"
+        "src/over.ts: brackets nest deeper than 1000; the file was not parsed"
     );
 }
 

@@ -191,7 +191,7 @@ pub fn extract_file(
             language,
             "nesting_too_deep",
             format!(
-                "brackets nest deeper than {}: the file was not parsed",
+                "{path}: brackets nest deeper than {}; the file was not parsed",
                 crate::nesting::NESTING_LIMIT
             ),
         );
