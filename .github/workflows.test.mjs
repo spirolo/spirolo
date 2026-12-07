@@ -171,7 +171,7 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
     const scanned = parseDocument(source);
     if (name === 'platforms.yml') scanned.deleteIn(['jobs', 'minimum']);
     assert.doesNotMatch(scanned.toString({ lineWidth: 0 }),
-      /rust-toolchain@|rustup (?:default|override|run|update)|rustup toolchain install +[^\s#]|RUSTUP_TOOLCHAIN|\bRUSTC\b|cargo ["']?\+|toolchain:/, name);
+      /rust-toolchain@|rustup (?:default|override|run|update)|rustup (?:toolchain )?install +[^\s#]|RUSTUP_TOOLCHAIN|\bRUSTC\b|\b(?:cargo|rustc) ["']?\+|toolchain:/, name);
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
       if (name === 'platforms.yml' && jobName === 'minimum') continue;
       const steps = job.steps ?? [];
