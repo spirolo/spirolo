@@ -7,7 +7,10 @@
 //! writes (`files[].mutants[]`, `testFiles[].tests[]`, one-based `location`s), on invented
 //! files.
 
-use spirolo_inputs::read_mutation_report;
+mod damage;
+
+use proptest::prelude::*;
+use spirolo_inputs::{read_mutation_report, MutationTables};
 use spirolo_model::{
     Bail, Diagnostic, JoinedCase, MutantStatus, Mutants, MutationReport, MutationTest, Severity,
     Span, TestCase, TestKind,
@@ -946,4 +949,39 @@ fn a_column_0_reads_as_column_1() {
         }
     );
     assert_eq!(tables.diagnostics, vec![no_per_test()]);
+}
+
+// ------------------------------------------------------------ damaged copies
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    /// A copy of a valid report, cut short or with one byte replaced, reads without
+    /// panicking, and yields fewer rows only with a diagnostic the intact report does not
+    /// give. That diagnostic is `mutation_report_unreadable` only when the copy is not a
+    /// JSON object with a `files` object: below that, a record that does not fit is skipped
+    /// alone.
+    #[test]
+    fn a_damaged_report_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::copies(&[WITH_PER_TEST])
+    ) {
+        let rows = |tables: &MutationTables| {
+            tables.mutants.len() + tables.tests.len() + tables.reports.len()
+        };
+        let intact = read_mutation_report(PATH, copy.intact.as_bytes(), &[]);
+        let damaged = read_mutation_report(PATH, &copy.bytes, &[]);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            rows(&damaged) >= rows(&intact) || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            rows(&intact) - rows(&damaged),
+            rows(&intact)
+        );
+        let document = serde_json::from_slice::<serde_json::Value>(&copy.bytes)
+            .is_ok_and(|report| report.get("files").is_some_and(serde_json::Value::is_object));
+        prop_assert!(
+            !document || new.iter().all(|diagnostic| diagnostic.code != "mutation_report_unreadable"),
+            "a JSON object with a files object read as unreadable: {new:?}"
+        );
+    }
 }
