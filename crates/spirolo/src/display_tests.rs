@@ -578,6 +578,28 @@ fn ten_files_are_shown_and_project_rows_count_as_one_entry() {
 }
 
 #[test]
+fn ten_entries_need_no_overflow_line_and_one_more_is_a_single_file() {
+    for (copies, overflow) in [
+        (9, None),
+        (
+            10,
+            Some("  … and 1 more file (spirolo check --rule weak-assertion --all)\n"),
+        ),
+    ] {
+        let root = project(&format!("file-cap-{copies}"), copies);
+        let run =
+            super::try_build_run(Some(&root), None, Some("weak-assertion"), None, false, None)
+                .unwrap();
+        let report =
+            spirolo_report::render_check_human(&run.model, Duration::ZERO, &run.ran, &run.findings);
+        match overflow {
+            Some(line) => assert!(report.contains(line), "{report}"),
+            None => assert!(!report.contains("… and"), "{report}"),
+        }
+    }
+}
+
+#[test]
 fn multiple_rows_in_one_file_are_capped_with_exact_overflow_count() {
     let root = clone_project("caps", 12);
     let run =
