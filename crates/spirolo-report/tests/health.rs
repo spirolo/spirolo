@@ -531,6 +531,28 @@ fn any_decided_weak_hotspot_row_flags_its_module_once() {
 }
 
 #[test]
+fn the_hotspot_population_counts_only_hotspot_rows_with_complexity_and_weakness() {
+    let hotspot = finding("untested-hotspot");
+    let mut no_weakness = hotspot.clone();
+    no_weakness.location.file = "no-weakness.ts".to_owned();
+    no_weakness.evidence.retain(|e| e.key != "weakness");
+    let mut other_rule = finding("weak-assertion");
+    other_rule.location.file = "other-rule.ts".to_owned();
+    other_rule.evidence.clone_from(&hotspot.evidence);
+    let answer = health(
+        &[hotspot, no_weakness, other_rule],
+        &Model::default(),
+        table(),
+    );
+    let part = answer
+        .parts
+        .iter()
+        .find(|part| part.family == "impact")
+        .unwrap();
+    assert_eq!((part.rules[0].subjects, part.rules[0].flagged), (1, 1));
+}
+
+#[test]
 fn saga_sites_without_test_paths_count_their_enclosing_test_once() {
     use spirolo_model::{SagaStepKind, SagaWalk, Span};
     use spirolo_rules::{Config, GeneratorWalk, Rule};
