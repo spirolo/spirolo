@@ -359,11 +359,13 @@ fn a_default_export_naming_an_exported_const_reads_that_consts_object() {
 fn a_presets_named_export_reads_its_local_object_or_the_module_it_re_exports() {
     // A config that imports `base` from this preset resolves `include` to
     // `src/**/*.test.ts` under Vitest; one that imports `browser` gets the `strict` export
-    // of `./strict.mjs`, which the preset follower reads next.
+    // of `./strict.mjs`, and one that imports `node` the default export of `./node.mjs`
+    // (Node imports that module's default through it), which the preset follower reads next.
     let source = "import { defineConfig } from 'vitest/config';
          const base = defineConfig({ test: { include: ['src/**/*.test.ts'] } });
          export { base };
-         export { strict as browser } from './strict.mjs';";
+         export { strict as browser } from './strict.mjs';
+         export { default as node } from './node.mjs';";
     let allocator = Allocator::default();
     let program = Parser::new(&allocator, source, SourceType::mjs())
         .parse()
@@ -383,6 +385,13 @@ fn a_presets_named_export_reads_its_local_object_or_the_module_it_re_exports() {
         [PresetImport {
             specifier: "./strict.mjs".to_owned(),
             name: Some("strict".to_owned()),
+        }]
+    );
+    assert_eq!(
+        named("node").preset_imports,
+        [PresetImport {
+            specifier: "./node.mjs".to_owned(),
+            name: None,
         }]
     );
 }
