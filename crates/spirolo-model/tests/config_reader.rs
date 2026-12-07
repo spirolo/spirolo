@@ -99,3 +99,22 @@ fn forbid_only_reads_as_a_literal_or_as_set_under_ci() {
         Some(GateFlag::CiConditional)
     );
 }
+
+#[test]
+fn retries_read_as_a_whole_count_and_any_other_number_is_unread() {
+    // Playwright keeps `retries` as written: `2`, `1.5` and `5e9` all come back unchanged in
+    // `npx playwright test --list --reporter=json`. Only a whole count a `u32` holds is one
+    // the reader can carry without rounding it.
+    let retries = |value: &str| {
+        let gate = read(
+            GateTool::Playwright,
+            "playwright.config.ts",
+            &format!("export default {{ retries: {value} }};"),
+        );
+        let unread = gate.unread == ["`retries` is not a number literal"];
+        (gate.retries, unread)
+    };
+    assert_eq!(retries("2"), (Some(2), false));
+    assert_eq!(retries("1.5"), (None, true));
+    assert_eq!(retries("5e9"), (None, true));
+}
