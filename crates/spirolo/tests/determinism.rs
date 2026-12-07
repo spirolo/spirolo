@@ -84,8 +84,8 @@ fn json_and_sarif_are_byte_identical_across_copies_and_thread_counts() {
     rules.dedup();
     assert!(
         rules.len() >= 3,
-        "the fixture yields findings from several rules, so every table reaches the output: \
-         {rules:?}"
+        "the fixture yields findings from several rules, so the compared reports are not \
+         empty: {rules:?}"
     );
 
     for format in ["json", "sarif"] {
