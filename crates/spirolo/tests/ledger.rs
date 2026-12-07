@@ -365,3 +365,42 @@ fn a_flake_on_two_trees_is_first_seen_on_the_tree_that_ran_first() {
         ])
     );
 }
+
+/// `check` reads back the `.json` files under `.spirolo/runs/` and nothing else there, so a
+/// note kept beside them is not a run file it cannot read.
+#[test]
+fn check_reads_the_json_run_files_and_skips_other_files_beside_them() {
+    let root = project("read-back");
+    ingest_runs(&root, &[("aaa111", 1_790_848_800_000, "passed")]);
+    write(&root, ".spirolo/runs/README.md", "Runs of the nightly job.\n");
+
+    let output = spirolo()
+        .args(["flake", "--format", "json"])
+        .arg(&root)
+        .output()
+        .unwrap();
+
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let runs: Vec<_> = view["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| (&run["file"], &run["title"], &run["outcome"], &run["tree_hash"]))
+        .collect();
+    assert_eq!(
+        runs,
+        [(
+            &Value::from("src/clock.test.ts"),
+            &Value::from("clock > ticks"),
+            &Value::from("passed"),
+            &Value::from("aaa111"),
+        )]
+    );
+    let codes: Vec<_> = view["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| &diagnostic["code"])
+        .collect();
+    assert!(!codes.contains(&&Value::from("run_file_unreadable")), "{codes:?}");
+}
