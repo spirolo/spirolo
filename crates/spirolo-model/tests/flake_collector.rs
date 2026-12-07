@@ -159,6 +159,7 @@ fn a_runner_install_names_what_it_replaces_and_only_the_runner_s_calls_put_it_ba
             (57, FlakeSource::Spy, None),
             (60, FlakeSource::FakeTimers, None),
             (63, FlakeSource::GlobalStub, Some("crypto".to_owned())),
+            (84, FlakeSource::GlobalStub, Some("Request".to_owned())),
         ]
     );
     let guards: Vec<(u32, Vec<FlakeSource>, Option<String>)> = model()
@@ -179,6 +180,7 @@ fn a_runner_install_names_what_it_replaces_and_only_the_runner_s_calls_put_it_ba
             (63, vec![FlakeSource::Crypto], None),
             (64, vec![FlakeSource::GlobalStub], None),
             (65, vec![FlakeSource::Spy], None),
+            (86, vec![FlakeSource::GlobalStub], None),
         ]
     );
 }

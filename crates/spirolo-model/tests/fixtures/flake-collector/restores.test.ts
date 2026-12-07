@@ -79,3 +79,9 @@ test('a call that shares a runner method name on another object guards nothing',
   recorder.timers.setFixedTime(0)
   expect(recorder.calls).toHaveLength(10)
 })
+
+test('an original stubbed in under the name of another global installs a stub', () => {
+  vi.stubGlobal('Request', originalFetch)
+  expect(globalThis.Request).toBe(originalFetch)
+  vi.unstubAllGlobals()
+})
