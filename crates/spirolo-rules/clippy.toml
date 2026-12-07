@@ -46,6 +46,8 @@ disallowed-methods = [
   { path = "std::env::vars_os", reason = "this crate reads no environment variable: the binary reads it and passes the value in" },
   { path = "std::time::SystemTime::now", reason = "this crate asks no clock, so its output depends on its inputs alone: the binary passes a time in" },
   { path = "std::time::Instant::now", reason = "this crate asks no clock, so its output depends on its inputs alone: the binary measures durations" },
+  { path = "std::time::SystemTime::elapsed", reason = "this crate asks no clock: `elapsed` reads it as `now` does, so the binary measures durations" },
+  { path = "std::time::Instant::elapsed", reason = "this crate asks no clock: `elapsed` reads it as `now` does, so the binary measures durations" },
 ]
 
 disallowed-types = [
