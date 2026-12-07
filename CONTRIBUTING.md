@@ -66,8 +66,8 @@ Test inputs (the files in a `fixtures/` folder and the strings inside tests) fol
 
 The weekly mutation run ([`.github/workflows/mutants.yml`](.github/workflows/mutants.yml))
 mutates every crate and counts the mutants the tests catch. In the gated scope (`GATED` in
-[`scripts/public/mutants.mjs`](scripts/public/mutants.mjs): all of `spirolo-inputs`, and
-`crates/spirolo/src/mcp.rs`), a mutant that survives (missed or timed out) fails the run unless
+[`scripts/public/mutants.mjs`](scripts/public/mutants.mjs): all of `spirolo-inputs`,
+`crates/spirolo/src/mcp.rs` and `crates/spirolo-frameworks/src/playwright.rs`), a mutant that survives (missed or timed out) fails the run unless
 its crate's list in [`mutants/accepted/`](mutants/accepted) accepts it. Kill a survivor with a
 test where one can; to accept one, add a line to its crate's list: the file and the description
 cargo-mutants prints, without the line and column, then ` # ` and the reason, for example
