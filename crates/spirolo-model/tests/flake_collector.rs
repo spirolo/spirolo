@@ -209,3 +209,12 @@ fn a_runner_mock_of_the_file_system_is_a_guard_and_one_of_another_module_is_not(
         [(5, "vi.mock('node:fs')".to_owned(), vec![FlakeSource::Fs])]
     );
 }
+
+#[test]
+fn a_site_in_a_hook_is_undecided_only_where_a_declared_function_registers_the_hook() {
+    let decided: Vec<(u32, bool)> = sites("hooks.test.ts", FlakeKind::MissingRestore)
+        .into_iter()
+        .map(|site| (site.span.line, site.decided))
+        .collect();
+    assert_eq!(decided, [(12, false), (22, true)]);
+}

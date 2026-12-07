@@ -29,3 +29,6 @@ off an object, constructed by a `URL` subclass, and copied into a temporary dire
 `restores.test.ts` installs doubles through `vi` and puts them back, and calls methods of the
 same names on an object that only records them. `mocks.test.ts` mocks `node:fs` and
 `node:path`. `clock.spec.ts` installs and fixes a page's clock.
+
+`hooks.test.ts` stubs the environment in a suite's own hook and in a hook a declared function
+registers, after a declared function and a function bound to a `const`.
