@@ -2,8 +2,8 @@
 //! assertion, the randomness, filesystem, promise and installed-double sites it records, and
 //! the guards that neutralise them.
 //!
-//! Each input is a Vitest test file written for this suite (`tests/fixtures/flake-collector/`,
-//! whose README says how it was run).
+//! Each input is a test file written for this suite (`tests/fixtures/flake-collector/`, whose
+//! README says how it was run): Vitest files, and one Playwright spec.
 
 use std::path::Path;
 
