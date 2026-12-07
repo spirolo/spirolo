@@ -434,7 +434,8 @@ enum Timestamp {
     /// Milliseconds since the Unix epoch.
     At(u64),
     /// A value the reader chooses not to read, not a wrong one: a shape it does not place
-    /// (no zone, an offset, another layout) or an instant before the epoch.
+    /// (no zone, an offset, another layout), or an instant before the epoch or past what
+    /// `u64` milliseconds hold.
     NotRead,
     /// The shape the reader places, naming a date or a time of day that does not exist.
     DoesNotExist,
