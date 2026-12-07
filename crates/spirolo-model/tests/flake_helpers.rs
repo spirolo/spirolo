@@ -349,3 +349,26 @@ fn a_stub_global_back_to_the_global_or_to_a_module_const_holding_it_puts_it_back
     // A `let` may hold something else by the time the hook runs.
     assert_eq!(installed, [8, 13]);
 }
+
+#[test]
+fn fake_timers_of_another_library_than_the_runner_are_no_missing_restore() {
+    assert_eq!(
+        sites(
+            "sinon-timers",
+            "import sinon from 'sinon'\n\
+             import { expect, test } from 'vitest'\n\
+             \n\
+             test('fires after a second', () => {\n\
+             \x20 const clock = sinon.useFakeTimers()\n\
+             \x20 let fired = false\n\
+             \x20 setTimeout(() => {\n\
+             \x20   fired = true\n\
+             \x20 }, 1000)\n\
+             \x20 clock.tick(1000)\n\
+             \x20 expect(fired).toBe(true)\n\
+             \x20 clock.restore()\n\
+             })\n",
+        ),
+        []
+    );
+}
