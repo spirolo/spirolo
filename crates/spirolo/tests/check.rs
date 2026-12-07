@@ -750,6 +750,38 @@ fn the_deepest_nesting_supported_finishes_and_leaves_other_findings_unchanged() 
     assert!(skipped.is_empty(), "{skipped:#?}");
 }
 
+#[test]
+fn a_file_nested_past_the_limit_is_one_diagnostic_and_other_findings_hold() {
+    let root = weak_and_strong("nested-past-the-limit");
+    let (code_before, before) = check_json(&root);
+
+    let nested = |depth: usize| {
+        format!(
+            "export const a = {}1{};\n",
+            "[".repeat(depth),
+            "]".repeat(depth)
+        )
+    };
+    write(&root, "src/deep/over.ts", &nested(NESTING_LIMIT + 1));
+    // Deeper than the build's stack holds, were the file parsed.
+    write(&root, "src/deep/far.ts", &nested(1_000_000));
+    let (code_after, after) = check_json(&root);
+
+    assert_eq!(code_after, code_before);
+    assert_eq!(
+        findings_outside_deep_files(&after),
+        before["findings"].as_array().unwrap().clone()
+    );
+    let skipped: Vec<&str> = after["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(skipped, ["src/deep/far.ts", "src/deep/over.ts"]);
+}
+
 // ------------------------------------------------------------------------------- exit codes
 
 #[test]

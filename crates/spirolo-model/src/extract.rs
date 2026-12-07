@@ -185,6 +185,17 @@ pub fn extract_file(
     if language == Language::Unknown {
         return FileFacts::unsupported(path, language);
     }
+    if crate::nesting::too_deep(source) {
+        return FileFacts::failed(
+            path.to_owned(),
+            language,
+            "nesting_too_deep",
+            format!(
+                "brackets nest deeper than {}: the file was not parsed",
+                crate::nesting::NESTING_LIMIT
+            ),
+        );
+    }
     let allocator = Allocator::default();
     // React runners commonly transform JSX in .js as well as .jsx. Keep the
     // module language/path, but let the parser read those bodies faithfully.

@@ -58,6 +58,7 @@ mod flake;
 mod holders;
 mod manifest;
 mod modules;
+mod nesting;
 mod pairing;
 mod paths;
 mod presets;
