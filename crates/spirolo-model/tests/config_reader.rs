@@ -324,7 +324,7 @@ fn a_required_jest_bases_module_name_mapper_stays_under_a_config_that_sets_none(
 }
 
 #[test]
-fn only_an_assignment_to_module_exports_is_a_commonjs_export() {
+fn an_assignment_to_another_name_or_member_is_not_a_commonjs_export() {
     // `jest --showConfig` gives `testMatch` as the config's own: the assignments before
     // `module.exports` set other things.
     let gate = read(
