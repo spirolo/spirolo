@@ -400,3 +400,20 @@ fn hrtime_bigint_reads_the_clock_and_another_process_method_does_not() {
         ]
     );
 }
+
+#[test]
+fn an_assertion_through_a_computed_matcher_still_compares_two_clock_reads() {
+    assert_eq!(
+        sites(
+            "computed-matcher",
+            "import { expect, test } from 'vitest'\n\
+             \n\
+             test.each([['toBeLessThan', 100]] as const)('parses in time (%s)', (matcher, bound) => {\n\
+             \x20 const start = Date.now()\n\
+             \x20 JSON.parse('{}')\n\
+             \x20 expect(Date.now() - start)[matcher](bound)\n\
+             })\n",
+        ),
+        [(FlakeKind::WallClock, 4), (FlakeKind::WallClock, 6)]
+    );
+}
