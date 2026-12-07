@@ -304,8 +304,10 @@ fn a_sidecar_that_does_not_parse_is_refused_and_nothing_is_written() {
 
     let stderr = ingest_refused(&root, &["runs/01/report.json", "--tree-hash", "aaa111"]);
 
+    // The sidecar's path is joined with the platform's separator.
     assert!(
-        stderr.starts_with("spirolo flake ingest: runs/01/run.json is not a readable sidecar: "),
+        stderr.starts_with("spirolo flake ingest: runs/01")
+            && stderr.contains("run.json is not a readable sidecar: "),
         "{stderr}"
     );
     assert_eq!(run_files(&root), Vec::<String>::new());
