@@ -10,8 +10,8 @@ use std::fmt;
 use proptest::prelude::*;
 use serde_json::{Map, Value};
 use spirolo_inputs::{
-    read_junit_xml, read_mutation_report, read_numstat, read_run_file, read_vitest_json,
-    RunContext, RunTables,
+    read_junit_xml, read_mutation_report, read_numstat, read_run_file, read_sidecar,
+    read_vitest_json, RunContext, RunTables,
 };
 use spirolo_model::{Span, TestCase, TestKind};
 
@@ -388,6 +388,21 @@ fn run_file() -> impl Strategy<Value = Vec<u8>> {
     json_bytes(RUN_FILE)
 }
 
+/// A `run.json` sidecar, as it sits beside a run's reports.
+fn sidecar() -> impl Strategy<Value = Vec<u8>> {
+    const HOME: Shape = Shape::Object(&[
+        ("home", Shape::Text(&["vitest@shop"])),
+        ("runner", Shape::Text(&["vitest", "jest"])),
+    ]);
+    const SIDECAR: Shape = Shape::Object(&[
+        ("tree_hash", Shape::Text(&["abc123"])),
+        ("condition", Shape::Text(&["idle", "load"])),
+        ("runner_home", Shape::Text(&["vitest@shop"])),
+        ("homes", Shape::Array(&HOME)),
+    ]);
+    json_bytes(SIDECAR)
+}
+
 /// What the binary knows about the run whose report a reader is given.
 fn context() -> RunContext {
     RunContext {
@@ -466,5 +481,10 @@ proptest! {
         let path = ".spirolo/runs/run-1.json";
         let [first, second] = [(); 2].map(|()| read_run_file(path, &bytes, &test_cases()));
         prop_assert!(same(&first, &second), "{first:?} != {second:?}");
+    }
+
+    #[test]
+    fn read_sidecar_returns_on_any_bytes(Bytes(bytes) in bytes(sidecar())) {
+        prop_assert_eq!(read_sidecar(&bytes), read_sidecar(&bytes));
     }
 }
