@@ -664,6 +664,92 @@ fn each_ignored_config_entry_is_one_json_diagnostic_and_the_exit_code_holds() {
     }
 }
 
+// --------------------------------------------------------------------------- deep nesting
+
+/// The bracket depth past which a file is skipped with `nesting_too_deep` (#103).
+const NESTING_LIMIT: usize = 1_000;
+
+/// The JSON report of `spirolo check --all` on `root`, with the exit code.
+fn check_json(root: &Path) -> (Option<i32>, serde_json::Value) {
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
+        .arg(root)
+        .output()
+        .unwrap();
+    let json = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "no JSON report ({error}), status {:?}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    (output.status.code(), json)
+}
+
+/// The findings of `json` outside the files written by a deep-nesting test.
+fn findings_outside_deep_files(json: &serde_json::Value) -> Vec<serde_json::Value> {
+    json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| !finding["file"].as_str().unwrap().starts_with("src/deep/"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn the_deepest_nesting_supported_finishes_and_leaves_other_findings_unchanged() {
+    let root = weak_and_strong("deepest-nesting-supported");
+    let (code_before, before) = check_json(&root);
+
+    // Brackets up to the limit, and a suite of describes that reaches it with its test.
+    let levels = (NESTING_LIMIT - 2) / 2;
+    write(
+        &root,
+        "src/deep/arrays.ts",
+        &format!(
+            "export const a = {}1{};\n",
+            "[".repeat(NESTING_LIMIT),
+            "]".repeat(NESTING_LIMIT)
+        ),
+    );
+    write(
+        &root,
+        "src/deep/suites.test.ts",
+        &format!(
+            "import {{ describe, it }} from 'vitest'\n{}it('t', () => {{}})\n{}",
+            "describe('d', () => {\n".repeat(levels),
+            "})\n".repeat(levels)
+        ),
+    );
+    // Chains that open no bracket: 100,000 links each.
+    let links = 100_000;
+    write(
+        &root,
+        "src/deep/arrows.ts",
+        &format!("export const f = {}1;\n", "() => ".repeat(links)),
+    );
+    write(
+        &root,
+        "src/deep/sum.ts",
+        &format!("export const s = 1{};\n", "+1".repeat(links)),
+    );
+    let (code_after, after) = check_json(&root);
+
+    assert_eq!(code_after, code_before);
+    assert_eq!(
+        findings_outside_deep_files(&after),
+        before["findings"].as_array().unwrap().clone()
+    );
+    let skipped: Vec<_> = after["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .collect();
+    assert!(skipped.is_empty(), "{skipped:#?}");
+}
+
 // ------------------------------------------------------------------------------- exit codes
 
 #[test]
