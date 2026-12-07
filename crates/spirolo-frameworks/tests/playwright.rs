@@ -7,9 +7,7 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use spirolo_frameworks::Playwright;
-use spirolo_model::{
-    ContextRef, FileContext, Language, Recogniser, SkipKind, TestCase, TestKind,
-};
+use spirolo_model::{ContextRef, FileContext, Language, Recogniser, SkipKind, TestCase, TestKind};
 
 /// Run the recogniser over one fixture spec file.
 fn recognise(name: &str) -> Vec<TestCase> {
