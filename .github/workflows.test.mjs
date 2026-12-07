@@ -175,11 +175,12 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
       installs += 1;
     }
   }
-  assert.equal(installs, 4, 'the required check, the mutation shards, the mutation run on a diff and the release build');
+  assert.equal(installs, 5,
+    'the required check, the tests on macOS and Windows, the mutation shards, the mutation run on a diff and the release build');
 });
 
-test('the required check formats, lints, spell-checks and audits dependencies, with its tools installed', () => {
-  // `just ci` is the whole required check, so a gate missing from the recipe is a gate nobody runs.
+// Each recipe of the justfile: the recipes it needs, and its command lines.
+function justfile() {
   const recipes = new Map();
   let body;
   for (const line of readFileSync(new URL('../justfile', import.meta.url), 'utf8').split('\n')) {
@@ -187,6 +188,12 @@ test('the required check formats, lints, spell-checks and audits dependencies, w
     if (head) recipes.set(head[1], { needs: head[2].trim().split(/\s+/).filter(Boolean), runs: body = [] });
     else if (/^\s+\S/.test(line)) body?.push(line.trim());
   }
+  return recipes;
+}
+
+test('the required check formats, lints, spell-checks and audits dependencies, with its tools installed', () => {
+  // `just ci` is the whole required check, so a gate missing from the recipe is a gate nobody runs.
+  const recipes = justfile();
   const runs = recipes.get('ci').needs.flatMap(name => recipes.get(name).runs);
   for (const gate of [
     'cargo fmt --all --check',
@@ -331,4 +338,24 @@ test('a pull request mutates the lines it changes, in one run at a time, outside
   ]) assert.ok(run.includes(argument), `cargo mutants runs with ${argument}`);
   assert.doesNotMatch(run, /--package|--shard/, 'every crate the diff touches, in one run');
   assert.equal(steps[judge].run, 'node scripts/public/mutants.mjs survivors mutants.out');
+});
+
+test('macOS and Windows run the tests of the required check, with the pinned toolchain, outside it', () => {
+  const platforms = documents.find(({ name }) => name === 'platforms.yml')?.workflow;
+  assert.ok(platforms, 'platforms.yml');
+  const ci = documents.find(({ name }) => name === 'ci.yml').workflow;
+  assert.deepEqual(platforms.on, ci.on, 'the events the required check runs on');
+  // The required check is the job named `build and test`; a matrix job is named `<name> (<os>)`.
+  for (const [jobName, job] of Object.entries(platforms.jobs)) {
+    assert.ok(!(job.name ?? jobName).startsWith(ci.jobs.snapshot.name), `${jobName}: not the required check`);
+  }
+  const { test: job } = platforms.jobs;
+  assert.equal(job['runs-on'], '${{ matrix.os }}');
+  assert.deepEqual(job.strategy.matrix.os, ['macos-latest', 'windows-latest']);
+  // A failure on one system must not cancel the run that measures the other.
+  assert.equal(job.strategy['fail-fast'], false);
+  // The nextest run and the doctests, as `just test` writes them.
+  const runs = job.steps.filter(step => /^cargo /.test(step.run ?? '')).map(step => step.run);
+  assert.deepEqual(runs, justfile().get('test').runs);
+  assert.ok(job.steps.some(step => step.uses?.startsWith('taiki-e/install-action@') && step.with.tool === 'cargo-nextest'));
 });
