@@ -458,8 +458,10 @@ fn utc_ms(stamp: &str) -> Timestamp {
         second,
         millis,
     } = parts;
-    let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    u64::try_from(seconds * 1000 + millis).map_or(Timestamp::NotRead, Timestamp::At)
+    // In i128, where no year an i64 holds overflows; a time past u64 milliseconds is not read.
+    let seconds = days_from_civil(year.into(), month.into(), day.into()) * 86_400
+        + i128::from(hour * 3600 + minute * 60 + second);
+    u64::try_from(seconds * 1000 + i128::from(millis)).map_or(Timestamp::NotRead, Timestamp::At)
 }
 
 /// The fields of a timestamp in the shape [`utc_ms`] reads, as written.
@@ -526,7 +528,7 @@ const fn days_in_month(year: i64, month: i64) -> i64 {
 }
 
 /// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's `days_from_civil`).
-const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+const fn days_from_civil(year: i128, month: i128, day: i128) -> i128 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
     let year_of_era = year - era * 400;
