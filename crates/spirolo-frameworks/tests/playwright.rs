@@ -154,3 +154,11 @@ fn hooks_are_rows_of_their_own_and_a_case_is_set_up_by_the_before_hooks_only() {
         "the beforeEach, not the afterEach"
     );
 }
+
+#[test]
+fn a_case_defined_through_an_extended_test_is_a_case_with_fixtures() {
+    // Playwright lists and passes the one case, its `user` fixture set up by `extend`.
+    let rows = recognise("fixtures.spec.ts");
+    assert_eq!(kinds(&rows), [(TestKind::Test, Some("greets the user"))]);
+    assert_eq!(rows[0].modifiers, ["fixtures"]);
+}
