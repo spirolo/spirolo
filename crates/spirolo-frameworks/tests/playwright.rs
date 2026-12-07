@@ -7,7 +7,9 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use spirolo_frameworks::Playwright;
-use spirolo_model::{FileContext, Language, Recogniser, SkipKind, TestCase, TestKind};
+use spirolo_model::{
+    ContextRef, FileContext, Language, Recogniser, SkipKind, TestCase, TestKind,
+};
 
 /// Run the recogniser over one fixture spec file.
 fn recognise(name: &str) -> Vec<TestCase> {
@@ -132,4 +134,23 @@ fn a_serial_describe_is_a_suite_with_the_serial_mode_and_its_cases_carry_no_modi
         assert_eq!(row(&rows, title).suite_path, ["signup flow"]);
         assert_eq!(row(&rows, title).modifiers, Vec::<String>::new());
     }
+}
+
+#[test]
+fn hooks_are_rows_of_their_own_and_a_case_is_set_up_by_the_before_hooks_only() {
+    // Playwright lists the one case and none of the hooks.
+    let rows = recognise("hooks.spec.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Hook, None),
+            (TestKind::Hook, None),
+            (TestKind::Test, Some("runs between the hooks")),
+        ]
+    );
+    assert_eq!(
+        rows[2].context,
+        [ContextRef::Hook { span: rows[0].span }],
+        "the beforeEach, not the afterEach"
+    );
 }
