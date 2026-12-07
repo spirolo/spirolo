@@ -417,3 +417,20 @@ fn an_assertion_through_a_computed_matcher_still_compares_two_clock_reads() {
         [(FlakeKind::WallClock, 4), (FlakeKind::WallClock, 6)]
     );
 }
+
+#[test]
+fn a_site_written_over_several_lines_is_shown_by_its_first_line_and_an_ellipsis() {
+    let (sites, _) = facts(
+        "shortened",
+        "import { test } from '@playwright/test'\n\
+         \n\
+         test('settles', async ({ page }) => {\n\
+         \x20 await page.waitForTimeout(500)\n\
+         \x20 await page.waitForTimeout(\n\
+         \x20   1000,\n\
+         \x20 )\n\
+         })\n",
+    );
+    let shown: Vec<_> = sites.iter().map(|site| site.what.as_str()).collect();
+    assert_eq!(shown, ["page.waitForTimeout(500)", "page.waitForTimeout(…"]);
+}
