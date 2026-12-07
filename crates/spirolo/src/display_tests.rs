@@ -404,11 +404,12 @@ fn closing_line_leads_with_decided_findings_and_silent_rules_collapse_in_registr
 #[test]
 fn numeric_scores_rank_files_and_human_rows_drop_only_the_leading_path() {
     let root = project("scores", 2);
-    std::fs::create_dir_all(root.join("zz")).unwrap();
+    // `aa/totals.ts` scores below `client.ts` but sorts before it by path: the orders differ.
+    std::fs::create_dir_all(root.join("aa")).unwrap();
     std::fs::copy(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/human-view/clones/totals.ts"),
-        root.join("zz/totals.ts"),
+        root.join("aa/totals.ts"),
     )
     .unwrap();
     let run = super::try_build_run(
