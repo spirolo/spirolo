@@ -7,6 +7,10 @@
 //! `core.quotePath`, checked against `git log --numstat --format=` in a scratch repository
 //! holding files and renames with those names.
 
+#[allow(dead_code)]
+mod damage;
+
+use proptest::prelude::*;
 use spirolo_inputs::{read_numstat, ChurnTable};
 use spirolo_model::{Churn, Diagnostic, Severity};
 
@@ -275,6 +279,26 @@ fn a_line_cut_short_is_a_diagnostic_and_the_lines_around_it_still_count() {
     assert_eq!(table.diagnostics, vec![unreadable(3, "5\t5")]);
 }
 
+/// Git writes a tab in a path quoted, as `\t`, so a tab past the second one belongs to no
+/// path: here a damaged newline ran two numstat lines together. The line is a diagnostic,
+/// not one path that swallowed the second line's counts and path.
+#[test]
+fn two_lines_run_together_are_a_diagnostic_not_a_path_holding_a_tab() {
+    let table = read_numstat(
+        "churn.txt",
+        b"0\t13\tsrc/basket.ts\n4\t2\tsrc/price.ts\x0010\t0\tsrc/price.test.ts\n",
+    );
+
+    assert_eq!(table.churn, vec![churn("src/basket.ts", 0, 13)]);
+    assert_eq!(
+        table.diagnostics,
+        vec![unreadable(
+            2,
+            "4\t2\tsrc/price.ts\x0010\t0\tsrc/price.test.ts"
+        )]
+    );
+}
+
 /// `git log --stat`: the wrong format, a diffstat where a numstat was asked for.
 const DIFFSTAT: &str = "\
 commit 3f2a9c1d5e7b8a6f4c2d1e0f9a8b7c6d5e4f3a2b
@@ -420,4 +444,29 @@ fn a_quoted_path_that_does_not_decode_is_a_diagnostic_and_the_lines_around_it_st
             undecodable(3, "3\t0\t\"men\\374.ts\""),
         ]
     );
+}
+
+// ------------------------------------------------------------ damaged copies
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    /// A copy of a valid log with one byte replaced reads without panicking, and yields fewer
+    /// rows only with a diagnostic the intact log does not give. A log has no whole-report
+    /// failure: each line is read or reported on its own. A log has no end marker either, so
+    /// one cut short reads as a shorter log with no diagnostic (#134): cuts are left out.
+    #[test]
+    fn a_damaged_log_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::replaced(&[WITH_HEADERS, NUMSTAT_ONLY, FORMAT_FULL, FORMAT_FULLER])
+    ) {
+        let intact = read_numstat("churn.txt", copy.intact.as_bytes());
+        let damaged = read_numstat("churn.txt", &copy.bytes);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            damaged.churn.len() >= intact.churn.len() || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            intact.churn.len() - damaged.churn.len(),
+            intact.churn.len()
+        );
+    }
 }

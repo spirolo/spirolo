@@ -410,7 +410,6 @@ struct Framework {
 /// One test file's block, naming the tests the report's ids reference.
 #[derive(Debug, Deserialize)]
 struct TestFile {
-    #[serde(default)]
     tests: Vec<Record<TestDefinition>>,
 }
 
