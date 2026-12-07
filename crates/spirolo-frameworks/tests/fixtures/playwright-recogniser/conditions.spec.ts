@@ -15,3 +15,8 @@ test('known broken', async () => {
 test('computed reason', async () => {
   test.skip(true, `skipped on ${process.platform}`);
 });
+
+test('skipped before it is marked', async () => {
+  test.skip(true, 'not on this branch');
+  test.fixme(true, 'never reached');
+});

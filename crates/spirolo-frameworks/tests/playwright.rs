@@ -110,6 +110,21 @@ fn a_modifier_called_in_a_case_body_annotates_that_case_with_its_condition_and_r
 }
 
 #[test]
+fn a_case_body_that_calls_two_modifiers_carries_the_first() {
+    // Playwright stops the case at its first `test.skip(true, …)` and reports that skip
+    // alone: the `fixme` after it is never reached.
+    let rows = recognise("conditions.spec.ts");
+    let skip = row(&rows, "skipped before it is marked")
+        .skip
+        .as_ref()
+        .expect("an annotation");
+    assert_eq!(
+        (skip.kind, skip.reason.as_deref()),
+        (SkipKind::Skip, Some("not on this branch"))
+    );
+}
+
+#[test]
 fn a_case_carries_the_tags_of_its_tag_option_and_the_at_tokens_of_its_title() {
     // Playwright's JSON report gives the same tags without their `@`: smoke, payments and
     // slow; account twice; none for a lone `@` or a title without one.
