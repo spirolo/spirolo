@@ -318,3 +318,21 @@ fn quarantine_writes_the_flake_the_run_files_show_with_its_counts() {
         })
     );
 }
+
+/// Only a missing quarantine file is a new one: a file that is there but cannot be read (a
+/// directory in its place here) stops the command with what went wrong.
+#[test]
+fn a_quarantine_file_that_cannot_be_read_is_an_error_not_a_new_file() {
+    let root = project("quarantine-unreadable");
+    std::fs::create_dir_all(root.join(".spirolo/quarantine.json")).unwrap();
+
+    let output = quarantine(&root);
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with("spirolo flake quarantine: cannot read .spirolo/quarantine.json: "),
+        "{stderr}"
+    );
+    assert_eq!(output.stdout, b"");
+}
