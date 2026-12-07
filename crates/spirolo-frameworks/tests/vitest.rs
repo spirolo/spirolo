@@ -63,6 +63,8 @@ fn a_fails_or_run_if_definition_carries_that_modifier_and_its_condition() {
 fn a_concurrent_suite_and_a_sequential_case_carry_their_mode() {
     // Vitest runs the suite's first two cases at once (the first waits for the second) and
     // the sequential case after both: all three pass, and each fails without its modifier.
+    // A row carries the modifiers written on its own call, so the suite's mode is on the
+    // suite's row and not on its cases.
     let rows = recognise("modifiers.test.ts");
     let modifiers = |title| row(&rows, title).modifiers.clone();
     assert_eq!(modifiers("checkout"), ["concurrent"]);
@@ -178,7 +180,8 @@ fn a_skip_todo_or_skip_if_definition_carries_that_modifier() {
 
 #[test]
 fn an_only_definition_is_a_case_that_focuses_the_run() {
-    // Vitest runs `focused` and skips `left out`.
+    // Vitest runs `focused` and skips `left out`. A row's skip is the modifier written on
+    // its own call, so only `focused` carries one.
     let rows = recognise("only.test.ts");
     assert_eq!(
         row(&rows, "focused").skip.as_ref().map(|skip| skip.kind),
