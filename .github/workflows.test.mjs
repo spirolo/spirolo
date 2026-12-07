@@ -30,7 +30,7 @@ test('every workflow pins actions, limits token permissions and discards checkou
       }
       const permissions = job.permissions ?? workflow.permissions;
       const expected = name === 'release.yml' && jobName === 'publish'
-        ? { contents: 'write', 'id-token': 'write' }
+        ? { contents: 'write', 'id-token': 'write', attestations: 'write' }
         : name === 'release.yml' && ['registry', 'latest'].includes(jobName) ? { contents: 'read', 'id-token': 'write' }
         : name === 'codeql.yml' ? { contents: 'read', 'security-events': 'write' } : { contents: 'read' };
       assert.deepEqual(permissions, expected, `${name}/${jobName}: token permissions`);
@@ -52,7 +52,7 @@ test('a v tag builds all npm platforms and rehearses before explicitly enabled p
   const publish = release.jobs.publish;
   assert.equal(publish.needs, 'package');
   assert.equal(publish.if, "vars.RELEASE_PUBLISH == 'true' && github.event.repository.private == false");
-  assert.deepEqual(publish.permissions, { contents: 'write', 'id-token': 'write' });
+  assert.deepEqual(publish.permissions, { contents: 'write', 'id-token': 'write', attestations: 'write' });
   assert.equal(publish.env.PUBLISH_NPM, 'true');
   assert.equal(publish.env.REPOSITORY_PRIVATE, '${{ github.event.repository.private }}');
   assert.ok(publish.steps.some(step => step.run === 'node npm/publish.mjs target/rc'));
@@ -62,6 +62,17 @@ test('a v tag builds all npm platforms and rehearses before explicitly enabled p
   assert.ok(!publish.steps.some(step => step.run?.includes('--generate-notes')));
   assert.ok(release.jobs.package.steps.some(step =>
     step.uses?.startsWith('actions/upload-artifact@') && step.with.path === 'target/rc/*'));
+});
+
+test('every file attached to the GitHub release is attested before the upload', () => {
+  const { publish } = documents.find(({ name }) => name === 'release.yml').workflow.jobs;
+  const attest = publish.steps.findIndex(step => step.uses?.startsWith('actions/attest-build-provenance@'));
+  const upload = publish.steps.findIndex(step => step.run?.includes('gh release create'));
+  assert.ok(attest >= 0, 'an attest step');
+  assert.ok(attest < upload, 'the attest step runs before the release upload');
+  // The same glob the upload attaches, so no archive or checksum file goes out unattested.
+  assert.equal(publish.steps[attest].with['subject-path'], 'target/rc/*');
+  assert.ok(publish.steps[upload].run.trimEnd().endsWith(' target/rc/*'));
 });
 
 test('latest is moved only after an enabled publication, by a pinned npm and the workflow identity', () => {

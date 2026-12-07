@@ -94,6 +94,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      attestations: write
     env:
       PUBLISH_NPM: 'true'
       REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
@@ -112,6 +113,10 @@ jobs:
           path: target/rc
       - name: Publish native packages before launcher with provenance
         run: node npm/publish.mjs target/rc
+      # Signs every file the next step attaches, so `gh attestation verify` names this workflow.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/rc/*
       - name: Attach checksums and packages to the tag release
         env:
           GH_TOKEN: ${{ github.token }}
