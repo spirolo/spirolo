@@ -503,6 +503,26 @@ fn a_site_written_over_several_lines_is_shown_by_its_first_line_and_an_ellipsis(
 }
 
 #[test]
+fn a_site_longer_than_sixty_characters_is_shown_by_its_first_sixty_and_an_ellipsis() {
+    let (sites, _) = facts(
+        "cut-at-sixty",
+        "import { readFileSync } from 'node:fs'\n\
+         import { join } from 'node:path'\n\
+         import { expect, test } from 'vitest'\n\
+         \n\
+         test('reads itself', () => {\n\
+         \x20 const source = readFileSync(join(__dirname, 'a.test.ts'), { encoding: 'utf8' })\n\
+         \x20 expect(source).toContain('reads itself')\n\
+         })\n",
+    );
+    let shown: Vec<_> = sites.iter().map(|site| site.what.as_str()).collect();
+    assert_eq!(
+        shown,
+        ["readFileSync(join(__dirname, 'a.test.ts'), { encoding: 'utf8…"]
+    );
+}
+
+#[test]
 fn a_wait_in_a_for_bounded_only_by_its_counter_is_a_fixed_wait() {
     assert_eq!(
         sites(
