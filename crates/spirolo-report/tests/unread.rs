@@ -143,3 +143,25 @@ fn every_bidirectional_control_in_an_unread_path_is_escaped_and_other_text_is_ke
          \\u{2066}\\u{2067}\\u{2068}\\u{2069}café→.js\tthe file could not be read\n"
     );
 }
+
+#[test]
+fn a_unicode_line_separator_in_an_unread_path_or_reason_stays_in_its_row() {
+    // U+2028 and U+2029 end a line for Python's `str.splitlines()` and JavaScript's `/m`.
+    let mut failed = parse_failed();
+    failed["file"] = "src/b\u{2028}fake\u{2029}row.test.js".into();
+    failed["message"] = "Invalid Character `\u{2028}`".into();
+    let model = Model {
+        modules: serde_json::from_value(serde_json::json!([{
+            "constants": [], "exports": [], "imports": [], "language": "javascript",
+            "mocks": [], "parse_status": "failed", "path": "src/b\u{2028}fake\u{2029}row.test.js",
+        }]))
+        .unwrap(),
+        diagnostics: serde_json::from_value(serde_json::json!([failed])).unwrap(),
+        ..Model::default()
+    };
+    assert_eq!(
+        spirolo_report::render_check_agent(&model, &[]),
+        "diagnostic\terror\tparse_failed\tsrc/b\\u{2028}fake\\u{2029}row.test.js\t\
+         Invalid Character `\\u{2028}`\n"
+    );
+}

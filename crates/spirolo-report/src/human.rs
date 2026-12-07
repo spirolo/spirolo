@@ -10,8 +10,6 @@ use std::time::Duration;
 use serde::Serialize;
 use spirolo_model::{Diagnostic, Model, Module, ParseStatus, Severity, TestKind};
 
-use crate::terminal::escape_controls;
-
 /// The one line `spirolo list` opens with: what the model saw, and how long it took.
 ///
 /// The timing lives here and nowhere else — putting it in the JSON would make two runs
@@ -273,9 +271,13 @@ pub fn write_unread_warning(out: &mut String, model: &Model) {
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
         let reason = why.map_or_else(String::new, |diagnostic| {
-            format!(" {}", escape_controls(&diagnostic.message))
+            format!(" {}", crate::terminal::escape_controls(&diagnostic.message))
         });
-        let _ = writeln!(out, "  {}{line}{reason}", escape_controls(&module.path));
+        let _ = writeln!(
+            out,
+            "  {}{line}{reason}",
+            crate::terminal::escape_controls(&module.path)
+        );
     }
     let more = unread.len().saturating_sub(UNREAD_SHOWN);
     if more > 0 {
@@ -298,13 +300,13 @@ pub fn agent_unread_rows(model: &Model) -> String {
                 "diagnostic\t{}\t{}\t{}\t{}",
                 token(&diagnostic.severity),
                 diagnostic.code,
-                escape_controls(&module.path),
-                escape_controls(&diagnostic.message),
+                crate::terminal::escape_controls(&module.path),
+                crate::terminal::escape_controls(&diagnostic.message),
             ),
             None => writeln!(
                 out,
                 "diagnostic\terror\tparse_failed\t{}\tthe file could not be read",
-                escape_controls(&module.path),
+                crate::terminal::escape_controls(&module.path),
             ),
         };
     }
