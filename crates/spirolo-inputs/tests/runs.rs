@@ -1644,4 +1644,28 @@ proptest! {
             "a JSON object with a testResults array read as unreadable: {new:?}"
         );
     }
+    /// A copy of a valid `JUnit` report, cut short or with one byte replaced, reads without
+    /// panicking, and yields fewer rows only with a diagnostic the intact report does not
+    /// give. That diagnostic is `run_report_unreadable` only when the copy is not
+    /// well-formed XML: below that, a test case that cannot be placed is skipped alone.
+    #[test]
+    fn a_damaged_junit_report_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::copies(&[VITEST_JUNIT, FILE_LEVEL_JUNIT, DESCRIBE_HOOK_JUNIT])
+    ) {
+        let context = context("report.xml");
+        let intact = read_junit_xml(&context, copy.intact.as_bytes(), &[]);
+        let damaged = read_junit_xml(&context, &copy.bytes, &[]);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            damaged.runs.len() >= intact.runs.len() || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            intact.runs.len() - damaged.runs.len(),
+            intact.runs.len()
+        );
+        let document = roxmltree::Document::parse(&String::from_utf8_lossy(&copy.bytes)).is_ok();
+        prop_assert!(
+            !document || new.iter().all(|diagnostic| diagnostic.code != "run_report_unreadable"),
+            "well-formed XML read as unreadable: {new:?}"
+        );
+    }
 }
