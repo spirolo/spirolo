@@ -791,8 +791,10 @@ fn unreached_module(root: &std::path::Path) {
 /// [`project`] plus copies of a test whose bodies, all but one, read only imports of one
 /// shared module, `clones/totals.ts`: the copies are the duplicates the real check groups, all
 /// anchored in `clones/00/`. The one that reads its file's own `order` is weak and no
-/// duplicate, so its rows sit between duplicate rows. The engine copies are not duplicates of each other, since each
-/// reads its own file-level helpers and runs under its own hooks.
+/// duplicate, so its rows sit between duplicate rows, as
+/// `interleaved_real_findings_have_one_section_per_rule` needs. The engine copies are not
+/// duplicates of each other, since each reads its own file-level helpers and runs under its
+/// own hooks.
 fn clone_project(name: &str, copies: usize) -> PathBuf {
     let root = project(name, copies);
     let fixture =
