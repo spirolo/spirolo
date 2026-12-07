@@ -380,6 +380,46 @@ fn a_sidecar_gives_the_tree_hash_and_its_homes_make_the_report_name_the_runner_h
     );
 }
 
+#[test]
+fn the_flags_override_the_sidecar() {
+    let root = project("flags-over-sidecar");
+    write(
+        &root,
+        "runs/01-idle/run.json",
+        "{ \"tree_hash\": \"bbb222\", \"condition\": \"idle\", \"runner_home\": \"packages/web\" }\n",
+    );
+    write(
+        &root,
+        "runs/01-idle/report.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
+
+    ingest(
+        &root,
+        &[
+            "runs/01-idle/report.json",
+            "--tree-hash",
+            "aaa111",
+            "--condition",
+            "load",
+            "--runner-home",
+            "packages/cli",
+        ],
+    );
+
+    let files = run_files(&root);
+    assert_eq!(files.len(), 1, "{files:?}");
+    let run = json(&root, &files[0]);
+    assert_eq!(
+        (&run["tree_hash"], &run["condition"], &run["runner_home"]),
+        (
+            &Value::from("aaa111"),
+            &Value::from("load"),
+            &Value::from("packages/cli")
+        )
+    );
+}
+
 /// `spirolo flake quarantine <root>`'s output.
 fn quarantine(root: &Path) -> std::process::Output {
     spirolo()
