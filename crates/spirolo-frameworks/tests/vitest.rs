@@ -8,7 +8,7 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use spirolo_frameworks::VitestJest;
-use spirolo_model::{FileContext, Language, Recogniser, SkipKind, TestCase};
+use spirolo_model::{FileContext, Language, Recogniser, SkipKind, TestCase, TestKind};
 
 /// Run the recogniser over one fixture file.
 fn recognise(name: &str) -> Vec<TestCase> {
@@ -36,6 +36,13 @@ fn row<'a>(rows: &'a [TestCase], title: &str) -> &'a TestCase {
         .unwrap_or_else(|| panic!("a row titled {title}"))
 }
 
+/// Each row's kind and title, in source order.
+fn kinds(rows: &[TestCase]) -> Vec<(TestKind, Option<&str>)> {
+    rows.iter()
+        .map(|row| (row.kind, row.title.as_deref()))
+        .collect()
+}
+
 #[test]
 fn a_fails_or_run_if_definition_carries_that_modifier_and_its_condition() {
     // Vitest reports `expected to fail` passed, as its assertion fails, and skips
@@ -61,4 +68,34 @@ fn a_concurrent_suite_and_a_sequential_case_carry_their_mode() {
     assert_eq!(modifiers("checkout"), ["concurrent"]);
     assert_eq!(modifiers("waits for the next case"), Vec::<String>::new());
     assert_eq!(modifiers("runs once both are done"), ["sequential"]);
+}
+
+#[test]
+fn a_case_defined_through_an_extended_test_carries_fixtures_in_a_file_or_a_suite() {
+    // Vitest runs both cases with their fixture: `ada` for the first, `true` for the second.
+    let rows = recognise("extend.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Test, Some("reads the file fixture")),
+            (TestKind::Suite, Some("admin pages")),
+            (TestKind::Test, Some("reads the suite fixture")),
+        ]
+    );
+    assert_eq!(row(&rows, "reads the file fixture").modifiers, ["fixtures"]);
+    assert_eq!(
+        row(&rows, "reads the suite fixture").modifiers,
+        ["fixtures"]
+    );
+}
+
+#[test]
+fn an_extend_on_anything_but_a_test_defines_no_case() {
+    // Vitest runs one test: `defaults.extend(…)` builds a settings object, and reading it
+    // at the top of the file defines nothing.
+    let rows = recognise("other-extend.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [(TestKind::Test, Some("reads the extended settings"))]
+    );
 }
