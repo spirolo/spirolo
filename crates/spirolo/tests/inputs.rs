@@ -170,3 +170,23 @@ fn a_snap_file_beside_its_test_file_is_read() {
         )]
     );
 }
+
+/// No snapshot is kept in a dependency or in git's own directory, so a `.snap` there is not
+/// read, even with no ignore file to say so.
+#[test]
+fn a_snap_file_under_node_modules_or_git_is_not_read() {
+    let root = project("snapshot-pruned");
+    write(&root, "src/widget.test.ts", WIDGET_TEST);
+    write(&root, "src/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
+    write(&root, "node_modules/widget-kit/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
+    write(&root, ".git/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
+
+    assert_eq!(
+        stale_snapshots(&root),
+        [(
+            "src/__snapshots__/widget.test.ts.snap".to_owned(),
+            9,
+            "stale-entry".to_owned(),
+        )]
+    );
+}
