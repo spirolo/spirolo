@@ -21,7 +21,9 @@ Setup files are read from the paths the configuration lists, exactly as written.
 relative path is read from the directory of the configuration, also when a Jest
 configuration sets `rootDir` to another directory. In a Jest path, `<rootDir>` is
 the `rootDir` the configuration sets, or the directory of the configuration when it
-sets none. A path written without its extension (`./jest.setup`) and a file outside
+sets none. A shared configuration that a package configuration `require`s and that sets
+`rootDir: __dirname` sets the directory of the shared file, where Node evaluates
+`__dirname`. A path written without its extension (`./jest.setup`) and a file outside
 the analysed directory are not read. A setup file named as a package, or as a module
 inside one (`jest-extended/all`), is not opened, and the configuration is judged on
 the files that are.

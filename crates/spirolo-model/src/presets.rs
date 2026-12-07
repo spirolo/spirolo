@@ -231,6 +231,19 @@ impl Follower<'_> {
                 ConfigPart::Object(object) => {
                     let mut sub = Gate::blank(&into.source, self.tool);
                     read_config(self.tool, object, &mut sub);
+                    if self.tool == GateTool::Jest && root_dir_is_dirname(object) {
+                        // `__dirname` is evaluated in the preset's own file, not in the config
+                        // that imports it.
+                        sub.collection_root = preset
+                            .parent()
+                            .and_then(|dir| crate::relative_slash(self.root, dir));
+                        if sub.collection_root.is_none() {
+                            sub.could_not_read(format!(
+                                "preset '{specifier}' ({label}): `rootDir` is outside the \
+                                 analysed directory"
+                            ));
+                        }
+                    }
                     merge_into(&mut piece, sub);
                 }
                 ConfigPart::Import(nested) => {
@@ -276,6 +289,16 @@ impl Follower<'_> {
                 .unwrap_or_else(|| joined.to_string_lossy().into_owned()),
         )
     }
+}
+
+/// Whether a config object sets `rootDir: __dirname`.
+fn root_dir_is_dirname(object: &oxc_ast::ast::ObjectExpression<'_>) -> bool {
+    crate::config_reader::prop(object, "rootDir").is_some_and(|root| {
+        matches!(
+            root.get_inner_expression(),
+            oxc_ast::ast::Expression::Identifier(id) if id.name == "__dirname"
+        )
+    })
 }
 
 /// Resolve `specifier` against the directory of `from`, returning the file it names.
