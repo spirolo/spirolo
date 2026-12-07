@@ -14,7 +14,8 @@ version, a prerelease no longer moves `latest`.
 Publication is disabled by default. Setting the repository variable
 `RELEASE_PUBLISH=true` enables the publish job **only in a public repository**.
 That job verifies checksums again, publishes native packages before the launcher,
-and creates a GitHub release with all staged files and checksums attached.
+attests the build provenance of every staged file (`attestations: write`), and
+creates a GitHub release with all staged files and checksums attached.
 Prerelease tags create prereleases. The package job still performs its dry run
 before the publish job starts. No workflow dispatch or pull request can publish.
 
@@ -70,6 +71,8 @@ To rehearse and publish a release:
    of the successful tag workflow. The publish job verifies checksums,
    publishes the packages and creates the GitHub release. Verify npm provenance,
    registry installation, the dist-tags (`npm view spirolo dist-tags`) and the release attachments after publication.
+   Download one archive from the release and run
+   `gh attestation verify <file> --repo spirolo/spirolo`.
 5. Remove `RELEASE_PUBLISH` to return subsequent tags to dry runs. npm package
    versions cannot be republished; use a new version and tag for later releases.
 

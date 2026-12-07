@@ -13,6 +13,20 @@ ships as the next alpha, not as a patch to an older one.
 This covers the `spirolo` binary, its npm launcher and platform packages, and the
 VS Code extension built from this repository.
 
+## Verifying a release
+
+Every file attached to a GitHub release (the archives, binaries, npm tarballs and
+`SHA256SUMS`) carries a build provenance attestation signed by the release workflow. To check
+that a file you downloaded was built by this repository's workflow, run:
+
+```sh
+gh attestation verify spirolo-x86_64-unknown-linux-gnu.tar.xz --repo spirolo/spirolo
+```
+
+It exits with an error when the file has no attestation from this repository or was changed
+after it was built. Releases up to and including `0.1.0-alpha.4` were published before
+attestation was added and carry none.
+
 ## Reporting a vulnerability
 
 Report it privately through GitHub: open the repository's **Security** tab and choose
