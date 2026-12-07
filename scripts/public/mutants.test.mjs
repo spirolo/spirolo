@@ -295,7 +295,8 @@ test('a line of a list that gives no reason fails the totals, even when it match
       'spirolo-inputs': [
         '# Accepted survivors of spirolo-inputs.',
         'crates/spirolo-inputs/src/churn.rs: replace + with * in new_path',
-        'crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms # ',
+        // Spaces after the separator are no reason either.
+        'crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms #   ',
         '',
       ].join('\n'),
     },
@@ -304,7 +305,7 @@ test('a line of a list that gives no reason fails the totals, even when it match
     'Unreadable list: each line of mutants/accepted is `<file>: <description> # <reason>`.',
     '',
     '- mutants/accepted/spirolo-inputs.txt line 2 gives no reason: `crates/spirolo-inputs/src/churn.rs: replace + with * in new_path`',
-    '- mutants/accepted/spirolo-inputs.txt line 3 gives no reason: `crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms # `',
+    '- mutants/accepted/spirolo-inputs.txt line 3 gives no reason: `crates/spirolo-inputs/src/runs.rs: replace > with >= in whole_ms #   `',
   ].join('\n');
   assert.ok(summary.endsWith(`| **Total** | 2/2 | 223 | 213 | 2 | 7 | 1 |\n\n${reason}\n`), summary);
   assert.equal(status, 1);
