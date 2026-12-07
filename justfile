@@ -53,4 +53,9 @@ rc-test:
 website:
     cd website && pnpm install --frozen-lockfile && pnpm check:public && pnpm types:check && pnpm build
 
+# <base> is built in a temporary worktree, into its own target directory. Not part of `ci`.
+# A refactor changes no output: `check --all` as JSON and SARIF on every fixture, as at <base>.
+identity base:
+    node scripts/public/identity.mjs "{{base}}"
+
 ci: fmt-check typos clippy build test node-tests machete deny

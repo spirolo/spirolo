@@ -208,12 +208,13 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
   assert.ok(documents.find(({ name }) => name === 'platforms.yml').workflow.jobs.minimum);
 });
 
-// Each recipe of the justfile: the recipes it needs, and its command lines.
+// Each recipe of the justfile: the recipes it needs, and its command lines. A recipe's
+// parameters, between its name and the colon, are skipped.
 function justfile() {
   const recipes = new Map();
   let body;
   for (const line of readFileSync(new URL('../justfile', import.meta.url), 'utf8').split('\n')) {
-    const head = line.match(/^([a-z][\w-]*):(.*)$/);
+    const head = line.match(/^([a-z][\w-]*)(?: +[a-z][\w-]*)*:(.*)$/);
     if (head) recipes.set(head[1], { needs: head[2].trim().split(/\s+/).filter(Boolean), runs: body = [] });
     else if (/^\s+\S/.test(line)) body?.push(line.trim());
   }
