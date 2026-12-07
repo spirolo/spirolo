@@ -136,7 +136,8 @@ fn a_case_in_the_callback_of_a_helper_s_mock_method_is_read() {
 
 #[test]
 fn a_renamed_import_of_test_or_describe_defines_cases_under_its_local_name() {
-    // Vitest runs `a check` in the suite `a group`.
+    // Vitest runs `a check` in the suite `a group`, whether the imported name is written
+    // as an identifier (`describe as group`) or as a string (`'test' as check`).
     let rows = recognise("aliases.test.ts");
     assert_eq!(
         kinds(&rows),

@@ -1,4 +1,4 @@
-import { describe as group, expect, test as check } from 'vitest';
+import { describe as group, expect, 'test' as check } from 'vitest';
 
 group('a group', () => {
   check('a check', () => {
