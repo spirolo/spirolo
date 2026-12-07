@@ -421,6 +421,40 @@ fn a_vitest_file_without_its_name_is_one_diagnostic_and_the_other_files_are_kept
     );
 }
 
+/// Vitest writes `assertionResults` for every file, empty when the file has no test. A file
+/// result without it, its key damaged after the run, cannot say which of its tests ran: it is
+/// not recorded, with one warning naming its index, and the other file's rows are kept.
+#[test]
+fn a_vitest_file_without_its_results_is_one_diagnostic_and_the_other_files_are_kept() {
+    let report = r#"{"startTime": 1790848800000, "testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed", "message": "",
+         "assertionResultz": [
+           {"ancestorTitles": [], "title": "rounds half up", "status": "passed",
+            "duration": 1.6, "failureMessages": []}
+         ]},
+        {"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "adds", "status": "passed",
+            "duration": 2, "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 is not readable and its results are not \
+             recorded: missing field `assertionResults`",
+        )]
+    );
+}
+
 /// A file result or a result written as an array has no `name`, `title` or `status`, even
 /// when its items are those fields in order: each is skipped with one warning, as the top
 /// level is, and the rest is kept.

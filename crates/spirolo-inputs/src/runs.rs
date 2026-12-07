@@ -708,7 +708,6 @@ struct FileResult {
     status: String,
     #[serde(default)]
     message: String,
-    #[serde(default)]
     assertion_results: Vec<Record<AssertionResult>>,
 }
 
