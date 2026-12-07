@@ -162,3 +162,27 @@ fn jest_root_dir_reads_the_configs_own_directory_or_the_root_and_records_any_oth
     assert_eq!(root_dir("findRoot()"), (None, true));
     assert_eq!(root_dir("root"), (None, true));
 }
+
+#[test]
+fn a_playwright_test_dir_joined_to_the_configs_directory_reads_as_the_path_it_names() {
+    // Playwright resolves each spelling to the `e2e` folder beside the config (`testDir` of
+    // every project in `npx playwright test --list --reporter=json`).
+    let test_dir = |value: &str| {
+        read(
+            GateTool::Playwright,
+            "playwright.config.ts",
+            &format!(
+                "import path, {{ join }} from 'node:path';\n\
+                 export default {{ testDir: {value} }};"
+            ),
+        )
+        .test_dir
+    };
+    for spelling in [
+        "path.join(__dirname, 'e2e')",
+        "join(__dirname, 'e2e')",
+        "path.resolve(__dirname, '.', './e2e/')",
+    ] {
+        assert_eq!(test_dir(spelling).as_deref(), Some("e2e"), "{spelling}");
+    }
+}
