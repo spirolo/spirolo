@@ -6,8 +6,8 @@
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
-use spirolo_model::config_reader::{export_parts, merge_into, read_parts};
-use spirolo_model::{Gate, GateFlag, GateTool, Threshold};
+use spirolo_model::config_reader::{export_parts, merge_into, named_export_parts, read_parts};
+use spirolo_model::{Gate, GateFlag, GateTool, PresetImport, Threshold};
 
 /// Read the config `source`, found at `path`, as `tool` reads it.
 fn read(tool: GateTool, path: &str, source: &str) -> Gate {
@@ -351,5 +351,37 @@ fn a_default_export_naming_an_exported_const_reads_that_consts_object() {
             vec!["src/**/*.test.ts".to_owned()],
             vec!["./setup.ts".to_owned()]
         )
+    );
+}
+
+#[test]
+fn a_presets_named_export_reads_its_local_object_or_the_module_it_re_exports() {
+    // A config that imports `base` from this preset resolves `include` to
+    // `src/**/*.test.ts` under Vitest; one that imports `browser` gets the `strict` export
+    // of `./strict.mjs`, which the preset follower reads next.
+    let source = "import { defineConfig } from 'vitest/config';
+         const base = defineConfig({ test: { include: ['src/**/*.test.ts'] } });
+         export { base };
+         export { strict as browser } from './strict.mjs';";
+    let allocator = Allocator::default();
+    let program = Parser::new(&allocator, source, SourceType::mjs())
+        .parse()
+        .program;
+    let named = |name| {
+        let mut gate = Gate::blank("preset.mjs", GateTool::Vitest);
+        read_parts(
+            GateTool::Vitest,
+            &named_export_parts(&program, name),
+            &mut gate,
+        );
+        gate
+    };
+    assert_eq!(named("base").include, ["src/**/*.test.ts"]);
+    assert_eq!(
+        named("browser").preset_imports,
+        [PresetImport {
+            specifier: "./strict.mjs".to_owned(),
+            name: Some("strict".to_owned()),
+        }]
     );
 }
