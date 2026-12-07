@@ -100,6 +100,31 @@ fn a_churn_flag_of_a_dash_reads_the_log_from_stdin() {
     assert_eq!(view["hotspots"][0]["churn"], 8);
 }
 
+/// Without `--churn`, the file `inputs.churn` names is read from the project root, not from
+/// the directory the command runs in.
+#[test]
+fn the_churn_file_the_config_names_is_read_from_the_root() {
+    let root = price_project("churn-config");
+    write(&root, "churn.txt", CHURN);
+    write(
+        &root,
+        ".spirolorc.jsonc",
+        "{ \"inputs\": { \"churn\": \"churn.txt\" } }\n",
+    );
+
+    let output = spirolo()
+        .args(["impact", "--hotspots", "--format", "json", "--root"])
+        .arg(&root)
+        .current_dir(env!("CARGO_TARGET_TMPDIR"))
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(0));
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(view["diagnostics"], serde_json::json!([]));
+    assert_eq!(view["hotspots"][0]["churn"], 8);
+}
+
 // -------------------------------------------------------------- snapshots
 
 /// `widget.test.ts` after its test `was removed` was deleted.
