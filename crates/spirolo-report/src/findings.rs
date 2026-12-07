@@ -749,7 +749,10 @@ pub fn render_check_agent(findings: &[Finding]) -> String {
 /// sorted at every depth like the base document, so two runs over the same tree are
 /// byte-equal.
 pub fn to_check_json(model: &Model, findings: &[Finding]) -> String {
+    // Why neither can fail: the `# Panics` section of `crate::to_json`, which reads the same model.
+    #[allow(clippy::expect_used)]
     let mut document = serde_json::to_value(model).expect("the model serializes infallibly");
+    #[allow(clippy::expect_used)]
     let object = document
         .as_object_mut()
         .expect("a model serializes to a JSON object");
@@ -757,9 +760,7 @@ pub fn to_check_json(model: &Model, findings: &[Finding]) -> String {
     object.insert("findings".to_owned(), json!(findings_json(findings)));
     crate::canonicalise(&mut document);
 
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value re-serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// A finding's title path as `{suite_path, title}`, the two fields `spirolo list` gives the
@@ -800,6 +801,8 @@ pub(crate) fn finding_json(finding: &Finding) -> serde_json::Value {
     });
     // Only on a finding anchored at a test: the key is absent, not null, elsewhere.
     if let Some(test) = &finding.test {
+        // `object` is the object literal above.
+        #[allow(clippy::expect_used)]
         object
             .as_object_mut()
             .expect("a finding serializes to a JSON object")
@@ -808,6 +811,8 @@ pub(crate) fn finding_json(finding: &Finding) -> serde_json::Value {
     // Only under `--propose`: the field is absent when the finding carries none, so a
     // consumer that did not ask for proposals never sees the key.
     if let Some(proposal) = &finding.proposal {
+        // `object` is the object literal above.
+        #[allow(clippy::expect_used)]
         object
             .as_object_mut()
             .expect("a finding serializes to a JSON object")

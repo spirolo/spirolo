@@ -83,6 +83,9 @@ pub fn parse(text: &str) -> Result<Table, String> {
 }
 
 /// The supplied table in a [`with_table`] scope, otherwise the embedded table parsed once.
+// The embedded document is compiled in, and `every_registered_rule_is_in_the_embedded_table`
+// parses it.
+#[allow(clippy::expect_used)]
 pub fn table() -> &'static Table {
     static TABLE: OnceLock<Table> = OnceLock::new();
     SUPPLIED_TABLE.with(Cell::get).unwrap_or_else(|| {

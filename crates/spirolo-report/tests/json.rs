@@ -1,5 +1,9 @@
 //! What the JSON surface promises consumers: a version, sorted keys, no clock.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::time::Duration;
 
 use spirolo_model::{BuildOptions, Model};

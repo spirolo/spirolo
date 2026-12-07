@@ -104,9 +104,7 @@ pub fn impact_to_json(impact: &Impact) -> String {
         "diagnostics": impact.diagnostics,
     });
     crate::canonicalise(&mut document);
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// The selected test files, space-separated on one line, for `vitest run $(…)`; nothing at
@@ -187,9 +185,7 @@ pub fn hotspots_to_json(hotspots: &Hotspots) -> String {
         "diagnostics": hotspots.diagnostics,
     });
     crate::canonicalise(&mut document);
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// `value` rounded to two decimals.

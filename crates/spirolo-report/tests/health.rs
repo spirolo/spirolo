@@ -1,6 +1,11 @@
 //! Formula-v1 seam tests. Base rows have the shape of a real `check` capture with neutral
 //! names (see `fixtures/health/README.md`); targeted populations below are hand-built
 //! inputs, as #311 requires.
+
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use serde_json::Value;
 use spirolo_model::Model;
 use spirolo_report::score::health;

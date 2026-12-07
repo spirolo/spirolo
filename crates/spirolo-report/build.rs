@@ -1,8 +1,8 @@
 //! Lists the rules with a page under `docs/rules/`, so `explain` links only pages that exist.
 
-use std::{env, fs, path::Path};
+use std::{env, error::Error, fs, path::Path};
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/rules");
     println!("cargo:rerun-if-changed={}", docs.display());
     let mut rules: Vec<String> = fs::read_dir(&docs).map_or_default(|entries| {
@@ -16,6 +16,7 @@ fn main() {
             .collect()
     });
     rules.sort();
-    let out = Path::new(&env::var("OUT_DIR").unwrap()).join("rule_docs.rs");
-    fs::write(out, format!("&{rules:?}")).unwrap();
+    let out = Path::new(&env::var("OUT_DIR")?).join("rule_docs.rs");
+    fs::write(out, format!("&{rules:?}"))?;
+    Ok(())
 }

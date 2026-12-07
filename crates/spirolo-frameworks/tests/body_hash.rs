@@ -1,6 +1,10 @@
 //! The body hash: equal for the same behaviour under a different name, different when a
 //! literal changes. Reads only the `TestCase` rows the recogniser returns.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;

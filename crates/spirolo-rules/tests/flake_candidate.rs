@@ -9,6 +9,10 @@
 //! which site is the extractor's business, tested in `spirolo-model`; the binary fixtures
 //! (Seam 2) prove the two together.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use spirolo_model::{
     Enclosing, FlakeGuard, FlakeKind, FlakeNames, FlakeSite, FlakeSource, Gate, GateTool, Import,
     ImportKind, Model, Module, Run, RunOutcome, Skip, SkipKind, Span, TestCase, TestKind,

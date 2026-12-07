@@ -6,6 +6,10 @@
 //! The report crate on hand-built findings, the seam closest to the writer, so the shape is
 //! proven without a whole binary run. The binary fixtures (seam 2) prove the same end to end.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::time::Duration;
 
 use spirolo_model::Model;

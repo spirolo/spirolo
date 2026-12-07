@@ -67,6 +67,10 @@ assert_is_empty = "allow"
 # nursery: asks for `pub` where `unreachable_pub` (in [workspace.lints.rust]) asks for `pub(crate)`;
 # the two contradict, and `pub(crate)` says what an item is
 redundant_pub_crate = "allow"
+# A panic in production code is a crash a user sees; tests keep theirs (clippy.toml, and an allow at
+# the root of each integration test crate, whose helpers clippy does not count as tests)
+unwrap_used = "deny"
+expect_used = "deny"
 
 [profile.release]
 lto = "fat"
