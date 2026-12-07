@@ -96,6 +96,10 @@ test('a run on a diff that changes no mutable Rust line is green, and says so in
   assert.equal(run({ command: exit }).status, 1);
   // With it, a run that failed before testing still fails.
   assert.equal(run({ command: [process.execPath, '-e', 'process.exit(5)', '--', '--in-diff', 'pr.diff'] }).status, 1);
+  // And one that says it missed mutants but left no mutants.out to name them fails too.
+  const missed = run({ command: [process.execPath, '-e', 'process.exit(2)', '--', '--in-diff', 'pr.diff'] });
+  assert.equal(missed.status, 1);
+  assert.ok(missed.summary.endsWith('\nNot measured. cargo-mutants exited 2 and left no readable mutants.out/outcomes.json.\n'), missed.summary);
 });
 
 test('a command that cannot start did not measure', () => {
