@@ -2111,3 +2111,139 @@ fn a_setup_file_a_preset_lists_that_is_not_found_leaves_the_gate_decided() {
         "{found:#?}"
     );
 }
+
+#[test]
+fn a_root_dir_setup_file_inside_node_modules_that_is_not_there_leaves_the_gate_decided() {
+    // `<rootDir>/node_modules/regenerator-runtime/runtime` is a module of a dependency,
+    // written without its extension as Jest allows. Not finding it says nothing about the
+    // config's own setup file, which is read and guards nothing.
+    let root = project("fcs-root-dir-node-modules");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFiles: ['<rootDir>/node_modules/regenerator-runtime/runtime'],\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/test/setup.js'],\n\
+         };\n",
+    );
+    write(&root, "test/setup.js", "// nothing guarded\n");
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = invariants(&root);
+    assert_eq!(found, ["console-guard"], "{found:?}");
+}
+
+#[test]
+fn a_relative_setup_file_inside_node_modules_that_is_not_there_leaves_the_gate_decided() {
+    // The same dependency spelled from the config's directory, on a checkout where
+    // dependencies are not installed.
+    let root = project("fcs-relative-node-modules");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFiles: ['./node_modules/regenerator-runtime/runtime.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = invariants(&root);
+    assert_eq!(found, ["console-guard", "restore-mocks"], "{found:?}");
+}
+
+#[test]
+fn a_root_dir_setup_file_inside_node_modules_that_is_there_is_read() {
+    // An installed module that guards the console still counts: only a missing one is
+    // passed over.
+    let root = project("fcs-root-dir-node-modules-installed");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/node_modules/console-guard/setup.js'],\n\
+         };\n",
+    );
+    write(&root, "node_modules/console-guard/setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = invariants(&root);
+    assert_eq!(found, Vec::<String>::new(), "{found:?}");
+}
+
+#[test]
+fn a_missing_root_dir_setup_file_in_a_directory_only_named_like_node_modules_is_undecided() {
+    // Only a `node_modules` segment marks a dependency: `my_node_modules` is the project's own.
+    let root = project("fcs-root-dir-like-node-modules");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['<rootDir>/my_node_modules/setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+}
+
+#[test]
+fn a_missing_relative_setup_file_in_a_directory_only_named_like_node_modules_is_undecided() {
+    let root = project("fcs-relative-like-node-modules");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['./my_node_modules/setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+}
+
+#[test]
+fn a_missing_setup_file_whose_node_modules_segment_is_walked_back_is_undecided() {
+    // `node_modules/../jest.setup` is the project's own `jest.setup`, written without its
+    // extension: the reader does not read it, and it is no dependency.
+    for (name, spelling) in [
+        (
+            "fcs-node-modules-walked-back-root-dir",
+            "<rootDir>/node_modules/../jest.setup",
+        ),
+        (
+            "fcs-node-modules-walked-back-relative",
+            "./node_modules/../jest.setup",
+        ),
+    ] {
+        let root = project(name);
+        write(
+            &root,
+            "jest.config.js",
+            &format!("module.exports = {{ setupFilesAfterEnv: ['{spelling}'] }};\n"),
+        );
+        write(&root, "jest.setup.js", GUARDING_SETUP);
+        write(
+            &root,
+            "src/a.test.js",
+            "test('a', () => { expect(1).toBe(1); });\n",
+        );
+        let found = findings(&root);
+        assert_eq!(found.len(), 1, "{spelling}: {found:#?}");
+        assert_eq!(found[0]["outcome"], "could_not_decide", "{spelling}");
+    }
+}

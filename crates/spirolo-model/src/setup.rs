@@ -175,7 +175,9 @@ struct SetupPath {
     /// Whether the spelling can only be a path the config itself wrote: `./a.ts`, or Jest's
     /// `<rootDir>/a.js`. A plain `a/b.ts` may be a path, a module of a package
     /// (`@testing-library/jest-dom/vitest`, `jest-extended/all`) or a preset's setup file
-    /// spelled from the root, so not finding it says nothing.
+    /// spelled from the root, so not finding it says nothing. Nor does not finding a path
+    /// through `node_modules` (`<rootDir>/node_modules/regenerator-runtime/runtime`): that
+    /// is a module of a dependency, which Jest completes and which may not be installed.
     by_path: bool,
 }
 
@@ -197,7 +199,8 @@ impl SetupPath {
             return Some(Self {
                 file: normalise(&config_dir.join(spelling)),
                 // `.config/setup.ts` starts with a dot and is a plain path.
-                by_path: spelling.starts_with("./") || spelling.starts_with("../"),
+                by_path: (spelling.starts_with("./") || spelling.starts_with("../"))
+                    && !through_node_modules(spelling),
             });
         }
         if spelling.starts_with('/') {
@@ -214,7 +217,7 @@ impl SetupPath {
                     .map_or(config_dir, |dir| root.join(dir));
                 return Some(Self {
                     file: normalise(&base.join(rest.trim_start_matches('/'))),
-                    by_path: true,
+                    by_path: !through_node_modules(rest),
                 });
             }
         }
@@ -226,6 +229,14 @@ impl SetupPath {
             by_path: false,
         })
     }
+}
+
+/// Whether `spelling` goes through a `node_modules` directory once its `.` and `..`
+/// segments are collapsed: `node_modules/../jest.setup` is the project's own file.
+fn through_node_modules(spelling: &str) -> bool {
+    normalise(Path::new(spelling))
+        .components()
+        .any(|component| component.as_os_str() == "node_modules")
 }
 
 /// Collapse `.` and `..` segments so a joined path names one file the reader can open.
