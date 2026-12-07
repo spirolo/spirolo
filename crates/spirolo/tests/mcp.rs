@@ -72,7 +72,8 @@ fn cli_error(args: &[&str], root: &Path) -> String {
     stderr
         .strip_prefix(&prefix)
         .and_then(|message| message.strip_suffix('\n'))
-        .unwrap_or_else(|| panic!("stderr is not one `{prefix}` line: {stderr:?}"))
+        .filter(|message| !message.is_empty())
+        .unwrap_or_else(|| panic!("stderr is not one `{prefix}` line with a message: {stderr:?}"))
         .to_owned()
 }
 
