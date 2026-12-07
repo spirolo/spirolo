@@ -284,13 +284,13 @@ impl Model {
         // and a stack overflow aborts the process rather than panicking. The build runs on
         // its own pool, whose threads have the stack a deep file needs; a pool that cannot
         // start leaves the build on the caller's threads.
-        match rayon::ThreadPoolBuilder::new()
+        rayon::ThreadPoolBuilder::new()
             .stack_size(BUILD_STACK_BYTES)
             .build()
-        {
-            Ok(pool) => pool.install(|| Self::build_on_this_pool(root, options, recognisers)),
-            Err(_) => Self::build_on_this_pool(root, options, recognisers),
-        }
+            .map_or_else(
+                |_| Self::build_on_this_pool(root, options, recognisers),
+                |pool| pool.install(|| Self::build_on_this_pool(root, options, recognisers)),
+            )
     }
 
     fn build_on_this_pool(

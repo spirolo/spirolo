@@ -52,6 +52,17 @@ impl FileFacts {
         facts
     }
 
+    /// A file nested past [`crate::nesting::NESTING_LIMIT`]: a [`ParseStatus::Failed`] row
+    /// and one `nesting_too_deep` diagnostic, the source never parsed.
+    fn too_deep(path: &str, language: Language) -> Self {
+        Self::failed(
+            path.to_owned(),
+            language,
+            crate::nesting::CODE,
+            crate::nesting::message(path),
+        )
+    }
+
     /// A file that never reached the parser: a [`ParseStatus::Failed`] row and one
     /// diagnostic saying why.
     pub fn failed(path: String, language: Language, code: &str, message: String) -> Self {
@@ -197,12 +208,7 @@ pub fn extract_file(
         return FileFacts::unsupported(path, language);
     }
     if crate::nesting::too_deep(source) {
-        return FileFacts::failed(
-            path.to_owned(),
-            language,
-            crate::nesting::CODE,
-            crate::nesting::message(path),
-        );
+        return FileFacts::too_deep(path, language);
     }
     let allocator = Allocator::default();
     // React runners commonly transform JSX in .js as well as .jsx. Keep the
