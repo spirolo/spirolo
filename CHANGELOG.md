@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.4 (2026-12-06, advisory alpha)
+## 0.1.0-alpha.4 (2026-12-07, advisory alpha)
 
 A fix release. Two reported false positives are gone, one in `dead-skip` and one in
 `fail-closed-setup`, and a run that could not read some files now says so. No rule is
@@ -20,19 +20,32 @@ proven yet.
   used to get one finding per safeguard, as if the file were empty. A path written
   without its extension (`./jest.setup`) and a file outside the analysed directory are
   such files (#41, fixed in #112).
+- `fail-closed-setup`: a setup path through `node_modules` that is not installed
+  (`<rootDir>/node_modules/regenerator-runtime/runtime`) is passed over as a package name
+  is, and the config is judged on its other setup files. It is read when it is installed
+  (#41, fixed in #127).
+- `fail-closed-setup`: in a shared Jest config that a package config `require`s,
+  `rootDir: __dirname` is the directory of the shared file, where Node evaluates it, not
+  the package's. Its `<rootDir>` setup files are read from there. When that directory is
+  outside the analysed one, those files get one *could not decide* row and the rest of
+  the config is judged as usual (#41, fixed in #130).
 - `spirolo check` and the family commands print a warning under the health line when
   files could not be read: how many, the first three with the reason, and a count of the
   rest. `spirolo check --agent` prints one `diagnostic` row per such file. Before, a
   project Spirolo could not read looked like a clean one (#44, first part in #113). The
   score, the exit code and the markdown, SARIF and annotation formats do not change yet.
+  File names and messages in these lines print control characters, Unicode line
+  separators and bidirectional controls as visible `\u{..}` escapes, so a file name
+  cannot drive the terminal or split a row (#126).
 
 ### Measurements
 
 The table embedded in the binary is the one from 0.1.0-alpha.2. It is unchanged.
 
 The two rules this release changes were run again on the public projects of the
-measurement set, with the code of this release, as a check that the fixes broke nothing.
-No sampled finding was judged wrong:
+measurement set, as a check that the fixes broke nothing: `fail-closed-setup` with the
+code of this release (main at `01e2a19`), `dead-skip` with main at `cc80877`, whose
+`dead-skip` code is the same. No sampled finding was judged wrong:
 
 | Rule | Sampled | Right | Wrong | Undecided |
 | --- | --- | --- | --- | --- |
