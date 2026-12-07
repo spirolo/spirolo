@@ -89,3 +89,13 @@ fn a_churn_file_named_by_the_flag_counts_its_lines_into_the_ranking() {
     assert_eq!(view["hotspots"][0]["file"], "src/price.ts");
     assert_eq!(view["hotspots"][0]["churn"], 8);
 }
+
+#[test]
+fn a_churn_flag_of_a_dash_reads_the_log_from_stdin() {
+    let root = price_project("churn-stdin");
+
+    let view = hotspots(&root, &["--churn", "-"], CHURN);
+
+    assert_eq!(view["diagnostics"], serde_json::json!([]));
+    assert_eq!(view["hotspots"][0]["churn"], 8);
+}
