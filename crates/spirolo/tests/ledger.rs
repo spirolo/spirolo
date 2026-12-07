@@ -530,6 +530,37 @@ fn a_quarantine_file_that_cannot_be_read_is_an_error_not_a_new_file() {
     assert_eq!(output.stdout, b"");
 }
 
+/// A quarantine file that does not parse may hold entries written by hand, so it stops the
+/// command and is not replaced.
+#[test]
+fn a_quarantine_file_that_does_not_parse_is_left_as_it_is() {
+    let root = project("quarantine-malformed");
+    ingest_runs(
+        &root,
+        &[
+            ("aaa111", 1_790_848_800_000, "passed"),
+            ("aaa111", 1_790_848_900_000, "failed"),
+        ],
+    );
+    write(&root, ".spirolo/quarantine.json", "{ \"version\": 1,\n");
+
+    let output = quarantine(&root);
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.starts_with(
+            "spirolo flake quarantine: .spirolo/quarantine.json is not a readable quarantine \
+             file, so it is left as it is: "
+        ),
+        "{stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join(".spirolo/quarantine.json")).unwrap(),
+        "{ \"version\": 1,\n"
+    );
+}
+
 /// A test that flipped on two trees was first seen on the tree whose runs started first,
 /// here the one whose hash sorts last.
 #[test]
