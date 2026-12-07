@@ -9,7 +9,9 @@ use std::fmt;
 
 use proptest::prelude::*;
 use serde_json::{Map, Value};
-use spirolo_inputs::{read_mutation_report, read_numstat, read_vitest_json, RunContext, RunTables};
+use spirolo_inputs::{
+    read_junit_xml, read_mutation_report, read_numstat, read_vitest_json, RunContext, RunTables,
+};
 use spirolo_model::{Span, TestCase, TestKind};
 
 /// The bytes a reader is given, shown as an escaped byte string when a case fails.
@@ -267,6 +269,93 @@ fn vitest_report() -> impl Strategy<Value = Vec<u8>> {
     json_bytes(REPORT)
 }
 
+/// ` name="value"` with `value` drawn from `values` and escaped for XML, or, one in ten,
+/// nothing.
+fn attribute(name: &'static str, values: BoxedStrategy<String>) -> impl Strategy<Value = String> {
+    prop::option::weighted(0.9, values).prop_map(move |value| {
+        value.map_or_else(String::new, |value| {
+            let value = value
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('"', "&quot;");
+            format!(" {name}=\"{value}\"")
+        })
+    })
+}
+
+/// A suite's `timestamp`: mostly `YYYY-MM-DDTHH:MM:SS.fffZ` with each field in or out of
+/// its range, the year at times any 64-bit integer.
+fn timestamp() -> BoxedStrategy<String> {
+    let year = prop_oneof![3 => 1969..2101_i64, 1 => any::<i64>()];
+    let date = (year, 0..14_u8, 0..33_u8)
+        .prop_map(|(year, month, day)| format!("{year:04}-{month:02}-{day:02}"));
+    let time = (0..25_u8, 0..61_u8, 0..61_u8)
+        .prop_map(|(hour, minute, second)| format!("{hour:02}:{minute:02}:{second:02}"));
+    let fraction = prop::sample::select(&["", ".5", ".123", ".1234567", ".x"][..]);
+    let zone = prop::sample::select(&["Z", "", "+01:00"][..]);
+    prop_oneof![
+        9 => (date, time, fraction, zone)
+            .prop_map(|(date, time, fraction, zone)| format!("{date}T{time}{fraction}{zone}")),
+        1 => text(&["2026-", "10-01", "T", "10:00", ":00", "Z"], 6),
+    ]
+    .boxed()
+}
+
+/// A `JUnit` XML report, in the shape vitest's `junit` reporter and Maven Surefire write:
+/// suites of test cases, each with the children that say how it ended. One in four is cut
+/// short at any byte.
+fn junit_report() -> impl Strategy<Value = Vec<u8>> {
+    const NAMES: &[&str] = &["src/a.test.ts", "/work/shop/", "a", "b", " > ", ""];
+    const CHILDREN: &[&str] = &[
+        "<failure message=\"x\">AssertionError</failure>",
+        "<error/>",
+        "<skipped/>",
+        "<flakyFailure/>",
+        "<flakyError/>",
+        "<rerunFailure/>",
+        "<rerunError/>",
+        "<system-out>a</system-out>",
+    ];
+    let name = || text(NAMES, 4).boxed();
+    let time = text(&["0.001", "1.5", "-1", "NaN", "inf", "1e308", "", "x"], 2).boxed();
+    let case = (
+        attribute("name", name()),
+        attribute("classname", name()),
+        attribute("time", time),
+        prop::collection::vec(prop::sample::select(CHILDREN), 0..3),
+    )
+        .prop_map(|(name, classname, time, children)| {
+            format!(
+                "<testcase{name}{classname}{time}>{}</testcase>",
+                children.concat()
+            )
+        });
+    let suite = (
+        attribute("name", name()),
+        attribute("timestamp", timestamp()),
+        prop::collection::vec(case, 0..5),
+    )
+        .prop_map(|(name, timestamp, cases)| {
+            format!("<testsuite{name}{timestamp}>{}</testsuite>", cases.concat())
+        });
+    (
+        prop::collection::vec(suite, 0..3),
+        prop::bool::weighted(0.25),
+        any::<prop::sample::Index>(),
+    )
+        .prop_map(|(suites, cut, at)| {
+            let mut bytes = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>{}</testsuites>",
+                suites.concat()
+            )
+            .into_bytes();
+            if cut {
+                bytes.truncate(at.index(bytes.len() + 1));
+            }
+            bytes
+        })
+}
+
 /// What the binary knows about the run whose report a reader is given.
 fn context() -> RunContext {
     RunContext {
@@ -331,6 +420,12 @@ proptest! {
     #[test]
     fn read_vitest_json_returns_on_any_bytes(Bytes(bytes) in bytes(vitest_report())) {
         let [first, second] = [(); 2].map(|()| read_vitest_json(&context(), &bytes, &test_cases()));
+        prop_assert!(same(&first, &second), "{first:?} != {second:?}");
+    }
+
+    #[test]
+    fn read_junit_xml_returns_on_any_bytes(Bytes(bytes) in bytes(junit_report())) {
+        let [first, second] = [(); 2].map(|()| read_junit_xml(&context(), &bytes, &test_cases()));
         prop_assert!(same(&first, &second), "{first:?} != {second:?}");
     }
 }
