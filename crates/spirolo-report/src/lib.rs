@@ -17,6 +17,7 @@ mod proposal;
 mod sarif;
 pub mod score;
 mod sidebar;
+mod terminal;
 
 use spirolo_model::Model;
 
@@ -40,6 +41,7 @@ pub use crate::sidebar::{
     sidebar_file, sidebar_rules, sidebar_tree, Counts, Handlers, Node, Project, Row, RuleFile,
     RuleNode, RuleRow, RulesScope, SidebarFile, SidebarRules, SidebarTree,
 };
+pub use crate::terminal::escape_controls;
 
 /// Version of the JSON document [`to_json`] emits.
 ///
