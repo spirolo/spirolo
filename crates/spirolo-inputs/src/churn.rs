@@ -101,6 +101,9 @@ fn numstat_line(line: &str) -> Option<(u64, u64, &str)> {
 
 /// A numstat count: a number, or `-` for a binary file, which adds no lines.
 fn count(field: &str) -> Option<u64> {
+    if field.len() > 20 {
+        return None;
+    }
     if field == "-" {
         Some(0)
     } else {
