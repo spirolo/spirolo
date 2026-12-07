@@ -61,31 +61,41 @@ impl fmt::Debug for Damaged {
 /// A copy of one of `reports`, cut at any byte, or, three in four, with one byte replaced by
 /// any other.
 pub fn copies(reports: &[&str]) -> impl Strategy<Value = Damaged> {
-    let reports: Vec<String> = reports.iter().map(|report| (*report).to_owned()).collect();
-    let damage = prop_oneof![
-        1 => any::<prop::sample::Index>().prop_map(|at| (at, None)),
-        3 => (any::<prop::sample::Index>(), any::<u8>()).prop_map(|(at, byte)| (at, Some(byte))),
-    ];
-    (prop::sample::select(reports), damage).prop_map(|(intact, (at, byte))| {
+    prop_oneof![1 => cut(reports), 3 => replaced(reports)]
+}
+
+/// A copy of one of `reports` cut at any byte.
+pub fn cut(reports: &[&str]) -> impl Strategy<Value = Damaged> {
+    (owned(reports), any::<prop::sample::Index>()).prop_map(|(intact, at)| {
         let mut bytes = intact.as_bytes().to_vec();
-        let damage = match byte {
-            None => {
-                let at = at.index(bytes.len() + 1);
-                bytes.truncate(at);
-                Damage::Cut(at)
-            }
-            Some(byte) => {
-                let at = at.index(bytes.len());
-                bytes[at] = byte;
-                Damage::Replace(at, byte)
-            }
-        };
+        let at = at.index(bytes.len() + 1);
+        bytes.truncate(at);
         Damaged {
             intact,
             bytes,
-            damage,
+            damage: Damage::Cut(at),
         }
     })
+}
+
+/// A copy of one of `reports` with one byte replaced by any other.
+pub fn replaced(reports: &[&str]) -> impl Strategy<Value = Damaged> {
+    (owned(reports), any::<prop::sample::Index>(), any::<u8>()).prop_map(|(intact, at, byte)| {
+        let mut bytes = intact.as_bytes().to_vec();
+        let at = at.index(bytes.len());
+        bytes[at] = byte;
+        Damaged {
+            intact,
+            bytes,
+            damage: Damage::Replace(at, byte),
+        }
+    })
+}
+
+/// One of `reports`, as an owned string.
+fn owned(reports: &[&str]) -> impl Strategy<Value = String> {
+    let reports: Vec<String> = reports.iter().map(|report| (*report).to_owned()).collect();
+    prop::sample::select(reports)
 }
 
 /// The diagnostics of the damaged copy that reading the intact report does not give.
