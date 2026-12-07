@@ -118,3 +118,20 @@ fn retries_read_as_a_whole_count_and_any_other_number_is_unread() {
     assert_eq!(retries("1.5"), (None, true));
     assert_eq!(retries("5e9"), (None, true));
 }
+
+#[test]
+fn vitest_mock_resets_read_as_literals_and_a_binding_is_recorded_unread() {
+    // Vitest resolves `restoreMocks: false` and `mockReset: true` as written; `isCI` is only
+    // known once the file runs, so the reader records it rather than guessing.
+    let gate = read(
+        GateTool::Vitest,
+        "vitest.config.ts",
+        "const isCI = !!process.env.CI;\n\
+         export default { test: { restoreMocks: false, mockReset: true, clearMocks: isCI } };",
+    );
+    assert_eq!(
+        (gate.restore_mocks, gate.reset_mocks, gate.clear_mocks),
+        (Some(false), Some(true), None)
+    );
+    assert_eq!(gate.unread, ["`clearMocks` is not a boolean literal"]);
+}
