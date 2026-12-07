@@ -115,8 +115,9 @@ const COUNTS = ['total_mutants', 'caught', 'missed', 'unviable', 'timeout'];
 
 function totals(directory, only) {
   const rows = [];
+  // Every list is read, gated or not: the run on a pull request's lines accepts from each.
   const { accepted, unreadable } = acceptedLists([...new Set(shardPlan(only).map(({ crate }) => crate))]
-    .filter((crate) => Object.hasOwn(GATED, crate)));
+    .filter((crate) => existsSync(`mutants/accepted/${crate}.txt`)));
   const unaccepted = [];
   const survived = new Set();
   for (const { crate, shard, shards } of shardPlan(only)) {
@@ -135,9 +136,8 @@ function totals(directory, only) {
     row.counts = row.counts.map((sum, index) => sum + counts[COUNTS[index]]);
     for (const kind of ['missed', 'timeout']) {
       for (const line of readFileSync(`${shardDirectory}/${kind}.txt`, 'utf8').split('\n').filter(Boolean)) {
-        if (!gated(crate, line)) continue;
-        if (accepted.get(crate).has(key(line))) survived.add(`${crate} ${key(line)}`);
-        else unaccepted.push(`- ${crate}: \`${line}\` (${kind})`);
+        if (accepted.get(crate)?.has(key(line))) survived.add(`${crate} ${key(line)}`);
+        else if (gated(crate, line)) unaccepted.push(`- ${crate}: \`${line}\` (${kind})`);
       }
     }
   }
@@ -169,7 +169,7 @@ function totals(directory, only) {
   const failure = failures.join('\n\n');
   if (failure) lines.push('', failure);
   // Only a crate whose every shard reported can say that a listed survivor is gone.
-  const stale = rows.filter((row) => Object.hasOwn(GATED, row.crate) && row.reported === row.shards)
+  const stale = rows.filter((row) => accepted.has(row.crate) && row.reported === row.shards)
     .flatMap(({ crate }) => [...accepted.get(crate)].filter((listed) => !survived.has(`${crate} ${listed}`))
       .map((listed) => `- ${crate}: \`${listed}\``));
   if (stale.length) {

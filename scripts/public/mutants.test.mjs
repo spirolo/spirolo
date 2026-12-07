@@ -339,6 +339,36 @@ test('a list is read whole, so a line without a reason fails the totals with no 
   assert.equal(status, 1);
 });
 
+test('an accepted survivor outside the gated scope, which a pull request may list, is not called stale', () => {
+  const { status, summary } = totals('spirolo', {
+    'mutants-spirolo-0-of-3': finished, 'mutants-spirolo-1-of-3': finished, 'mutants-spirolo-2-of-3': finished,
+  }, {
+    survivors: { 'mutants-spirolo-1-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] } },
+    accepted: { spirolo: 'crates/spirolo/src/lsp.rs: replace publish -> bool with true # equivalent: the client ignores the reply\n' },
+  });
+  assert.ok(!summary.includes('Stale'), summary);
+  assert.equal(status, 0);
+});
+
+test('the list of a crate outside the gated scope is read too: a line without a reason fails, a stale line is reported', () => {
+  const model = Object.fromEntries(shardPlan('spirolo-model').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, finished]));
+  const { status, summary } = totals('spirolo-model', model, {
+    survivors: { 'mutants-spirolo-model-3-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] } },
+    accepted: {
+      'spirolo-model': [
+        'crates/spirolo-model/src/lib.rs: delete ! in visible # equivalent: both arms return the same set',
+        'crates/spirolo-model/src/lib.rs: replace < with <= in limit',
+        'crates/spirolo-model/src/lib.rs: replace depth -> usize with 1 # slow: a timeout, not a miss',
+        '',
+      ].join('\n'),
+    },
+  });
+  assert.ok(summary.includes('\n- mutants/accepted/spirolo-model.txt line 2 gives no reason: `crates/spirolo-model/src/lib.rs: replace < with <= in limit`\n'), summary);
+  assert.ok(summary.endsWith('\n- spirolo-model: `crates/spirolo-model/src/lib.rs: replace depth -> usize with 1`\n'), summary);
+  assert.ok(!summary.includes('delete ! in visible`\n'), summary);
+  assert.equal(status, 1);
+});
+
 test('a gated crate with a shard missing still fails the totals, and calls none of its accepted survivors stale', () => {
   const { status, summary } = totals('spirolo-inputs', { 'mutants-spirolo-inputs-0-of-2': inputs['mutants-spirolo-inputs-0-of-2'] }, {
     accepted: {
