@@ -212,6 +212,17 @@ fn a_call_on_a_function_the_module_declares_under_a_runner_name_defines_no_case(
 }
 
 #[test]
+fn a_default_or_namespace_import_under_a_runner_name_defines_no_case() {
+    // Vitest runs the one `it`: `describe`, a default import, and `test`, a namespace
+    // import, are the project's own helpers.
+    let rows = recognise("imported-helpers.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [(TestKind::Test, Some("reads the imported helpers"))]
+    );
+}
+
+#[test]
 fn a_file_that_imports_test_from_playwright_is_left_to_the_playwright_recogniser() {
     // Playwright lists `checkout › adds an item`; Vitest refuses to run the file
     // ("Playwright Test did not expect test.describe() to be called here").
