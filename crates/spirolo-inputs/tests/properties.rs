@@ -9,7 +9,7 @@ use std::fmt;
 
 use proptest::prelude::*;
 use serde_json::{Map, Value};
-use spirolo_inputs::{read_mutation_report, read_numstat};
+use spirolo_inputs::{read_mutation_report, read_numstat, read_vitest_json, RunContext, RunTables};
 use spirolo_model::{Span, TestCase, TestKind};
 
 /// The bytes a reader is given, shown as an escaped byte string when a case fails.
@@ -110,9 +110,13 @@ fn number() -> BoxedStrategy<Value> {
     .boxed()
 }
 
-/// A string made of `pieces` and random bytes, as JSON can hold it.
+/// A string: two in three, one of `pieces` as is; else `pieces` and random bytes spliced, as
+/// JSON can hold it.
 fn text(pieces: &'static [&'static str], len: usize) -> impl Strategy<Value = String> {
-    spliced(pieces, len).prop_map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    prop_oneof![
+        2 => prop::sample::select(pieces).prop_map(str::to_owned),
+        1 => spliced(pieces, len).prop_map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+    ]
 }
 
 /// A value of `shape`; one in twenty is any leaf instead, whatever the shape asks.
@@ -235,6 +239,52 @@ fn mutation_report() -> impl Strategy<Value = Vec<u8>> {
     json_bytes(REPORT)
 }
 
+/// Pieces of the absolute paths a run report names, under [`context`]'s root or not.
+const ABSOLUTE: &[&str] = &["/work/shop", "/", "src/", "a.test.ts", "..", "/work"];
+/// Pieces of test titles.
+const TITLES: &[&str] = &["a", "b", " > ", ""];
+
+/// A vitest JSON report (the Jest-compatible shape vitest writes).
+fn vitest_report() -> impl Strategy<Value = Vec<u8>> {
+    const STATUS: &[&str] = &["passed", "failed", "skipped", "pending", "todo", "disabled"];
+    const RESULT: Shape = Shape::Object(&[
+        ("ancestorTitles", Shape::Array(&Shape::Text(TITLES))),
+        ("title", Shape::Text(TITLES)),
+        ("status", Shape::Text(STATUS)),
+        ("duration", Shape::Number),
+        ("failureMessages", Shape::Array(&Shape::Text(&["Error"]))),
+    ]);
+    const FILE: Shape = Shape::Object(&[
+        ("name", Shape::Text(ABSOLUTE)),
+        ("status", Shape::Text(STATUS)),
+        ("message", Shape::Text(&["Error", ""])),
+        ("assertionResults", Shape::Array(&RESULT)),
+    ]);
+    const REPORT: Shape = Shape::Object(&[
+        ("startTime", Shape::Number),
+        ("testResults", Shape::Array(&FILE)),
+    ]);
+    json_bytes(REPORT)
+}
+
+/// What the binary knows about the run whose report a reader is given.
+fn context() -> RunContext {
+    RunContext {
+        runner_home: Some("vitest@shop".to_owned()),
+        report: "reports/run.json".to_owned(),
+        root: "/work/shop".to_owned(),
+        run_id: "run-1".to_owned(),
+        attempt: 0,
+        condition: Some("idle".to_owned()),
+        tree_hash: Some("abc123".to_owned()),
+    }
+}
+
+/// Whether two readings of one run report give the same rows and diagnostics.
+fn same(first: &RunTables, second: &RunTables) -> bool {
+    first.runs == second.runs && first.diagnostics == second.diagnostics
+}
+
 /// Tests the model holds, for the readers to join the rows they read to.
 fn test_cases() -> Vec<TestCase> {
     ["a", "b"]
@@ -276,5 +326,11 @@ proptest! {
         prop_assert_eq!(first.tests, second.tests);
         prop_assert_eq!(first.reports, second.reports);
         prop_assert_eq!(first.diagnostics, second.diagnostics);
+    }
+
+    #[test]
+    fn read_vitest_json_returns_on_any_bytes(Bytes(bytes) in bytes(vitest_report())) {
+        let [first, second] = [(); 2].map(|()| read_vitest_json(&context(), &bytes, &test_cases()));
+        prop_assert!(same(&first, &second), "{first:?} != {second:?}");
     }
 }
