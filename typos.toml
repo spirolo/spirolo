@@ -1,6 +1,6 @@
 # typos: spelling in hand-written source and docs.
 [files]
-# Read the dot-directories too: .github/, .config/ and .cargo/ hold prose we write.
+# Read hidden files and directories too: .github/, .config/ and .cargo/ hold prose we write.
 ignore-hidden = false
 extend-exclude = [
   # Git's own store, a directory in a clone and a file in a worktree.
