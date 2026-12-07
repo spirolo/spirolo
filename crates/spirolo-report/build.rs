@@ -2,6 +2,9 @@
 
 use std::{env, fs, path::Path};
 
+// A build script runs at compile time, never in a Spirolo run: it lists `docs/rules/` and
+// writes the list into `OUT_DIR`, which `clippy.toml` forbids the crate itself.
+#[allow(clippy::disallowed_methods)]
 fn main() {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/rules");
     println!("cargo:rerun-if-changed={}", docs.display());

@@ -11,6 +11,8 @@ use spirolo_frameworks::VitestJest;
 use spirolo_model::{FileContext, Language, Recogniser, SkipKind, TestCase, TestKind};
 
 /// Run the recogniser over one fixture file.
+// The test reads its fixture; the crate itself reads no file.
+#[allow(clippy::disallowed_methods)]
 fn recognise(name: &str) -> Vec<TestCase> {
     let path = format!(
         "{}/tests/fixtures/vitest-recogniser/{name}",
