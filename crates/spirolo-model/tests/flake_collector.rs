@@ -54,3 +54,13 @@ fn a_clock_read_is_followed_through_a_unary_an_await_a_member_a_fallback_and_a_c
         expected.map(|(line, what)| (line, what.to_owned()))
     );
 }
+
+#[test]
+fn a_calendar_field_expected_through_string_is_a_site_and_one_handed_to_code_after_an_assertion_is_not(
+) {
+    let calendar: Vec<(u32, bool)> = sites("calendar.test.ts", FlakeKind::WallClock)
+        .into_iter()
+        .map(|site| (site.span.line, site.calendar))
+        .collect();
+    assert_eq!(calendar, [(14, true)]);
+}

@@ -9,3 +9,6 @@ npx tsc --noEmit --strict --module nodenext --target es2022 --types node *.ts
 
 `clock-forms.test.ts` measures a budget through each form a clock value takes on its way to
 the assertion.
+
+`calendar.test.ts` expects a calendar field of a fresh read, once typed through `String` and
+once after the date was handed to the code under test.
