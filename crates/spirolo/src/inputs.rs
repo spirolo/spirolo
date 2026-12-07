@@ -23,7 +23,7 @@ use spirolo_model::{
 /// relative to `root`. `None` rows when neither names one. An input that cannot be read is
 /// one `churn_unreadable` diagnostic and `None` rows, never an abort; the lines the reader
 /// cannot use are its own diagnostics, labelled with the input as it was named.
-pub fn read_churn(
+pub(crate) fn read_churn(
     root: &Path,
     rc_file: Option<&str>,
     flag: Option<&Path>,
@@ -59,7 +59,7 @@ pub fn read_churn(
 /// The mutation rows and diagnostics gathered from every report the globs matched, sorted
 /// so two runs over the same tree are byte-identical.
 #[derive(Debug, Default)]
-pub struct Mutation {
+pub(crate) struct Mutation {
     /// One row per mutant, across every report.
     pub mutants: Vec<Mutants>,
     /// One row per test a report named, across every report.
@@ -76,7 +76,11 @@ pub struct Mutation {
 /// describe. A glob that does not compile is one `mutation_glob_invalid` diagnostic and is
 /// skipped; a report that does not parse is the reader's own diagnostic. A glob that
 /// matches nothing yields empty tables and no error.
-pub fn read_mutation_reports(root: &Path, globs: &[String], test_cases: &[TestCase]) -> Mutation {
+pub(crate) fn read_mutation_reports(
+    root: &Path,
+    globs: &[String],
+    test_cases: &[TestCase],
+) -> Mutation {
     let mut mutation = Mutation::default();
 
     let (set, invalid) = compile_globs(globs);
@@ -113,7 +117,7 @@ pub fn read_mutation_reports(root: &Path, globs: &[String], test_cases: &[TestCa
 
 /// The repo-relative, slash-separated paths under `root` that any of `globs` match, sorted.
 /// Used by `init` to detect which reports a project already keeps.
-pub fn find_reports(root: &Path, globs: &[String]) -> Vec<String> {
+pub(crate) fn find_reports(root: &Path, globs: &[String]) -> Vec<String> {
     let (Some(set), _) = compile_globs(globs) else {
         return Vec::new();
     };
@@ -123,7 +127,7 @@ pub fn find_reports(root: &Path, globs: &[String]) -> Vec<String> {
 /// The `.snap` rows and diagnostics gathered from every `__snapshots__/*.snap` file under
 /// the root, sorted so two runs over the same tree are byte-identical.
 #[derive(Debug, Default)]
-pub struct Snapshots {
+pub(crate) struct Snapshots {
     /// One row per `.snap` file read.
     pub snapshots: Vec<Snapshot>,
     /// One `snapshot_key_malformed` diagnostic per unparsable key, across every file.
@@ -139,7 +143,7 @@ pub struct Snapshots {
 /// does: a `.snap` under an ignored directory (an agent's worktree copy, a build output) is
 /// not the project's snapshot, and its test file was never read as a module, so without
 /// this every such file would read as an orphan.
-pub fn read_snapshots(root: &Path, modules: &[Module]) -> Snapshots {
+pub(crate) fn read_snapshots(root: &Path, modules: &[Module]) -> Snapshots {
     let module_paths: HashSet<&str> = modules.iter().map(|module| module.path.as_str()).collect();
     let mut result = Snapshots::default();
     for relative in walk_snapshots(root) {

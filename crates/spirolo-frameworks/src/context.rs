@@ -35,28 +35,28 @@ enum Declared {
 
 /// One scope's declarations, by name.
 #[derive(Debug, Default)]
-pub struct Frame(Vec<(String, Declared)>);
+pub(crate) struct Frame(Vec<(String, Declared)>);
 
 /// The declarations in scope at the walk's current point, module scope first.
 #[derive(Debug, Default)]
-pub struct Scopes {
+pub(crate) struct Scopes {
     frames: Vec<Frame>,
 }
 
 impl Scopes {
     /// Open a scope holding `frame`'s declarations.
-    pub fn enter(&mut self, frame: Frame) {
+    pub(crate) fn enter(&mut self, frame: Frame) {
         self.frames.push(frame);
     }
 
     /// Close the innermost scope.
-    pub fn leave(&mut self) {
+    pub(crate) fn leave(&mut self) {
         self.frames.pop();
     }
 
     /// What each free name `callback` reads is bound to in the scopes open now, sorted and
     /// deduplicated.
-    pub fn context_of(&self, callback: &Expression<'_>) -> Vec<ContextRef> {
+    pub(crate) fn context_of(&self, callback: &Expression<'_>) -> Vec<ContextRef> {
         let mut free = FreeNames::default();
         free.visit_expression(callback);
         let mut context: BTreeSet<ContextRef> = free
@@ -98,7 +98,7 @@ impl Scopes {
 
 /// The declarations `statements` make directly: imports, `var` / `let` / `const`, functions
 /// and classes, not those of a nested block.
-pub fn statements_frame(lines: &LineIndex, statements: &[Statement<'_>]) -> Frame {
+pub(crate) fn statements_frame(lines: &LineIndex, statements: &[Statement<'_>]) -> Frame {
     let mut names = Declarations::new(lines);
     for statement in statements {
         match statement {
@@ -164,7 +164,7 @@ pub fn statements_frame(lines: &LineIndex, statements: &[Statement<'_>]) -> Fram
 }
 
 /// The declarations a function's parameters make.
-pub fn parameters_frame(lines: &LineIndex, params: &FormalParameters<'_>) -> Frame {
+pub(crate) fn parameters_frame(lines: &LineIndex, params: &FormalParameters<'_>) -> Frame {
     let mut names = Declarations::new(lines);
     names.visit_formal_parameters(params);
     names.frame

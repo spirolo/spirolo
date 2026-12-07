@@ -238,7 +238,7 @@ const UNLOADABLE_SHOWN: usize = 3;
 /// module resolution could not load for the project (a `module_resolution_failed` warning):
 /// a banner, the configs that failed, then the cause and the fix one clause a line. Nothing
 /// when resolution loaded, or when only nested configs failed ([`is_resolution_note`]).
-pub fn write_resolution_warning(out: &mut String, model: &Model) {
+pub(crate) fn write_resolution_warning(out: &mut String, model: &Model) {
     let Some(failure) = model
         .diagnostics
         .iter()
@@ -274,6 +274,6 @@ pub fn write_resolution_warning(out: &mut String, model: &Model) {
 
 /// Whether `diagnostic` is a module-resolution failure confined to nested configs of an
 /// installed project: an `info`, printed as one closing ` note` line rather than a warning.
-pub fn is_resolution_note(diagnostic: &Diagnostic) -> bool {
+pub(crate) fn is_resolution_note(diagnostic: &Diagnostic) -> bool {
     diagnostic.code == "module_resolution_failed" && diagnostic.severity == Severity::Info
 }

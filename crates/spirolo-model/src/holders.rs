@@ -46,7 +46,7 @@ use crate::flake::hook_of;
 use crate::{Enclosing, Expectation, FlakeNames};
 
 /// A file's enclosing-code ranges and its names.
-pub struct Holders {
+pub(crate) struct Holders {
     /// Each function (or class initialiser) range with the code it is, in walk order, so a
     /// range nested in another comes after it.
     ranges: Vec<(u32, u32, Enclosing)>,
@@ -57,7 +57,7 @@ pub struct Holders {
 impl Holders {
     /// The code the byte at `offset` is written in: the innermost range holding it, or
     /// module scope.
-    pub fn enclosing(&self, offset: u32) -> Enclosing {
+    pub(crate) fn enclosing(&self, offset: u32) -> Enclosing {
         self.ranges
             .iter()
             .filter(|(start, end, _)| *start <= offset && offset < *end)
@@ -67,7 +67,7 @@ impl Holders {
 }
 
 /// Walk `program` and record its enclosing-code ranges, names and expectations.
-pub fn collect(path: &str, source: &str, program: &Program<'_>) -> Holders {
+pub(crate) fn collect(path: &str, source: &str, program: &Program<'_>) -> Holders {
     let mut walker = Walker {
         source,
         current: Enclosing::Module,

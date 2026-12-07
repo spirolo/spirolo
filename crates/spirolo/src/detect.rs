@@ -21,7 +21,7 @@ const DATA_LAYER_CANDIDATES: usize = 6;
 /// The rule severities `init` writes into the `rules` block, in the registry's order: each
 /// rule's name and the severity it carries unless a project overrides it.
 #[derive(Debug)]
-pub struct RuleDefault {
+pub(crate) struct RuleDefault {
     /// The rule's name, as `--rule` and the `rules` block spell it.
     pub name: &'static str,
     /// The severity the rule carries by default, as the config spells it.
@@ -30,7 +30,7 @@ pub struct RuleDefault {
 
 /// What `spirolo init` found in a project.
 #[derive(Debug, Default)]
-pub struct Detection {
+pub(crate) struct Detection {
     /// The package manager the lockfile names, or `None` when there is no lockfile.
     pub package_manager: Option<&'static str>,
     /// The recognised test tools, in a fixed catalogue order, each with its declared version.
@@ -61,7 +61,7 @@ pub struct Detection {
 
 /// A recognised tool and the version its manifest asked for.
 #[derive(Debug)]
-pub struct Tool {
+pub(crate) struct Tool {
     /// The package name, for example `@playwright/test`.
     pub name: String,
     /// The declared version, with a leading range operator stripped for display.
@@ -70,7 +70,7 @@ pub struct Tool {
 
 /// A path alias: the import pattern and the first path it maps to.
 #[derive(Debug)]
-pub struct Alias {
+pub(crate) struct Alias {
     /// The import pattern, for example `@/*`.
     pub pattern: String,
     /// The first target the pattern maps to, for example `./src/*`.
@@ -83,7 +83,7 @@ pub struct Alias {
 /// handler globs come from the model's `handlers`, the URL sources from its folded
 /// constants and exports, the data-layer candidates from the module mocks its test cases
 /// installed. Markdown claims are the one file read here, since docs are not in the model.
-pub fn run(root: &Path, model: &Model) -> Detection {
+pub(crate) fn run(root: &Path, model: &Model) -> Detection {
     Detection {
         package_manager: package_manager(root),
         tools: tools(root),

@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// Everything one file contributed to the model.
-pub struct FileFacts {
+pub(crate) struct FileFacts {
     /// The file's row in the `Module` table. Present whenever the file has a path the
     /// model can spell, even when it could not be read or parsed.
     pub module: Option<Module>,
@@ -54,7 +54,7 @@ impl FileFacts {
 
     /// A file that never reached the parser: a [`ParseStatus::Failed`] row and one
     /// diagnostic saying why.
-    pub fn failed(path: String, language: Language, code: &str, message: String) -> Self {
+    pub(crate) fn failed(path: String, language: Language, code: &str, message: String) -> Self {
         Self {
             diagnostics: vec![Diagnostic {
                 code: code.to_owned(),
@@ -82,7 +82,7 @@ impl FileFacts {
     }
 
     /// A file that contributed nothing yet: every table empty, no module row.
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             module: None,
             test_cases: Vec::new(),
@@ -106,7 +106,7 @@ impl FileFacts {
     /// language marked [`Language::Json`]. A `package.json` that is not JSON is a
     /// `manifest_invalid` diagnostic; any other data file that does not parse is
     /// `parse_failed`, as a module would be.
-    pub fn data(path: &str, source: &str, recognisers: &[&dyn Recogniser]) -> Self {
+    pub(crate) fn data(path: &str, source: &str, recognisers: &[&dyn Recogniser]) -> Self {
         let mut facts = Self::empty();
         if path.rsplit('/').next() == Some("package.json") {
             match crate::manifest::read(path, source) {
@@ -175,7 +175,7 @@ fn is_generated(source: &str) -> bool {
 /// the suite, and dropping it would silently shrink every count downstream. Its
 /// `parse_status` says how much of the row to trust, and one diagnostic carries the
 /// parser's first complaint with its span.
-pub fn extract_file(
+pub(crate) fn extract_file(
     path: &str,
     language: Language,
     source: &str,

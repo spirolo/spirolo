@@ -30,7 +30,7 @@ use crate::{Diagnostic, Each, Model, Severity, TestKind};
 
 /// A countable initializer, captured as an owned tree so it survives the arena.
 #[derive(Debug, Clone)]
-pub enum Size {
+pub(crate) enum Size {
     /// An array or object literal: its items, and the arity of a row when the literal is
     /// an array whose elements are themselves arrays.
     Items(Vec<Item>, Option<u32>),
@@ -44,7 +44,7 @@ pub enum Size {
 
 /// One element of a literal.
 #[derive(Debug, Clone)]
-pub enum Item {
+pub(crate) enum Item {
     /// A plain element or property, with the literal properties it carries when it is an
     /// object literal (so a filter predicate can read them).
     One(Props),
@@ -53,11 +53,11 @@ pub enum Item {
 }
 
 /// The literal-valued properties of an object element, by key.
-pub type Props = Vec<(String, Lit)>;
+pub(crate) type Props = Vec<(String, Lit)>;
 
 /// A literal an element property holds, as far as a predicate needs to know.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Lit {
+pub(crate) enum Lit {
     /// `true` / `false`.
     Bool(bool),
     /// A string or substitution-free template.
@@ -75,7 +75,7 @@ pub enum Lit {
 
 /// A `.filter((c) => …)` predicate over one literal property of each element.
 #[derive(Debug, Clone)]
-pub struct Predicate {
+pub(crate) struct Predicate {
     /// The property the predicate reads (`hard` in `(c) => !c.hard`).
     key: String,
     /// What it asks of the property.
@@ -132,7 +132,7 @@ fn equal(value: &Lit, expected: &Lit) -> Option<bool> {
 }
 
 /// A module-level countable binding, keyed by its dotted path (`ROWS`, `pack.phrases`).
-pub struct RawSize {
+pub(crate) struct RawSize {
     /// `NAME`, or `NAME.key.key` for a literal nested in an object property.
     pub path: String,
     /// Its countable shape.
@@ -141,7 +141,7 @@ pub struct RawSize {
 
 /// Capture every module-level `const` with a countable initializer, including the
 /// literals nested in an object's properties, keyed by dotted path.
-pub fn collect(program: &Program<'_>) -> Vec<RawSize> {
+pub(crate) fn collect(program: &Program<'_>) -> Vec<RawSize> {
     let mut sizes = Vec::new();
     for statement in &program.body {
         match statement {
@@ -200,7 +200,7 @@ fn capture_into(expr: &Expression<'_>, path: &str, sizes: &mut Vec<RawSize>) {
 ///
 /// TypeScript wrappers (`as const`, `satisfies`, `!`) and parentheses are looked through,
 /// since the runtime sees the literal underneath.
-pub fn capture(expr: &Expression<'_>) -> Size {
+pub(crate) fn capture(expr: &Expression<'_>) -> Size {
     match expr.get_inner_expression() {
         Expression::ArrayExpression(array) => {
             let items = array
@@ -406,7 +406,7 @@ fn row_arity(first: Option<&ArrayExpressionElement<'_>>) -> Option<u32> {
 }
 
 /// `a.b.c` as `"a.b.c"`, when every link is a static member on an identifier root.
-pub fn dotted_path(expr: &Expression<'_>) -> Option<String> {
+pub(crate) fn dotted_path(expr: &Expression<'_>) -> Option<String> {
     match expr.get_inner_expression() {
         Expression::Identifier(id) => Some(id.name.as_str().to_owned()),
         Expression::StaticMemberExpression(member) => {
@@ -432,7 +432,7 @@ fn key_name(key: &PropertyKey<'_>) -> Option<String> {
 ///
 /// Runs after resolution, so an import can be followed to the module that declares the
 /// binding. A source that does not lead to a literal leaves the count open.
-pub fn resolve(model: &mut Model, facts: &HashMap<String, FoldFacts>) {
+pub(crate) fn resolve(model: &mut Model, facts: &HashMap<String, FoldFacts>) {
     let specifiers: HashMap<&str, HashMap<&str, &str>> = model
         .modules
         .iter()

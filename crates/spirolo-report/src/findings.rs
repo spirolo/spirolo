@@ -338,7 +338,7 @@ fn write_ordered_findings(
 
 /// The shared human/sidebar tier rank, from [`status::tier`]: proven, advisory, experimental,
 /// then the DROPPED and FAIL rules only `--all` shows.
-pub fn tier(rule: &str) -> u8 {
+pub(crate) fn tier(rule: &str) -> u8 {
     match status::tier(rule) {
         status::Tier::Proven => 0,
         status::Tier::Advisory => 1,
@@ -421,7 +421,7 @@ fn files_word(count: usize) -> String {
 
 /// The rule's status line without its `measured on` list: a header naming thirty corpus
 /// repositories buries the rows under it, and `spirolo explain <rule>` still prints the list.
-pub fn header_status(name: &str) -> String {
+pub(crate) fn header_status(name: &str) -> String {
     let mut status = status::status(name).clone();
     status.measured_on.clear();
     status.line()
@@ -444,7 +444,7 @@ fn write_actions(out: &mut String, name: &str, rows: &[&Finding]) {
 }
 
 /// Group findings by file, sharing the human view's score and path order with the sidebar.
-pub fn ordered_files<'a>(
+pub(crate) fn ordered_files<'a>(
     block: &[&'a Finding],
     ranked: bool,
 ) -> Vec<(&'a String, Vec<&'a Finding>)> {
@@ -765,7 +765,7 @@ pub fn to_check_json(model: &Model, findings: &[Finding]) -> String {
 /// A finding's title path as `{suite_path, title}`, the two fields `spirolo list` gives the
 /// test case, so a consumer joins the two on the same names. The SARIF surface puts the
 /// same object in the result's properties.
-pub fn test_json(test: &TestPath) -> serde_json::Value {
+pub(crate) fn test_json(test: &TestPath) -> serde_json::Value {
     json!({ "suite_path": test.suite_path, "title": test.title })
 }
 
@@ -775,7 +775,7 @@ fn findings_json(findings: &[Finding]) -> Vec<serde_json::Value> {
 }
 
 /// One finding's object in the `findings` array; `explain` prints the same object.
-pub fn finding_json(finding: &Finding) -> serde_json::Value {
+pub(crate) fn finding_json(finding: &Finding) -> serde_json::Value {
     let mut object = json!({
         "rule": finding.rule,
         "rule_status": rule_status(finding.rule),
@@ -821,7 +821,7 @@ pub fn finding_json(finding: &Finding) -> serde_json::Value {
 
 /// The rule's verdict token in the status table (`PASS`, `UNADJUDICATED`, … `DROPPED`), the
 /// `rule_status` every machine format carries beside a finding's rule.
-pub fn rule_status(rule: &str) -> &'static str {
+pub(crate) fn rule_status(rule: &str) -> &'static str {
     status::status(rule).verdict.name()
 }
 
@@ -836,7 +836,7 @@ fn location(finding: &Finding) -> String {
 }
 
 /// The JSON token for an outcome.
-pub const fn outcome_token(outcome: Outcome) -> &'static str {
+pub(crate) const fn outcome_token(outcome: Outcome) -> &'static str {
     match outcome {
         Outcome::Finding => "finding",
         Outcome::CouldNotDecide => "could_not_decide",

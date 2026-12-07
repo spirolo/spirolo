@@ -10,12 +10,12 @@ use oxc_ast::ast::{Argument, Expression, TemplateLiteral};
 use oxc_span::GetSpan;
 use spirolo_model::Each;
 
-pub use crate::countable::{each_from_argument, EMPTY_EACH};
+pub(crate) use crate::countable::{each_from_argument, EMPTY_EACH};
 
 /// A resolved `root.modifier.modifier(…)` callee: the base name and its modifiers in
 /// source order. Everything it holds is a short-lived borrow of the AST or is `Copy`,
 /// so it lives no longer than the call it was read from.
-pub struct Chain<'e> {
+pub(crate) struct Chain<'e> {
     /// The identifier the chain roots in, for example `test` or `it`.
     pub root: &'e str,
     /// The `.name` links, outermost call last, in source order.
@@ -25,7 +25,7 @@ pub struct Chain<'e> {
 /// One `.name` / `.name(args)` / `` .name`tpl` `` link in a chain. The arguments a
 /// `.skipIf` / `.each` carries are reduced here to what a row needs — a condition span
 /// and a table size — so nothing borrows the argument nodes.
-pub struct Modifier<'e> {
+pub(crate) struct Modifier<'e> {
     /// The property name of the link, for example `skip` or `each`.
     pub name: &'e str,
     /// Location of the property name.
@@ -38,7 +38,7 @@ pub struct Modifier<'e> {
 
 /// Resolve a callee expression into its base name and modifiers, or `None` when it is
 /// not rooted in a plain identifier reached only through static member access.
-pub fn resolve_chain<'e>(expr: &'e Expression<'e>) -> Option<Chain<'e>> {
+pub(crate) fn resolve_chain<'e>(expr: &'e Expression<'e>) -> Option<Chain<'e>> {
     match expr.get_inner_expression() {
         Expression::Identifier(id) => Some(Chain {
             root: id.name.as_str(),
@@ -90,7 +90,7 @@ pub fn resolve_chain<'e>(expr: &'e Expression<'e>) -> Option<Chain<'e>> {
 /// A template table (`` it.each`a | b\n1 | 2` ``): rows are the data lines, params the
 /// header columns. Interpolations are counted structurally — the newlines that separate
 /// rows live in the literal text, not in the `${…}` values.
-pub fn each_from_template(template: &TemplateLiteral<'_>) -> Each {
+pub(crate) fn each_from_template(template: &TemplateLiteral<'_>) -> Each {
     let mut text = String::new();
     for (index, quasi) in template.quasis.iter().enumerate() {
         text.push_str(quasi.value.raw.as_str());
@@ -121,7 +121,7 @@ pub fn each_from_template(template: &TemplateLiteral<'_>) -> Each {
 }
 
 /// The title argument, when it is a static string or a substitution-free template.
-pub fn title_of(argument: &Argument<'_>) -> Option<String> {
+pub(crate) fn title_of(argument: &Argument<'_>) -> Option<String> {
     match argument {
         Argument::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
         Argument::TemplateLiteral(template) if template.expressions.is_empty() => template

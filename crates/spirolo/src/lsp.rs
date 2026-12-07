@@ -19,7 +19,7 @@ use spirolo_rules::Finding;
 use crate::{EXIT_ERROR, EXIT_OK};
 
 /// Serve one client over stdio until `exit`.
-pub fn serve(all: bool) -> u8 {
+pub(crate) fn serve(all: bool) -> u8 {
     let (connection, io_threads) = Connection::stdio();
     let capabilities = json!({
         "textDocumentSync": {"openClose": true, "change": 0, "save": {"includeText": false}},

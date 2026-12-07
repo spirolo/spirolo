@@ -58,7 +58,7 @@ use crate::{Diagnostic, Import, Model, Severity};
 /// Returns the resolver, warm with every tsconfig and package it has read, so the later
 /// steps that resolve from the same files — the preset reader, the mock targets — reuse
 /// that cache instead of discovering each directory's config again.
-pub fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceResolver {
+pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceResolver {
     let root = model.root.clone();
     let resolver = WorkspaceResolver::new(&root, manifests);
 
@@ -175,7 +175,7 @@ pub fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceResolver {
 /// the aliased lookup fails on a workspace package's name, the specifier is resolved again
 /// from inside that package, where Node's self-reference applies its `exports` map: the
 /// target the package manager's symlink would give the runner.
-pub struct WorkspaceResolver {
+pub(crate) struct WorkspaceResolver {
     /// oxc with the workspace aliases.
     aliased: Resolver,
     /// The same options and cache without the aliases, for the self-reference retry.
@@ -187,7 +187,7 @@ pub struct WorkspaceResolver {
 
 impl WorkspaceResolver {
     /// A resolver for the project at `root` whose workspace packages are `manifests`.
-    pub fn new(root: &Path, manifests: &[Manifest]) -> Self {
+    pub(crate) fn new(root: &Path, manifests: &[Manifest]) -> Self {
         let options = options(root, manifests);
         let aliased = Resolver::new(options.clone());
         let unaliased = aliased.clone_with_options(ResolveOptions {
@@ -207,7 +207,11 @@ impl WorkspaceResolver {
     }
 
     /// Resolve `specifier` as an import written in `file` would resolve.
-    pub fn resolve_file(&self, file: &Path, specifier: &str) -> Result<Resolution, ResolveError> {
+    pub(crate) fn resolve_file(
+        &self,
+        file: &Path,
+        specifier: &str,
+    ) -> Result<Resolution, ResolveError> {
         let error = match self.aliased.resolve_file(file, specifier) {
             Ok(resolution) => return Ok(resolution),
             Err(error) => error,
@@ -224,7 +228,7 @@ impl WorkspaceResolver {
     }
 
     /// The underlying oxc resolver, warm with every config and package read so far.
-    pub const fn oxc(&self) -> &Resolver {
+    pub(crate) const fn oxc(&self) -> &Resolver {
         &self.aliased
     }
 }
@@ -235,7 +239,7 @@ impl WorkspaceResolver {
 /// judged. A file-wide mock is copied onto every case in the file, so resolutions are
 /// memoised per (file, target) and a broken relative target is reported once per site,
 /// not once per case. Mutates `model` in place; callers sort afterwards.
-pub fn resolve_mocks(model: &mut Model, resolver: &WorkspaceResolver) {
+pub(crate) fn resolve_mocks(model: &mut Model, resolver: &WorkspaceResolver) {
     let root = model.root.clone();
     let mut diagnostics = Vec::new();
     let mut memo: std::collections::HashMap<(String, String), Target> =
@@ -509,7 +513,7 @@ fn is_relative(specifier: &str) -> bool {
 /// Shared with [`crate::presets`], which follows a config's imported preset through the
 /// same resolver the model uses everywhere else, so a preset specifier resolves the way
 /// the runner would resolve it.
-pub fn options(root: &Path, manifests: &[Manifest]) -> ResolveOptions {
+pub(crate) fn options(root: &Path, manifests: &[Manifest]) -> ResolveOptions {
     let mut options = ResolveOptions {
         // Auto discovers the nearest tsconfig/jsconfig from each importing file, so a
         // per-package config in a monorepo applies to that package's files.
