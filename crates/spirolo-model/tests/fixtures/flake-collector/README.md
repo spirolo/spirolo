@@ -1,0 +1,11 @@
+Test files written for `tests/flake_collector.rs`, one area of the flake collector each. Every
+file is a Vitest test file that passes, and type-checks, in a copy of this folder:
+
+```sh
+npm install vitest@4.1.12 typescript@7.0.2 @types/node@22
+npx vitest run
+npx tsc --noEmit --strict --module nodenext --target es2022 --types node *.ts
+```
+
+`clock-forms.test.ts` measures a budget through each form a clock value takes on its way to
+the assertion.
