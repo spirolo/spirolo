@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.1.0-alpha.4 (2026-12-07, advisory alpha)
+
+A fix release. Two reported false positives are gone, one in `dead-skip` and one in
+`fail-closed-setup`, and a run that could not read some files now says so. No rule is
+proven yet.
+
+### Fixes
+
+- `dead-skip`: an issue link written between the opening parenthesis of a skip and its
+  title, where a formatter puts it when it breaks a long call, now counts. A `describe`
+  is read the same way (#57, fixed in #110).
+- `fail-closed-setup`: a Jest setup file written `<rootDir>/jest.setup.js` is now read.
+  `<rootDir>` is the `rootDir` the config sets or, without one, the directory of the
+  config. The safeguards that file provides are no longer reported as missing (#41, fixed
+  in #112).
+- `fail-closed-setup`: a config that lists a setup file by a relative or `<rootDir>` path
+  that Spirolo does not read now gets one *could not decide* row that names the file. It
+  used to get one finding per safeguard, as if the file were empty. A path written
+  without its extension (`./jest.setup`) and a file outside the analysed directory are
+  such files (#41, fixed in #112).
+- `fail-closed-setup`: a setup path through `node_modules` that is not installed
+  (`<rootDir>/node_modules/regenerator-runtime/runtime`) is passed over as a package name
+  is, and the config is judged on its other setup files. It is read when it is installed
+  (#41, fixed in #127).
+- `fail-closed-setup`: in a shared Jest config that a package config `require`s,
+  `rootDir: __dirname` is the directory of the shared file, where Node evaluates it, not
+  the package's. Its `<rootDir>` setup files are read from there. When that directory is
+  outside the analysed one, those files get one *could not decide* row and the rest of
+  the config is judged as usual (#41, fixed in #130).
+- `spirolo check` and the family commands print a warning under the health line when
+  files could not be read: how many, the first three with the reason, and a count of the
+  rest. `spirolo check --agent` prints one `diagnostic` row per such file. Before, a
+  project Spirolo could not read looked like a clean one (#44, first part in #113). The
+  score, the exit code and the markdown, SARIF and annotation formats do not change yet.
+  File names and messages in these lines print control characters, Unicode line
+  separators and bidirectional controls as visible `\u{..}` escapes, so a file name
+  cannot drive the terminal or split a row (#126).
+
+### Measurements
+
+The table embedded in the binary is the one from 0.1.0-alpha.2. It is unchanged.
+
+The two rules this release changes were run again on the public projects of the
+measurement set, as a check that the fixes broke nothing: `fail-closed-setup` with the
+code of this release (main at `01e2a19`), `dead-skip` with main at `cc80877`, whose
+`dead-skip` code is the same. No sampled finding was judged wrong:
+
+| Rule | Sampled | Right | Wrong | Undecided |
+| --- | --- | --- | --- | --- |
+| `dead-skip` | 41 | 39 | 0 | 2 |
+| `fail-closed-setup` | 60 | 51 | 0 | 9 |
+
+These are fresh samples checked by the same checkers as before. They do not replace the
+rows of the table, and no rule changes status.
+
+### Other changes
+
+- The JSON model gains `gates[].setup.unopened`, the setup files a config lists that were
+  not read. It is written only when it is not empty.
+- `pin-project-lite` 0.2.17 was withdrawn from crates.io; the lock file moves to 0.2.19
+  (#108).
+
+### Upgrade
+
+```sh
+npm install -D spirolo@alpha
+```
+
 ## 0.1.0-alpha.3 (2026-11-26, advisory alpha)
 
 A fix release. Four reported false positives are gone, three in `absence-anchor` and one
