@@ -447,6 +447,11 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
     append(&mut gate.collection_roots, part.collection_roots);
     if part.collection_root.is_some() {
         gate.collection_root = part.collection_root;
+        gate.root_dir_outside = false;
+    }
+    if part.root_dir_outside {
+        gate.collection_root = None;
+        gate.root_dir_outside = true;
     }
     append(&mut gate.exclude, part.exclude);
     if !part.module_name_mapper.is_empty() {

@@ -233,16 +233,14 @@ impl Follower<'_> {
                     read_config(self.tool, object, &mut sub);
                     if self.tool == GateTool::Jest && root_dir_is_dirname(object) {
                         // `__dirname` is evaluated in the preset's own file, not in the config
-                        // that imports it.
+                        // that imports it. Outside the root it is no directory the model can
+                        // spell: what the gate collects, and its `<rootDir>` setup files,
+                        // are then unknown, and nothing else about the gate is.
                         sub.collection_root = preset
                             .parent()
                             .and_then(|dir| crate::relative_slash(self.root, dir));
-                        if sub.collection_root.is_none() {
-                            sub.could_not_read(format!(
-                                "preset '{specifier}' ({label}): `rootDir` is outside the \
-                                 analysed directory"
-                            ));
-                        }
+                        sub.root_dir_outside = sub.collection_root.is_none();
+                        sub.selection_unapplied |= sub.root_dir_outside;
                     }
                     merge_into(&mut piece, sub);
                 }

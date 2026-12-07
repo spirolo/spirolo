@@ -2171,15 +2171,15 @@ fn root_dir_dirname_in_a_shared_config_in_a_subdirectory_is_that_subdirectory() 
 
 #[test]
 fn root_dir_dirname_a_package_config_sets_itself_wins_over_the_shared_one() {
-    // The package sets its own `rootDir: __dirname` after spreading the shared config, so
-    // `<rootDir>` is the package, whose `test/setup.js` guards the console.
+    // The package sets its own `rootDir: __dirname` after the shared config, so `<rootDir>`
+    // is the package, whose `test/setup.js` guards the console. The root's does not.
     let root = project("fcs-dirname-package-wins");
     write(&root, "jest.base.js", &dirname_base("test/setup.js"));
     write(&root, "test/setup.js", "// nothing guarded\n");
     write(
         &root,
         "packages/a/jest.config.js",
-        "module.exports = { ...require('../../jest.base.js'), rootDir: __dirname };\n",
+        "module.exports = Object.assign({}, require('../../jest.base.js'), { rootDir: __dirname });\n",
     );
     write(&root, "packages/a/test/setup.js", GUARDING_SETUP);
     write(
@@ -2187,15 +2187,15 @@ fn root_dir_dirname_a_package_config_sets_itself_wins_over_the_shared_one() {
         "packages/a/src/a.test.js",
         "test('a', () => { expect(1).toBe(1); });\n",
     );
-    let found = invariants(&root);
-    assert_eq!(found, Vec::<String>::new(), "{found:?}");
+    let found = findings(&root);
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
 }
 
 #[test]
 fn root_dir_dirname_in_a_shared_config_outside_the_analysed_directory_is_undecided() {
     // Only `app/` is analysed. Its config takes `rootDir: __dirname` from a file above it,
-    // so `<rootDir>` is a directory the reader does not read: the gate is undecided, and
-    // `app/test/setup.js`, which Jest does not load, is not read in its place.
+    // so `<rootDir>/test/setup.js` is a file the reader does not read: one undecided row
+    // names it, and `app/test/setup.js`, which Jest does not load, is not read in its place.
     let root = project("fcs-dirname-base-outside");
     write(&root, "jest.base.js", &dirname_base("test/setup.js"));
     write(
@@ -2212,4 +2212,84 @@ fn root_dir_dirname_in_a_shared_config_outside_the_analysed_directory_is_undecid
     let found = findings(&root.join("app"));
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(
+        found[0]["evidence"],
+        serde_json::json!([{
+            "key": "unread",
+            "value": "setup file '<rootDir>/test/setup.js' was not read",
+        }]),
+    );
+}
+
+#[test]
+fn root_dir_dirname_outside_the_analysed_directory_leaves_the_rest_of_the_gate_decided() {
+    // The shared config above `app/` lists no `<rootDir>` setup file: where rootDir is does
+    // not change what the setup guards, so the gate is judged.
+    let root = project("fcs-dirname-base-outside-no-setup");
+    write(
+        &root,
+        "jest.base.js",
+        "module.exports = { rootDir: __dirname, restoreMocks: true };\n",
+    );
+    write(
+        &root,
+        "app/jest.config.js",
+        "module.exports = require('../jest.base.js');\n",
+    );
+    write(
+        &root,
+        "app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found: Vec<_> = findings(&root.join("app"))
+        .iter()
+        .map(|finding| finding["outcome"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(found, ["finding"], "{found:?}");
+}
+
+#[test]
+fn a_package_root_dir_wins_over_a_shared_config_outside_the_analysed_directory() {
+    // `app/` sets its own `rootDir: __dirname` after the shared config above it, so
+    // `<rootDir>/test/setup.js` is `app/test/setup.js`, which guards the console.
+    let root = project("fcs-dirname-outside-package-wins");
+    write(&root, "jest.base.js", &dirname_base("test/setup.js"));
+    write(
+        &root,
+        "app/jest.config.js",
+        "module.exports = Object.assign({}, require('../jest.base.js'), { rootDir: __dirname });\n",
+    );
+    write(&root, "app/test/setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root.join("app"));
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}
+
+#[test]
+fn a_gate_whose_root_dir_is_outside_the_analysed_directory_is_not_taken_to_collect_nothing() {
+    // `app/tools/jest.config.js` takes `rootDir: __dirname` from a file above `app/`. Jest
+    // collects from there, `app/src` included, so the gate is judged although no test sits
+    // under its own directory.
+    let root = project("fcs-dirname-outside-collects");
+    write(
+        &root,
+        "jest.base.js",
+        "module.exports = { rootDir: __dirname, restoreMocks: true };\n",
+    );
+    write(
+        &root,
+        "app/tools/jest.config.js",
+        "module.exports = require('../../jest.base.js');\n",
+    );
+    write(
+        &root,
+        "app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = invariants(&root.join("app"));
+    assert_eq!(found, ["console-guard"], "{found:?}");
 }
