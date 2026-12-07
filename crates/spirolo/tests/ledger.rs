@@ -420,6 +420,44 @@ fn the_flags_override_the_sidecar() {
     );
 }
 
+/// A `JUnit` report as vitest 4.1.12 writes it (`vitest run --reporter=junit`) for the same
+/// one-test file, with `clock > ticks` passing.
+const JUNIT_REPORT: &str = r#"<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="1" failures="0" errors="0" time="0.002758353">
+    <testsuite name="src/clock.test.ts" timestamp="2026-10-01T08:00:00.137Z" hostname="ci" tests="1" failures="0" errors="0" skipped="0" time="0.002758353">
+        <testcase classname="src/clock.test.ts" name="clock &gt; ticks" time="0.001439541">
+        </testcase>
+    </testsuite>
+</testsuites>
+"#;
+
+#[test]
+fn an_xml_report_is_read_as_junit() {
+    let root = project("junit");
+    write(&root, "reports/junit.xml", JUNIT_REPORT);
+
+    let stdout = ingest(&root, &["reports/junit.xml", "--tree-hash", "aaa111"]);
+
+    let files = run_files(&root);
+    assert_eq!(stdout, format!("{}\n", files[0]));
+    let run = json(&root, &files[0]);
+    assert_eq!(run["report"], "reports/junit.xml");
+    let tests: Vec<_> = run["tests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|test| (&test["file"], &test["title_path"], &test["outcome"]))
+        .collect();
+    assert_eq!(
+        tests,
+        [(
+            &Value::from("src/clock.test.ts"),
+            &serde_json::json!(["clock", "ticks"]),
+            &Value::from("passed")
+        )]
+    );
+}
+
 /// `spirolo flake quarantine <root>`'s output.
 fn quarantine(root: &Path) -> std::process::Output {
     spirolo()
