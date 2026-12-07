@@ -143,13 +143,18 @@ fn hooks_are_rows_of_their_own_and_a_case_is_set_up_by_the_before_hooks_only() {
         [
             (TestKind::Hook, None),
             (TestKind::Hook, None),
+            (TestKind::Hook, None),
+            (TestKind::Hook, None),
             (TestKind::Test, Some("runs between the hooks")),
         ]
     );
     assert_eq!(
-        rows[2].context,
-        [ContextRef::Hook { span: rows[0].span }],
-        "the beforeEach, not the afterEach"
+        rows[4].context,
+        [
+            ContextRef::Hook { span: rows[0].span },
+            ContextRef::Hook { span: rows[1].span },
+        ],
+        "the beforeAll and the beforeEach, not the afterEach or the afterAll"
     );
 }
 
