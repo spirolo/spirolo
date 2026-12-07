@@ -237,6 +237,60 @@ fn a_run_id_for_two_reports_is_refused_and_nothing_is_written() {
     assert_eq!(run_files(&root), Vec::<String>::new());
 }
 
+/// What `spirolo flake ingest <args>` printed on stderr, after checking it exited 2 and
+/// printed nothing on stdout.
+fn ingest_refused(root: &Path, args: &[&str]) -> String {
+    let output = spirolo()
+        .args(["flake", "ingest", "--root"])
+        .arg(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stdout, b"");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn globs_that_match_no_report_are_refused() {
+    let root = project("no-report");
+
+    let stderr = ingest_refused(&root, &["reports/*.json", "--tree-hash", "aaa111"]);
+
+    assert_eq!(
+        stderr,
+        "spirolo flake ingest: no report matches reports/*.json\n"
+    );
+    assert!(!root.join(".spirolo").exists());
+}
+
+/// Every report needs a tree hash before any run file is written: here the first report's
+/// sidecar names one and the second report has no sidecar.
+#[test]
+fn a_report_with_no_tree_hash_is_refused_and_nothing_is_written() {
+    let root = project("no-tree-hash");
+    write(&root, "runs/01/run.json", "{ \"tree_hash\": \"bbb222\" }\n");
+    write(
+        &root,
+        "runs/01/report.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
+    write(
+        &root,
+        "runs/02/report.json",
+        &report(&root, 1_790_848_900_000, "passed"),
+    );
+
+    let stderr = ingest_refused(&root, &["runs/*/report.json"]);
+
+    assert_eq!(
+        stderr,
+        "spirolo flake ingest: runs/02/report.json has no tree hash: pass --tree-hash, or put \
+         a run.json with \"tree_hash\" beside it; spirolo does not ask git\n"
+    );
+    assert_eq!(run_files(&root), Vec::<String>::new());
+}
+
 #[test]
 fn two_reports_without_a_run_id_are_two_runs() {
     let root = project("two-reports");
