@@ -319,14 +319,18 @@ fn attribute(name: &'static str, values: BoxedStrategy<String>) -> impl Strategy
 }
 
 /// A suite's `timestamp`: mostly `YYYY-MM-DDTHH:MM:SS.fffZ` with each field in or out of
-/// its range, the year at times any 64-bit integer.
+/// its range, the year at times any 64-bit integer, the fraction at times holding characters
+/// other than digits, ASCII or not.
 fn timestamp() -> BoxedStrategy<String> {
     let year = prop_oneof![3 => 1969..2101_i64, 1 => any::<i64>()];
     let date = (year, 0..14_u8, 0..33_u8)
         .prop_map(|(year, month, day)| format!("{year:04}-{month:02}-{day:02}"));
     let time = (0..25_u8, 0..61_u8, 0..61_u8)
         .prop_map(|(hour, minute, second)| format!("{hour:02}:{minute:02}:{second:02}"));
-    let fraction = prop::sample::select(&["", ".5", ".123", ".1234567", ".x"][..]);
+    let fraction = prop_oneof![
+        prop::sample::select(&["", ".5", ".123", ".1234567", ".x"][..]).prop_map(str::to_owned),
+        "\\.[0-9xé😀]{0,4}",
+    ];
     let zone = prop::sample::select(&["Z", "", "+01:00"][..]);
     prop_oneof![
         9 => (date, time, fraction, zone)
