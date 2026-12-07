@@ -5,7 +5,8 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0-alpha.3"
 edition = "2021"
-# The oldest Rust that builds the locked dependencies: the oxc crates need 1.98.
+# The oldest Rust that builds the locked dependencies: the oxc crates need 1.98. The platforms
+# workflow (.github/workflows/platforms.yml) builds with the version written here.
 rust-version = "1.98"
 license = "Apache-2.0"
 repository = "https://github.com/spirolo/spirolo"
