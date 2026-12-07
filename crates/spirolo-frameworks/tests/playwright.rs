@@ -138,6 +138,17 @@ fn a_case_carries_the_tags_of_its_tag_option_and_the_at_tokens_of_its_title() {
 }
 
 #[test]
+fn a_case_s_tags_are_sorted_and_each_is_read_once() {
+    // Playwright reports the title's tags first, then the option's: auth and smoke, and
+    // smoke twice for `search @smoke`. The recogniser reads the tags as a sorted set, so a
+    // row does not change when a tag moves between the title and the option.
+    let rows = recognise("tags.spec.ts");
+    let tags = |title| row(&rows, title).tags.clone();
+    assert_eq!(tags("login @auth"), ["@auth", "@smoke"]);
+    assert_eq!(tags("search @smoke"), ["@smoke"]);
+}
+
+#[test]
 fn a_serial_describe_is_a_suite_with_the_serial_mode_and_its_cases_carry_no_modifier() {
     // Playwright runs the suite serially: the first case fails, so it skips the second.
     let rows = recognise("serial.spec.ts");

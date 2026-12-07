@@ -9,3 +9,7 @@ test('settings', { 'tag': '@account' }, async () => {});
 test('email @ home', async () => {});
 
 test('no tags here', async () => {});
+
+test('login @auth', { tag: '@smoke' }, async () => {});
+
+test('search @smoke', { tag: '@smoke' }, async () => {});
