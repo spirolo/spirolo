@@ -1,6 +1,10 @@
 # typos: spelling in hand-written source and docs.
 [files]
+# Read the dot-directories too: .github/, .config/ and .cargo/ hold prose we write.
+ignore-hidden = false
 extend-exclude = [
+  # Git's own store, a directory in a clone and a file in a worktree.
+  ".git",
   # Test fixtures stand in for what other projects and tools write, captured or written for
   # the test (see CONTRIBUTING.md), so their spelling is not ours. Snapshots pin output about them.
   "fixtures/",
