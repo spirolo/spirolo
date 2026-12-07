@@ -99,3 +99,25 @@ fn an_extend_on_anything_but_a_test_defines_no_case() {
         [(TestKind::Test, Some("reads the extended settings"))]
     );
 }
+
+#[test]
+fn a_call_on_a_local_binding_named_test_defines_no_case() {
+    // Vitest runs the file's two tests and nothing else: a `const`, a nested function, a
+    // parameter and a `for … in` key named `test` each shadow the runner's `test`.
+    let rows = recognise("shadowing.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Test, Some("runs a workflow")),
+            (TestKind::Test, Some("checks a slug")),
+        ]
+    );
+}
+
+#[test]
+fn a_case_defined_in_a_for_in_loop_is_read() {
+    // Vitest runs it once per key, `allows the free plan` and `allows the team plan`. Its
+    // title is built from a substitution, so the recogniser reads no title.
+    let rows = recognise("for-in.test.ts");
+    assert_eq!(kinds(&rows), [(TestKind::Test, None)]);
+}
