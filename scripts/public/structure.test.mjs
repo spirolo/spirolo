@@ -50,6 +50,31 @@ test('code in comments, string literals and #[cfg(test)] items is not production
   assert.deepEqual(lines(measureSource(source).fs), [7, 16]);
 });
 
+test('a #[cfg(test)] on a field, a generic item, or inside an item already under #[cfg(test)], hides only what it is written on', () => {
+  const source = [
+    'pub struct Row {',
+    '    #[cfg(test)]',
+    '    pub seen: HashMap<String, u8>,',
+    '    pub file: String,',
+    '    #[cfg(test)]',
+    '    pub fixture_path: String',
+    '}',
+    '#[cfg(test)]',
+    'pub fn helper<A, B>(path: &Path) -> bool { path.exists() }',
+    'pub fn load(path: &Path) -> bool { path.exists() }',
+    '#[cfg(test)]',
+    'mod tests {',
+    '    #[cfg(test)]',
+    '    fn redundant() {}',
+    '}',
+    'pub fn after(path: &Path) -> bool { path.is_file() }',
+  ].join('\n');
+  const { fs, pub, pathFields } = measureSource(source);
+  assert.deepEqual(lines(fs), [10, 16]);
+  assert.deepEqual(lines(pub), [1, 10, 16]);
+  assert.deepEqual(pathFields.map(({ line, text }) => [line, text]), [[4, 'file']]);
+});
+
 test('a file uses oxc when its code names an oxc_ crate in a use or a path', () => {
   const uses = (source) => lines(measureSource(source).oxc);
   assert.deepEqual(uses('use oxc_ast::ast::Program;\nfn f() {}'), [1]);

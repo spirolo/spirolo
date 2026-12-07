@@ -124,16 +124,23 @@ function closing(code, open) {
 }
 
 // The end of the item that starts at `from`: past the `;` that ends it, or past the `}` that
-// closes its first block.
+// closes its first block. An attribute on a field, a variant or a match arm ends at its `,`
+// (one outside generic brackets) or before the bracket that closes the list it is in.
 function itemEnd(code, from) {
   let depth = 0;
+  let generics = 0;
   for (let at = from; at < code.length; at += 1) {
     const char = code[at];
     if ('([{'.includes(char)) depth += 1;
     else if (')]}'.includes(char)) {
       depth -= 1;
+      if (depth < 0) return at;
       if (depth === 0 && char === '}') return at + 1;
-    } else if (char === ';' && depth === 0) return at + 1;
+    } else if (depth > 0) continue;
+    else if (char === ';') return at + 1;
+    else if (char === '<') generics += 1;
+    else if (char === '>' && !'-='.includes(code[at - 1])) generics = Math.max(generics - 1, 0);
+    else if (char === ',' && generics === 0) return at + 1;
   }
   return code.length;
 }
@@ -144,6 +151,8 @@ function production(source) {
   let { code, strings } = lex(source);
   const testModules = [];
   for (const attribute of code.matchAll(/#\[\s*cfg\s*\(\s*test\s*\)\s*\]/g)) {
+    // An attribute inside an item already blanked.
+    if (code[attribute.index] !== '#') continue;
     let start = attribute.index + attribute[0].length;
     for (let next; (next = /^\s*#\[/.exec(code.slice(start)));) start = closing(code, start + next[0].length - 1);
     const end = itemEnd(code, start);
