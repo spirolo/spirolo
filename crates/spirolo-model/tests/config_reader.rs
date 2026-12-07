@@ -135,3 +135,30 @@ fn vitest_mock_resets_read_as_literals_and_a_binding_is_recorded_unread() {
     );
     assert_eq!(gate.unread, ["`clearMocks` is not a boolean literal"]);
 }
+
+#[test]
+fn jest_root_dir_reads_the_configs_own_directory_or_the_root_and_records_any_other_call() {
+    // `jest --showConfig` of this file in `packages/web` gives `rootDir` as that directory
+    // for `__dirname`, the directory Jest runs from for `process.cwd()`, and `packages` for
+    // `root` and `findRoot()`, which the reader would have to run the file to know.
+    let root_dir = |value: &str| {
+        let gate = read(
+            GateTool::Jest,
+            "packages/web/jest.config.js",
+            &format!(
+                "const root = require('path').join(__dirname, '..');\n\
+                 function findRoot() {{ return root; }}\n\
+                 module.exports = {{ rootDir: {value} }};"
+            ),
+        );
+        let unread = gate.unread == ["`rootDir` is not a static project-relative path"];
+        (gate.collection_root, unread)
+    };
+    assert_eq!(
+        root_dir("__dirname"),
+        (Some("packages/web".to_owned()), false)
+    );
+    assert_eq!(root_dir("process.cwd()"), (Some(String::new()), false));
+    assert_eq!(root_dir("findRoot()"), (None, true));
+    assert_eq!(root_dir("root"), (None, true));
+}
