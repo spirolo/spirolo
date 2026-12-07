@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use spirolo_model::{BuildOptions, FlakeGuard, FlakeKind, FlakeSite, Model};
+use spirolo_model::{BuildOptions, FlakeGuard, FlakeKind, FlakeSite, Hook, Model};
 
 /// The flake sites and guards of a project holding one test file, `source`.
 fn facts(name: &str, source: &str) -> (Vec<FlakeSite>, Vec<FlakeGuard>) {
@@ -287,4 +287,31 @@ fn a_filesystem_read_or_a_copy_into_a_temp_dir_writes_nothing_outside_it() {
         .map(|site| (site.span.line, site.writes))
         .collect();
     assert_eq!(io, [(10, false), (11, false), (12, false)]);
+}
+
+#[test]
+fn a_site_in_a_hook_records_the_hook_whether_it_is_bare_or_a_member() {
+    let (sites, _) = facts(
+        "hooks",
+        "import { test } from '@playwright/test'\n\
+         \n\
+         test.beforeEach(async ({ page }) => {\n\
+         \x20 await page.waitForTimeout(500)\n\
+         })\n\
+         test.afterAll(async () => {\n\
+         \x20 console.log(`run ${Math.random()} done`)\n\
+         })\n\
+         \n\
+         test('opens', async ({ page }) => {\n\
+         \x20 await page.goto('/')\n\
+         })\n",
+    );
+    let hooks: Vec<_> = sites
+        .iter()
+        .map(|site| (site.span.line, site.hook))
+        .collect();
+    assert_eq!(
+        hooks,
+        [(4, Some(Hook::BeforeEach)), (7, Some(Hook::AfterAll))]
+    );
 }
