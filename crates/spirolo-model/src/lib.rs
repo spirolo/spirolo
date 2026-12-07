@@ -75,6 +75,7 @@ mod value_less;
 mod walk;
 mod workspace;
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -100,6 +101,14 @@ pub use crate::tables::{
 pub use crate::value_less::ValueLess;
 
 use crate::extract::{extract_file, FileFacts};
+
+/// The largest file the model reads, in bytes: 10 MiB.
+///
+/// A walked file above it is neither read nor parsed; it keeps a failed row and one
+/// `file_too_large` warning. The largest test file measured in public projects was 581 KB
+/// and the largest source file 3.15 MB, while one synthetic bundle of 20 MB took 19 s and
+/// 650 MB to check.
+pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
 /// How to build a model. Every knob has a default that matches what a runner does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,10 +476,11 @@ fn compile_globs(
 /// Read one discovered file from disk and hand it to the extractor, or to the data
 /// reader when the walk marked it as data.
 ///
-/// The three ways a file can fail before the parser sees it — no model spelling for its
-/// path, unreadable, not UTF-8 — each become a diagnostic. The last two keep a
-/// [`ParseStatus::Failed`] row, because a file the runner would try to load is a fact
-/// about the suite even when its contents are not; the first has no path to key a row on.
+/// The four ways a file can fail before the parser sees it (no model spelling for its
+/// path, above [`MAX_FILE_BYTES`], unreadable, not UTF-8) each become a diagnostic. The
+/// last three keep a [`ParseStatus::Failed`] row, because a file the runner would try to
+/// load is a fact about the suite even when its contents are not; the first has no path to
+/// key a row on.
 fn read_file(
     root: &Path,
     path: &Path,
@@ -494,8 +504,9 @@ fn read_file(
         };
     };
 
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
+    let bytes = match read_bounded(path) {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(length)) => return FileFacts::too_large(spelling, language, length),
         Err(error) => {
             return FileFacts::failed(spelling, language, "unreadable_file", error.to_string())
         }
@@ -516,4 +527,24 @@ fn read_file(
             ),
         ),
     }
+}
+
+/// The bytes of `path`, or its length in bytes when that is above [`MAX_FILE_BYTES`]. The
+/// length is compared before anything is read, and the read stops one byte past the limit,
+/// so a file that grew in between is still never held whole.
+fn read_bounded(path: &Path) -> std::io::Result<Result<Vec<u8>, u64>> {
+    let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    if length > MAX_FILE_BYTES {
+        return Ok(Err(length));
+    }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    let read = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if read > MAX_FILE_BYTES {
+        return Ok(Err(file.metadata()?.len().max(read)));
+    }
+    Ok(Ok(bytes))
 }
