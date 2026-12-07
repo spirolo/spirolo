@@ -37,6 +37,12 @@ and ends with `cargo deny check` (advisories, bans, licences and sources, config
 [`deny.toml`](deny.toml)). The required check on a pull request is this one command, so any of
 them failing blocks the merge.
 
+Each pull request also runs [`.github/workflows/platforms.yml`](.github/workflows/platforms.yml),
+which is not a required check: the nextest suite and the doctests on macOS and Windows, and
+`cargo check` with the oldest Rust the workspace declares (`rust-version` in
+[`Cargo.toml`](Cargo.toml), read from that file, so a change to `rust-version` changes the
+version that job builds with).
+
 Output is pinned with [insta](https://insta.rs) snapshots (`snapshots/*.snap` next to the
 tests). `cargo insta test --accept` accepts every changed snapshot, so read each snapshot diff in `git diff`
 before committing it: a snapshot that changed for a reason you cannot name is a bug, not an
