@@ -153,8 +153,8 @@ fn a_case_carries_the_tags_of_its_tag_option_and_the_at_tokens_of_its_title() {
 #[test]
 fn a_case_s_tags_are_sorted_and_each_is_read_once() {
     // Playwright reports the title's tags first, then the option's: auth and smoke, and
-    // smoke twice for `search @smoke`. The recogniser reads the tags as a sorted set, so a
-    // row does not change when a tag moves between the title and the option.
+    // smoke twice for `search @smoke`. The recogniser reads the tags as a sorted set: the
+    // order they are written in and their repeats are left out of the row.
     let rows = recognise("tags.spec.ts");
     let tags = |title| row(&rows, title).tags.clone();
     assert_eq!(tags("login @auth"), ["@auth", "@smoke"]);
