@@ -3,7 +3,9 @@
 //! a reader panic would end the whole run.
 //!
 //! Each input is either random bytes or text written in the reader's format with every value
-//! drawn at random, so that the cases reach past the first parse error.
+//! drawn at random, so that the cases reach past the first parse error. These inputs are damaged
+//! on purpose: most of them are reports no tool would write. The shapes follow the schema each
+//! reader declares and the reports written in this crate's other tests.
 
 use std::fmt;
 
