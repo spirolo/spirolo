@@ -209,3 +209,20 @@ fn a_vitest_setup_file_resolved_from_the_configs_directory_reads_as_a_relative_p
     );
     assert_eq!(gate.setup_files, ["./setup.ts"]);
 }
+
+#[test]
+fn an_include_template_without_substitutions_reads_as_its_text_and_one_with_is_unread() {
+    // Vitest resolves `include` to `test/**/*.test.ts` and `src/**/*.test.ts`; the second
+    // comes from `dir`, which the reader would have to run the file to know.
+    let gate = read(
+        GateTool::Vitest,
+        "vitest.config.ts",
+        "const dir = 'src';\n\
+         export default { test: { include: [`test/**/*.test.ts`, `${dir}/**/*.test.ts`] } };",
+    );
+    assert_eq!(gate.include, ["test/**/*.test.ts"]);
+    assert_eq!(
+        gate.unread,
+        ["an entry of `include` that is not a string literal"]
+    );
+}
