@@ -213,6 +213,11 @@ test('the required check formats, lints, spell-checks, finds unused dependencies
     'cargo machete --with-metadata',
     'cargo deny check',
   ]) assert.ok(runs.includes(gate), `just ci runs: ${gate}`);
+  // `cargo machete --with-metadata` runs a plain `cargo metadata`, which rewrites a stale
+  // Cargo.lock: run before the first `--locked` command, it would let that command pass.
+  const needs = recipes.get('ci').needs;
+  const locked = needs.findIndex(name => recipes.get(name).runs.some(line => line.includes('--locked')));
+  assert.ok(locked >= 0 && locked < needs.indexOf('machete'), 'just ci checks the lockfile before cargo machete');
 
   const { steps } = documents.find(({ name }) => name === 'ci.yml').workflow.jobs.snapshot;
   assert.equal(steps.at(-1).run, 'just ci');
