@@ -15,11 +15,16 @@ fn selected(rank: usize, file: &str, distance: Option<u32>) -> Selected {
     }
 }
 
-/// Two changed files reaching three test files: one changed itself, one a paired file that
-/// failed last and has a median, one two imports away; one changed file no test reaches.
+/// Three changed files: a test file, selected itself; a source that selects its paired test
+/// file, which failed last and has a median, and a test file two imports away; and a source
+/// no test file reaches.
 fn impact() -> Impact {
     Impact {
-        changed: vec!["src/cart.test.ts".to_owned(), "src/price.ts".to_owned()],
+        changed: vec![
+            "src/cart.test.ts".to_owned(),
+            "src/legacy.ts".to_owned(),
+            "src/price.ts".to_owned(),
+        ],
         selected: vec![
             selected(1, "src/cart.test.ts", Some(0)),
             Selected {
@@ -30,7 +35,7 @@ fn impact() -> Impact {
             },
             selected(3, "e2e/checkout.test.ts", Some(2)),
         ],
-        unreached: vec!["src/price.ts".to_owned()],
+        unreached: vec!["src/legacy.ts".to_owned()],
         diagnostics: vec![Diagnostic {
             code: "impact_path_unknown".to_owned(),
             severity: Severity::Warning,
@@ -45,11 +50,11 @@ fn impact() -> Impact {
 fn the_impact_view_lists_each_selected_file_with_its_rank_and_evidence() {
     assert_eq!(
         spirolo_report::render_impact_human(&impact()),
-        "3 test files selected for 2 changed files\n\
+        "3 test files selected for 3 changed files\n\
          1  src/cart.test.ts      changed\n\
          2  src/price.test.ts     paired, last-failed, imports 1, median 40 ms\n\
          3  e2e/checkout.test.ts  imports 2\n\
-         unreached (no test file reaches them):\n  src/price.ts\n\
+         unreached (no test file reaches them):\n  src/legacy.ts\n\
          warning: changed path \"src/gone.ts\" is not a module the model read (impact_path_unknown)\n"
     );
 }
@@ -74,6 +79,7 @@ fn the_impact_document_carries_every_selected_file_in_rank_order_with_sorted_key
         r#"{
   "changed": [
     "src/cart.test.ts",
+    "src/legacy.ts",
     "src/price.ts"
   ],
   "diagnostics": [
@@ -112,7 +118,7 @@ fn the_impact_document_carries_every_selected_file_in_rank_order_with_sorted_key
     }
   ],
   "unreached": [
-    "src/price.ts"
+    "src/legacy.ts"
   ]
 }
 "#
