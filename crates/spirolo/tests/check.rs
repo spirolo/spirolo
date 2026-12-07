@@ -820,6 +820,43 @@ fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
 }
 
 #[test]
+fn a_snapshot_beside_a_file_nested_past_the_limit_is_one_unparsed_sibling_finding() {
+    let root = project("snapshot-beside-a-nested-file");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"devDependencies\": { \"vitest\": \"^3.0.0\" } }\n",
+    );
+    write(
+        &root,
+        "src/deep.test.ts",
+        &nested(
+            "import { it, expect } from 'vitest'\n\
+             it('a', () => { expect(1).toMatchSnapshot() })\n\
+             it('b', () => { expect(2).toMatchSnapshot() })\n\
+             export const a = ",
+            NESTING_LIMIT + 1,
+        ),
+    );
+    write(
+        &root,
+        "src/__snapshots__/deep.test.ts.snap",
+        "// Vitest Snapshot v1\n\nexports[`a 1`] = `1`;\n\nexports[`b 1`] = `2`;\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    let kinds: Vec<&str> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "stale-snapshot")
+        .map(|finding| finding["evidence"][0]["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["unparsed-sibling"], "{:#?}", json["findings"]);
+}
+
+#[test]
 fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
     let root = project("nested-for-every-reader");
     let deep = nested("export default ", PAST_THE_STACK);
