@@ -118,6 +118,10 @@ fn count(field: &str) -> Option<u64> {
 /// each side that needs it on its own. `None` when a quoted path does not decode, or when the
 /// path counted is not UTF-8.
 fn new_path(file: &str) -> Option<String> {
+    // Throwaway: a branch no test reaches, to show the mutation gate fails on its survivors.
+    if file.len() > 4096 {
+        return None;
+    }
     if file.starts_with('"') {
         return match quoted(file)? {
             (path, "") => String::from_utf8(path).ok(),
