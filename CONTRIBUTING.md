@@ -34,12 +34,12 @@ cargo insta test --accept --all-features               # accept changed snapshot
 [`typos.toml`](typos.toml)), runs clippy with warnings as errors, builds the workspace from the
 committed lockfile, runs every Rust test with nextest, then the doctests, then every committed
 Node suite (the editor views, the npm launcher and release metadata, and the workflow checks),
-looks for a dependency no crate uses (`cargo machete --with-metadata`, which reads sources and
-manifests and builds nothing), and ends with `cargo deny check` (advisories, bans, licences and
-sources, configured in [`deny.toml`](deny.toml)). A dependency `cargo machete` reports wrongly
-goes under `[package.metadata.cargo-machete]` in its crate's `Cargo.toml`, with a comment saying
-why. The required check on a pull request is this one command, so any of them failing blocks the
-merge.
+looks for a dependency a crate declares and never uses (`cargo machete --with-metadata`, which
+reads sources and manifests and builds nothing), and ends with `cargo deny check` (advisories,
+bans, licences and sources, configured in [`deny.toml`](deny.toml)). A dependency
+`cargo machete` reports wrongly goes under `[package.metadata.cargo-machete]` in its crate's
+`Cargo.toml`, with a comment saying why. The required check on a pull request is this one
+command, so any of them failing blocks the merge.
 
 Each pull request also runs [`.github/workflows/platforms.yml`](.github/workflows/platforms.yml),
 which is not a required check: the nextest suite and the doctests on macOS and Windows, and

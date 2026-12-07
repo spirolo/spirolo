@@ -14,8 +14,10 @@ typos:
 clippy:
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
-# A dependency no crate uses (reads sources and manifests, builds nothing); a false positive
-# goes under [package.metadata.cargo-machete] in its crate's Cargo.toml, with a comment saying why.
+# A false positive goes under [package.metadata.cargo-machete] in its crate's Cargo.toml, with a
+# comment saying why. The `cargo metadata` it runs rewrites a stale Cargo.lock, so `ci` runs this
+# after the --locked gates.
+# A dependency a crate declares and never uses (reads sources and manifests, builds nothing).
 machete:
     cargo machete --with-metadata
 
