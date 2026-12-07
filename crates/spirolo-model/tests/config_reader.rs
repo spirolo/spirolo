@@ -406,7 +406,8 @@ fn a_presets_named_export_reads_its_local_object_or_the_module_it_re_exports() {
 #[test]
 fn a_config_the_reader_cannot_see_into_is_recorded_with_its_reason() {
     // Each of these resolves under its runner (`jest --showConfig`, Vitest) only by running
-    // the file: a function, a local factory, a wrapper given a function, a spread module.
+    // the file: a function, a local factory given a name, a wrapper given a function, a
+    // spread module.
     let cases = [
         (
             GateTool::Jest,
