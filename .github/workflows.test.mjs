@@ -69,7 +69,11 @@ test('every file attached to the GitHub release is attested before the upload', 
   const attest = publish.steps.findIndex(step => step.uses?.startsWith('actions/attest-build-provenance@'));
   const upload = publish.steps.findIndex(step => step.run?.includes('gh release create'));
   assert.ok(attest >= 0, 'an attest step');
+  assert.ok(upload >= 0, 'a release upload step');
   assert.ok(attest < upload, 'the attest step runs before the release upload');
+  // A skipped or tolerated failure would upload the files unattested.
+  assert.equal(publish.steps[attest].if, undefined, 'the attest step always runs');
+  assert.equal(publish.steps[attest]['continue-on-error'], undefined, 'a failed attestation stops the job');
   // The same glob the upload attaches, so no archive or checksum file goes out unattested.
   assert.equal(publish.steps[attest].with['subject-path'], 'target/rc/*');
   assert.ok(publish.steps[upload].run.trimEnd().endsWith(' target/rc/*'));
