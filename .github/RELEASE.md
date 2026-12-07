@@ -13,8 +13,8 @@ version, a prerelease no longer moves `latest`.
 
 Publication is disabled by default. Setting the repository variable
 `RELEASE_PUBLISH=true` enables the publish job **only in a public repository**.
-That job verifies checksums again, publishes native packages before the launcher,
-attests the build provenance of every staged file (`attestations: write`), and
+That job attests the build provenance of every staged file (`attestations: write`),
+verifies checksums again, publishes native packages before the launcher, and
 creates a GitHub release with all staged files and checksums attached.
 Prerelease tags create prereleases. The package job still performs its dry run
 before the publish job starts. No workflow dispatch or pull request can publish.

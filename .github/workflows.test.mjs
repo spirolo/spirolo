@@ -67,9 +67,12 @@ test('a v tag builds all npm platforms and rehearses before explicitly enabled p
 test('every file attached to the GitHub release is attested before the upload', () => {
   const { publish } = documents.find(({ name }) => name === 'release.yml').workflow.jobs;
   const attest = publish.steps.findIndex(step => step.uses?.startsWith('actions/attest-build-provenance@'));
+  const npm = publish.steps.findIndex(step => step.run === 'node npm/publish.mjs target/rc');
   const upload = publish.steps.findIndex(step => step.run?.includes('gh release create'));
   assert.ok(attest >= 0, 'an attest step');
   assert.ok(upload >= 0, 'a release upload step');
+  // npm versions cannot be republished, so a failed attestation must come before them.
+  assert.ok(attest < npm, 'the attest step runs before the npm publication');
   assert.ok(attest < upload, 'the attest step runs before the release upload');
   // A skipped or tolerated failure would upload the files unattested.
   assert.equal(publish.steps[attest].if, undefined, 'the attest step always runs');
