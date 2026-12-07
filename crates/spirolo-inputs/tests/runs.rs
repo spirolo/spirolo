@@ -6,6 +6,9 @@
 //! documents: vitest's Jest-compatible JSON (`testResults[].assertionResults[]`), vitest's
 //! `junit` reporter (`testsuite`/`testcase`), and Maven Surefire's retry children.
 
+mod damage;
+
+use proptest::prelude::*;
 use spirolo_inputs::{read_junit_xml, read_vitest_json, RunContext, RunTables};
 use spirolo_model::{Diagnostic, JoinedCase, Run, RunOutcome, Severity, Span, TestCase, TestKind};
 
@@ -1579,4 +1582,66 @@ fn a_junit_row_joins_the_test_with_its_file_and_title_path_and_an_unmatched_row_
             ("sits at the top level", Some(&price_case_at(50))),
         ]
     );
+}
+
+// ------------------------------------------------------------ damaged copies
+
+/// Whether a file result `intact` marks as failed outside its tests (status `failed`, a
+/// message of its own) lost that mark in `damaged`: its `status` or `message` key, or its
+/// status, damaged. The file-level row is then lost with no diagnostic (#133), so the
+/// property leaves such a copy out until that is decided.
+fn file_failure_lost(intact: &[u8], damaged: &[u8]) -> bool {
+    let failures = |bytes: &[u8]| -> Vec<bool> {
+        let report = serde_json::from_slice::<serde_json::Value>(bytes).unwrap_or_default();
+        let files = report["testResults"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        files
+            .iter()
+            .map(|file| {
+                file["status"] == "failed"
+                    && file["message"]
+                        .as_str()
+                        .is_some_and(|message| !message.is_empty())
+            })
+            .collect()
+    };
+    failures(intact)
+        .iter()
+        .zip(failures(damaged))
+        .any(|(&intact, damaged)| intact && !damaged)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    /// A copy of a valid vitest JSON report, cut short or with one byte replaced, reads
+    /// without panicking, and yields fewer rows only with a diagnostic the intact report does
+    /// not give. That diagnostic is `run_report_unreadable` only when the copy is not a JSON
+    /// object with a `testResults` array: below that, a record that does not fit is skipped
+    /// alone.
+    #[test]
+    fn a_damaged_vitest_report_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::copies(&[VITEST_JSON, FILE_LEVEL_JSON])
+    ) {
+        prop_assume!(!file_failure_lost(copy.intact.as_bytes(), &copy.bytes));
+        let context = context("report.json");
+        let intact = read_vitest_json(&context, copy.intact.as_bytes(), &[]);
+        let damaged = read_vitest_json(&context, &copy.bytes, &[]);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            damaged.runs.len() >= intact.runs.len() || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            intact.runs.len() - damaged.runs.len(),
+            intact.runs.len()
+        );
+        let document = serde_json::from_slice::<serde_json::Value>(&copy.bytes).is_ok_and(
+            |report| report.get("testResults").is_some_and(serde_json::Value::is_array),
+        );
+        prop_assert!(
+            !document || new.iter().all(|diagnostic| diagnostic.code != "run_report_unreadable"),
+            "a JSON object with a testResults array read as unreadable: {new:?}"
+        );
+    }
 }
