@@ -1,0 +1,70 @@
+//! What the Playwright recogniser reads from a spec file: its cases, suites and hooks, how
+//! each is skipped, the tags it carries and the hooks that set it up. Each input is a spec
+//! file in `fixtures/playwright-recogniser`, and what a test expects of it is what
+//! Playwright 1.65.2 itself lists and reports for that file (see the README there).
+
+use oxc_allocator::Allocator;
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+use spirolo_frameworks::Playwright;
+use spirolo_model::{FileContext, Language, Recogniser, SkipKind, TestCase, TestKind};
+
+/// Run the recogniser over one fixture spec file.
+fn recognise(name: &str) -> Vec<TestCase> {
+    let path = format!(
+        "{}/tests/fixtures/playwright-recogniser/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read_to_string(&path).expect("a fixture spec");
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &source, SourceType::from_path(name).unwrap()).parse();
+    let file = FileContext {
+        path: name,
+        language: Language::TypeScript,
+        source: &source,
+        program: &parsed.program,
+        handler_globs: None,
+    };
+    Playwright.recognise(&file)
+}
+
+/// The row titled `title`.
+fn row<'a>(rows: &'a [TestCase], title: &str) -> &'a TestCase {
+    rows.iter()
+        .find(|row| row.title.as_deref() == Some(title))
+        .unwrap_or_else(|| panic!("a row titled {title}"))
+}
+
+/// Each row's kind and title, in source order.
+fn kinds(rows: &[TestCase]) -> Vec<(TestKind, Option<&str>)> {
+    rows.iter()
+        .map(|row| (row.kind, row.title.as_deref()))
+        .collect()
+}
+
+#[test]
+fn a_skip_fixme_or_fail_definition_is_a_case_carrying_that_modifier() {
+    // Playwright lists all three; reports `skipped` with a `skip` and a `fixme` annotation
+    // for the first two, and expects the third to fail.
+    let rows = recognise("definition-modifiers.spec.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Test, Some("skipped")),
+            (TestKind::Test, Some("broken")),
+            (TestKind::Test, Some("failing")),
+        ]
+    );
+    let skips: Vec<Option<SkipKind>> = rows
+        .iter()
+        .map(|row| row.skip.as_ref().map(|skip| skip.kind))
+        .collect();
+    assert_eq!(
+        skips,
+        [
+            Some(SkipKind::Skip),
+            Some(SkipKind::Fixme),
+            Some(SkipKind::Fails)
+        ]
+    );
+}
