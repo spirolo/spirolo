@@ -264,3 +264,57 @@ fn a_sidecar_gives_the_tree_hash_and_its_homes_make_the_report_name_the_runner_h
         ]
     );
 }
+
+/// `spirolo flake quarantine <root>`'s output.
+fn quarantine(root: &Path) -> std::process::Output {
+    spirolo()
+        .args(["flake", "quarantine"])
+        .arg(root)
+        .output()
+        .unwrap()
+}
+
+/// Ingest one report per `(tree hash, started, status)` run of `clock > ticks`.
+fn ingest_runs(root: &Path, runs: &[(&str, u64, &str)]) {
+    for (index, (tree_hash, started, status)) in runs.iter().enumerate() {
+        let name = format!("reports/run-{index}.json");
+        write(root, &name, &report(root, *started, status));
+        ingest(root, &[&name, "--tree-hash", tree_hash]);
+    }
+}
+
+#[test]
+fn quarantine_writes_the_flake_the_run_files_show_with_its_counts() {
+    let root = project("quarantine");
+    ingest_runs(
+        &root,
+        &[
+            ("aaa111", 1_790_848_800_000, "passed"),
+            ("aaa111", 1_790_848_900_000, "failed"),
+            ("aaa111", 1_790_849_000_000, "passed"),
+        ],
+    );
+
+    let output = quarantine(&root);
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b".spirolo/quarantine.json\n");
+    assert_eq!(
+        json(&root, ".spirolo/quarantine.json"),
+        serde_json::json!({
+            "version": 1,
+            "entries": [{
+                "file": "src/clock.test.ts",
+                "test": ["clock", "ticks"],
+                "tree_hash_first_seen": "aaa111",
+                "added": "ledger",
+                "evidence": [{ "tree_hash": "aaa111", "passed": 2, "failed": 1 }],
+            }],
+        })
+    );
+}
