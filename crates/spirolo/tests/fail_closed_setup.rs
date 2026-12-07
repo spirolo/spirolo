@@ -2293,3 +2293,27 @@ fn a_gate_whose_root_dir_is_outside_the_analysed_directory_is_not_taken_to_colle
     let found = invariants(&root.join("app"));
     assert_eq!(found, ["console-guard"], "{found:?}");
 }
+
+#[test]
+fn a_package_root_dir_over_an_outside_shared_config_leaves_collection_known() {
+    // `app/fixture` sets its own rootDir after a shared config above `app/`, and holds no
+    // test: the gate collects nothing and is silent, as without the shared config.
+    let root = project("fcs-dirname-outside-package-collects-nothing");
+    write(
+        &root,
+        "jest.base.js",
+        "module.exports = { rootDir: __dirname, restoreMocks: true };\n",
+    );
+    write(
+        &root,
+        "app/fixture/jest.config.js",
+        "module.exports = Object.assign({}, require('../../jest.base.js'), { rootDir: __dirname });\n",
+    );
+    write(
+        &root,
+        "app/src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root.join("app"));
+    assert_eq!(found, Vec::<Value>::new(), "{found:#?}");
+}

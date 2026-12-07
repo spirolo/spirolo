@@ -91,6 +91,9 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         let own = std::mem::replace(gate, inherited);
         let imports = own.preset_imports.clone();
         merge_into(gate, own);
+        // A rootDir outside the root that the kit does not replace leaves what the gate
+        // collects unknown.
+        gate.selection_unapplied |= gate.root_dir_outside;
         gate.preset_imports = imports;
         gate.preset_chain = follower.chain;
     }
@@ -240,7 +243,6 @@ impl Follower<'_> {
                             .parent()
                             .and_then(|dir| crate::relative_slash(self.root, dir));
                         sub.root_dir_outside = sub.collection_root.is_none();
-                        sub.selection_unapplied |= sub.root_dir_outside;
                     }
                     merge_into(&mut piece, sub);
                 }
