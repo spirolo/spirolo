@@ -90,6 +90,15 @@ pub fn analyze(model: &mut Model, module_resolver: &crate::resolve::WorkspaceRes
             let Some(named) = SetupPath::of(&root, gate, spelling) else {
                 continue;
             };
+            // A `<rootDir>` file under a rootDir outside the root is not read, and no file
+            // inside it is read in its place. It is undecided even when a preset lists it,
+            // since the reader knows exactly which file it cannot see.
+            if named.root_dir_outside {
+                if named.by_path && !gate.opaque {
+                    invariants.unopened.push(spelling.clone());
+                }
+                continue;
+            }
             // Only files under the root are read.
             let read = crate::relative_slash(&root, &named.file).and_then(|relative| {
                 let source = std::fs::read_to_string(&named.file).ok()?;
@@ -179,6 +188,9 @@ struct SetupPath {
     /// through `node_modules` (`<rootDir>/node_modules/regenerator-runtime/runtime`): that
     /// is a module of a dependency, which Jest completes and which may not be installed.
     by_path: bool,
+    /// Whether the spelling is a `<rootDir>` path and the gate's rootDir is outside the
+    /// root ([`crate::Gate::root_dir_outside`]): `file` is then no file to open.
+    root_dir_outside: bool,
 }
 
 impl SetupPath {
@@ -201,12 +213,14 @@ impl SetupPath {
                 // `.config/setup.ts` starts with a dot and is a plain path.
                 by_path: (spelling.starts_with("./") || spelling.starts_with("../"))
                     && !through_node_modules(spelling),
+                root_dir_outside: false,
             });
         }
         if spelling.starts_with('/') {
             return Some(Self {
                 file: PathBuf::from(spelling),
                 by_path: false,
+                root_dir_outside: false,
             });
         }
         if gate.tool == GateTool::Jest {
@@ -218,6 +232,7 @@ impl SetupPath {
                 return Some(Self {
                     file: normalise(&base.join(rest.trim_start_matches('/'))),
                     by_path: !through_node_modules(rest),
+                    root_dir_outside: gate.root_dir_outside,
                 });
             }
         }
@@ -227,6 +242,7 @@ impl SetupPath {
         plain.contains('/').then(|| Self {
             file: normalise(&root.join(plain)),
             by_path: false,
+            root_dir_outside: false,
         })
     }
 }
