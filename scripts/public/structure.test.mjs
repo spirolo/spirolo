@@ -200,11 +200,12 @@ const rules = {
   'crates/spirolo-rules/src/lib.rs': 'struct DeadSkip;\nimpl Rule for DeadSkip { fn name(&self) -> &\'static str { "dead-skip" } }\n',
 };
 
-test('the production code of a crate is its src/ files, without tests/ and without a file a #[cfg(test)] mod declares', () => {
+test('the production code of a crate is its src/ files, without tests/ and without a file a #[cfg(test)] mod declares, whatever its visibility and other attributes', () => {
   const { crates, sourceFiles } = workspace({
     ...rules,
     'crates/spirolo-model/Cargo.toml': manifest('spirolo-model'),
-    'crates/spirolo-model/src/lib.rs': 'pub mod load;\n#[cfg(test)]\nmod support;\n',
+    'crates/spirolo-model/src/lib.rs': 'pub mod load;\n#[cfg(test)]\nmod support;\n#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod fixtures;\n',
+    'crates/spirolo-model/src/fixtures.rs': 'pub fn fixture() { std::fs::read("b").unwrap(); }\n',
     'crates/spirolo-model/src/load.rs': 'pub fn load(path: &Path) -> String {\n    std::fs::read_to_string(path).unwrap()\n}\n',
     'crates/spirolo-model/src/support.rs': 'pub fn fixture() { std::fs::read("a").unwrap(); }\n',
     'crates/spirolo-model/src/support/deep.rs': 'pub fn deeper() { std::fs::read("a").unwrap(); }\n',
@@ -241,6 +242,7 @@ test('an external normal dependency is one cargo metadata lists as normal and no
       'regex = { version = "1", optional = true }',
       "[target.'cfg(unix)'.dependencies]",
       'libc = "0.2"',
+      'serde = { version = "1", features = ["std"] }',
       '[dev-dependencies]',
       'insta = "1"',
       '[build-dependencies]',
@@ -296,13 +298,17 @@ test('a number that rose fails with its crate, the number, and the sites in each
   ].join('\n')]);
 });
 
-test('a number that fell fails and says to lower the baseline, so the gain is kept', () => {
+test('a number that fell, or a crate that is gone, fails and says to lower the baseline, so the gain is kept', () => {
   const baseline = measurement(config, status).crates;
   assert.deepEqual(compare(baseline, measurement(config)), [
     'spirolo-rules: filesystem call sites fell from 2 to 1: lower the baseline in this pull request, so the gain is kept: '
       + 'write the baseline (node scripts/public/structure.mjs write).',
   ]);
   assert.deepEqual(compare(baseline, measurement(status, config)), []);
+  assert.deepEqual(compare({ 'spirolo-old': baseline['spirolo-rules'] }, { crates: {}, sites: {} }), [
+    'spirolo-old: filesystem call sites fell from 2 to 0: lower the baseline in this pull request, so the gain is kept: '
+      + 'write the baseline (node scripts/public/structure.mjs write).',
+  ]);
 });
 
 test('a rise in a number without line sites names each dependency or file that rose', () => {
