@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use spirolo_model::{BuildOptions, FlakeKind, FlakeSite, FlakeSource, Model};
+use spirolo_model::{BuildOptions, FlakeKind, FlakeSite, FlakeSource, Hook, Model};
 
 /// The model of the fixture folder.
 fn model() -> Model {
@@ -223,5 +223,35 @@ fn a_site_in_a_hook_is_undecided_only_where_a_declared_function_registers_the_ho
         .into_iter()
         .map(|site| (site.span.line, site.decided))
         .collect();
-    assert_eq!(decided, [(12, false), (22, true), (36, false), (41, false)]);
+    assert_eq!(
+        decided,
+        [
+            (12, false),
+            (22, true),
+            (36, false),
+            (41, false),
+            (56, true),
+            (63, true)
+        ]
+    );
+}
+
+#[test]
+fn a_hook_function_is_declared_at_module_scope_and_a_test_s_function_of_its_name_is_not() {
+    let hooks: Vec<(u32, Option<Hook>)> = sites("hooks.test.ts", FlakeKind::MissingRestore)
+        .into_iter()
+        .map(|site| (site.span.line, site.hook))
+        .collect();
+    let before_each = Some(Hook::BeforeEach);
+    assert_eq!(
+        hooks,
+        [
+            (12, before_each),
+            (22, before_each),
+            (36, before_each),
+            (41, before_each),
+            (56, before_each),
+            (63, None)
+        ]
+    );
 }

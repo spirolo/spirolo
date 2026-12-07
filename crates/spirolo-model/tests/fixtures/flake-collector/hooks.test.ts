@@ -51,3 +51,17 @@ describe('plain output', () => {
     expect(process.env.NO_COLOR).toBe('1')
   })
 })
+
+function stubTimeZone(): void {
+  vi.stubEnv('TZ', 'UTC')
+}
+
+beforeEach(stubTimeZone)
+
+test('a function of a test named like a hook function is no hook', () => {
+  function stubTimeZone(): void {
+    vi.stubEnv('TZ', 'Europe/Zurich')
+  }
+  stubTimeZone()
+  expect(process.env.TZ).toBe('Europe/Zurich')
+})
