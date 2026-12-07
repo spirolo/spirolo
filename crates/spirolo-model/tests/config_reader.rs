@@ -330,3 +330,26 @@ fn only_an_assignment_to_module_exports_is_a_commonjs_export() {
     );
     assert_eq!(gate.include, ["**/*.spec.js"]);
 }
+
+#[test]
+fn a_default_export_naming_an_exported_const_reads_that_consts_object() {
+    // Vitest resolves `include` and `setupFiles` from `config`; `path` is the only import,
+    // and it binds another name.
+    let gate = read(
+        GateTool::Vitest,
+        "vitest.config.ts",
+        "import path from 'node:path';
+         export const config = {
+           test: { include: ['src/**/*.test.ts'], setupFiles: [path.resolve(__dirname, 'setup.ts')] },
+         };
+         export default config;",
+    );
+    assert!(gate.preset_imports.is_empty());
+    assert_eq!(
+        (gate.include, gate.setup_files),
+        (
+            vec!["src/**/*.test.ts".to_owned()],
+            vec!["./setup.ts".to_owned()]
+        )
+    );
+}
