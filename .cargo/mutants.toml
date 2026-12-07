@@ -1,3 +1,7 @@
 # cargo-mutants: skip the binary entry point and the bench harness.
 exclude_globs = ["crates/spirolo/src/main.rs", "crates/spirolo-bench/**"]
+# Applies only to a run that measures a baseline, such as a local `cargo mutants`: each
+# mutant's timeout is this multiple of the baseline's test time. The CI runs
+# (.github/workflows/mutants.yml weekly, mutants-diff.yml on pull requests) pass
+# `--baseline=skip --timeout 120`, so it has no effect there.
 timeout_multiplier = 3.0
