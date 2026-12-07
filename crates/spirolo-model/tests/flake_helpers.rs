@@ -372,3 +372,31 @@ fn fake_timers_of_another_library_than_the_runner_are_no_missing_restore() {
         []
     );
 }
+
+#[test]
+fn hrtime_bigint_reads_the_clock_and_another_process_method_does_not() {
+    let (sites, _) = facts(
+        "hrtime-bigint",
+        "import { expect, test } from 'vitest'\n\
+         \n\
+         test('allocates fast and small', () => {\n\
+         \x20 const start = process.hrtime.bigint()\n\
+         \x20 const before = process.memoryUsage.rss()\n\
+         \x20 const buffer = Buffer.alloc(1024)\n\
+         \x20 expect(process.hrtime.bigint() - start).toBeLessThan(1_000_000_000n)\n\
+         \x20 expect(process.memoryUsage.rss() - before).toBeLessThan(64 * 1024 * 1024)\n\
+         \x20 expect(buffer).toHaveLength(1024)\n\
+         })\n",
+    );
+    let clocks: Vec<_> = sites
+        .iter()
+        .map(|site| (site.kind, site.span.line, site.what.as_str()))
+        .collect();
+    assert_eq!(
+        clocks,
+        [
+            (FlakeKind::WallClock, 4, "process.hrtime.bigint()"),
+            (FlakeKind::WallClock, 7, "process.hrtime.bigint()"),
+        ]
+    );
+}
