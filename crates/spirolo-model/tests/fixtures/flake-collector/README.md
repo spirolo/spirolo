@@ -1,9 +1,12 @@
 Test files written for `tests/flake_collector.rs`, one area of the flake collector each. Every
-file is a Vitest test file that passes, and type-checks, in a copy of this folder:
+file passes under its runner, and type-checks, in a copy of this folder: the `.test.ts` files
+under Vitest, `clock.spec.ts` under Playwright (in Chromium).
 
 ```sh
-npm install vitest@4.1.12 typescript@7.0.2 @types/node@22 @faker-js/faker@10.6.0
-npx vitest run
+npm install vitest@4.1.12 @playwright/test@1.65.2 typescript@7.0.2 @types/node@22 @faker-js/faker@10.6.0
+npx playwright install --only-shell chromium
+npx vitest run --exclude clock.spec.ts
+npx playwright test clock.spec.ts
 npx tsc --noEmit --strict --module esnext --moduleResolution bundler --target es2022 --types node *.ts
 ```
 
@@ -22,3 +25,7 @@ off an object, constructed by a `URL` subclass, and copied into a temporary dire
 
 `promises.test.ts` starts a dynamic import nobody waits for, and a load whose rejection a
 `.catch` handles before its `.then`.
+
+`restores.test.ts` installs doubles through `vi` and puts them back, and calls methods of the
+same names on an object that only records them. `mocks.test.ts` mocks `node:fs` and
+`node:path`. `clock.spec.ts` installs and fixes a page's clock.

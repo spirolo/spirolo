@@ -143,3 +143,69 @@ fn a_dynamic_import_is_dropped_and_a_chain_handled_before_its_then_is_not() {
         [(14, "import('node:os')".to_owned())]
     );
 }
+
+#[test]
+fn a_runner_install_names_what_it_replaces_and_only_the_runner_s_calls_put_it_back() {
+    let installs: Vec<(u32, FlakeSource, Option<String>)> =
+        sites("restores.test.ts", FlakeKind::MissingRestore)
+            .into_iter()
+            .map(|site| (site.span.line, site.source, site.target))
+            .collect();
+    assert_eq!(
+        installs,
+        [
+            (48, FlakeSource::GlobalStub, Some("fetch".to_owned())),
+            (49, FlakeSource::EnvStub, None),
+            (57, FlakeSource::Spy, None),
+            (60, FlakeSource::FakeTimers, None),
+            (63, FlakeSource::GlobalStub, Some("crypto".to_owned())),
+        ]
+    );
+    let guards: Vec<(u32, Vec<FlakeSource>, Option<String>)> = model()
+        .flake_guards
+        .into_iter()
+        .filter(|guard| guard.file == "restores.test.ts")
+        .map(|guard| (guard.span.line, guard.covers, guard.target))
+        .collect();
+    assert_eq!(
+        guards,
+        [
+            (43, vec![FlakeSource::GlobalStub], Some("fetch".to_owned())),
+            (44, vec![FlakeSource::EnvStub], None),
+            (59, vec![FlakeSource::Spy], None),
+            (60, vec![FlakeSource::Clock, FlakeSource::Timer], None),
+            (61, vec![FlakeSource::Clock], None),
+            (62, vec![FlakeSource::FakeTimers], None),
+            (63, vec![FlakeSource::Crypto], None),
+            (64, vec![FlakeSource::GlobalStub], None),
+            (65, vec![FlakeSource::Spy], None),
+        ]
+    );
+}
+
+#[test]
+fn a_page_clock_install_or_fixed_time_is_a_clock_guard() {
+    assert_eq!(
+        guards("clock.spec.ts"),
+        [
+            (
+                4,
+                "page.clock.install({ time: new Date('2024-02-02T08:00:00') }…".to_owned(),
+                vec![FlakeSource::Clock, FlakeSource::Timer]
+            ),
+            (
+                5,
+                "page.clock.setFixedTime(new Date('2024-02-02T10:00:00'))".to_owned(),
+                vec![FlakeSource::Clock]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_runner_mock_of_the_file_system_is_a_guard_and_one_of_another_module_is_not() {
+    assert_eq!(
+        guards("mocks.test.ts"),
+        [(5, "vi.mock('node:fs')".to_owned(), vec![FlakeSource::Fs])]
+    );
+}
