@@ -226,3 +226,32 @@ fn an_include_template_without_substitutions_reads_as_its_text_and_one_with_is_u
         ["an entry of `include` that is not a string literal"]
     );
 }
+
+#[test]
+fn a_jest_module_name_mapper_reads_each_pattern_with_its_paths_as_written() {
+    // `jest --showConfig` gives the same patterns and paths in the same order, with
+    // `<rootDir>` replaced by the directory, which the reader keeps as written.
+    let gate = read(
+        GateTool::Jest,
+        "jest.config.js",
+        r"module.exports = {
+            moduleNameMapper: {
+              '^@/(.*)$': '<rootDir>/src/$1',
+              '\\.css$': ['identity-obj-proxy', '<rootDir>/style-stub.js'],
+            },
+          };",
+    );
+    assert_eq!(
+        gate.module_name_mapper,
+        [
+            ("^@/(.*)$".to_owned(), vec!["<rootDir>/src/$1".to_owned()]),
+            (
+                r"\.css$".to_owned(),
+                vec![
+                    "identity-obj-proxy".to_owned(),
+                    "<rootDir>/style-stub.js".to_owned()
+                ]
+            ),
+        ]
+    );
+}
