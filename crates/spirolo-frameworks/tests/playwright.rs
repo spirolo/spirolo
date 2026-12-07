@@ -125,6 +125,19 @@ fn a_case_body_that_calls_two_modifiers_carries_the_first() {
 }
 
 #[test]
+fn a_modifier_called_in_a_describe_body_annotates_the_suite() {
+    // Playwright reports the suite's one case skipped, with the reason the suite gives,
+    // and runs the case outside it.
+    let rows = recognise("suite-scope.spec.ts");
+    let skip = row(&rows, "admin").skip.as_ref().expect("an annotation");
+    assert_eq!(
+        (skip.kind, skip.condition.as_deref(), skip.reason.as_deref()),
+        (SkipKind::Skip, Some("true"), Some("needs an admin account"))
+    );
+    assert_eq!(row(&rows, "opens the home page").skip, None);
+}
+
+#[test]
 fn a_case_carries_the_tags_of_its_tag_option_and_the_at_tokens_of_its_title() {
     // Playwright's JSON report gives the same tags without their `@`: smoke, payments and
     // slow; account twice; none for a lone `@` or a title without one.
@@ -197,6 +210,22 @@ fn hooks_are_rows_of_their_own_and_a_case_is_set_up_by_the_before_hooks_only() {
         ],
         "the beforeAll and the beforeEach, not the afterEach or the afterAll"
     );
+}
+
+#[test]
+fn a_before_hook_in_a_describe_sets_up_the_cases_of_that_suite_only() {
+    // Playwright runs the suite's `beforeEach` before `lists users` and not before the
+    // case outside the suite.
+    let rows = recognise("suite-scope.spec.ts");
+    let hook = rows
+        .iter()
+        .find(|row| row.kind == TestKind::Hook)
+        .expect("the suite's beforeEach");
+    assert_eq!(
+        row(&rows, "lists users").context,
+        [ContextRef::Hook { span: hook.span }]
+    );
+    assert_eq!(row(&rows, "opens the home page").context, []);
 }
 
 #[test]
