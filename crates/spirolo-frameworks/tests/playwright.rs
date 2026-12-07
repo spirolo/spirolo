@@ -170,3 +170,21 @@ fn an_extend_on_anything_but_a_test_root_defines_no_root() {
     let rows = recognise("other-extend.spec.ts");
     assert_eq!(kinds(&rows), [(TestKind::Test, Some("parses a user"))]);
 }
+
+#[test]
+fn a_case_inside_a_function_callback_a_block_or_a_for_of_loop_is_read() {
+    // Playwright lists four tests: one in the function-written suite, one in the block, and
+    // one per page, two in all, from the loop's single definition.
+    let rows = recognise("nesting.spec.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Suite, Some("written as a function")),
+            (TestKind::Test, Some("inside a function")),
+            (TestKind::Test, Some("inside a block")),
+            (TestKind::Test, None),
+        ]
+    );
+    let looped: Vec<Option<u32>> = rows[3].loops.iter().map(|each| each.cases).collect();
+    assert_eq!(looped, [Some(2)], "defined once per page");
+}
