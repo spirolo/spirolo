@@ -38,12 +38,20 @@ fn each_bidirectional_control_is_written_as_a_visible_escape() {
 }
 
 #[test]
+fn each_unicode_line_separator_is_written_as_a_visible_escape() {
+    // Python's `str.splitlines()` and JavaScript's `/m` end a line at both, so one agent row
+    // would read as several.
+    assert_eq!(escape_controls("a\u{2028}b"), "a\\u{2028}b");
+    assert_eq!(escape_controls("a\u{2029}b"), "a\\u{2029}b");
+}
+
+#[test]
 fn printable_text_passes_unchanged() {
-    // Accents, arrows and the neighbours of both bidirectional ranges print as they are;
+    // Accents, arrows and the neighbours of the escaped ranges print as they are;
     // a backslash is not doubled, so a title quoted earlier with `{:?}` reads the same.
     for text in [
         "café → done",
-        "\u{2029}\u{2065}\u{206a}\u{202f}",
+        "\u{2027}\u{2065}\u{206a}\u{202f}",
         "a \"quoted\\n\" title",
     ] {
         assert_eq!(escape_controls(text), text);
