@@ -1,8 +1,10 @@
-// The weekly mutation run (.github/workflows/mutants.yml).
+// The weekly mutation run (.github/workflows/mutants.yml) and the run on the lines a pull
+// request changes (.github/workflows/mutants-diff.yml).
 //
 //   CRATE=<crate or empty> node scripts/public/mutants.mjs plan
 //   node scripts/public/mutants.mjs run <title> -- cargo mutants ...
 //   CRATE=<crate or empty> node scripts/public/mutants.mjs totals <directory>
+//   node scripts/public/mutants.mjs survivors <directory>
 //
 // `plan` prints the job matrix as a `matrix=` line for $GITHUB_OUTPUT: one row per shard.
 // `run` executes cargo-mutants, appends the counts it left in mutants.out/outcomes.json to
@@ -12,8 +14,10 @@
 // one job-summary row per crate. It fails when a shard did not finish, and when a survivor
 // (missed.txt or timeout.txt) in the gated scope is not on its crate's list in
 // mutants/accepted; a listed survivor that no longer appears is reported as stale.
+// `survivors` judges the one mutants.out of an in-diff run: every survivor, in any crate,
+// fails unless its crate's list accepts it.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Shards per mutated crate, about 120 mutants each. Measured on the first full run
@@ -71,6 +75,10 @@ function outcome(command) {
   if (!MEASURED.has(status)) {
     return { failure: `cargo-mutants exited ${status}: ${NOT_MEASURED.get(status) ?? 'unknown exit status'}.` };
   }
+  // Given --in-diff, cargo-mutants 27.1.0 exits 0 before writing mutants.out when the diff is
+  // empty, changes no Rust file, or changes no Rust line it can mutate (src/in_diff.rs).
+  const inDiff = command.some((argument) => argument === '--in-diff' || argument.startsWith('--in-diff='));
+  if (inDiff && status === 0 && !existsSync('mutants.out')) return { unchanged: true };
   let counts;
   try {
     counts = JSON.parse(readFileSync('mutants.out/outcomes.json', 'utf8'));
@@ -91,8 +99,9 @@ function unmeasured(counts) {
 }
 
 function run(title, command) {
-  const { failure, status, counts } = outcome(command);
-  const lines = failure ? [`Not measured. ${failure}`] : [
+  const { failure, unchanged, status, counts } = outcome(command);
+  const lines = failure ? [`Not measured. ${failure}`]
+    : unchanged ? ['No mutable Rust line: the diff changes no line cargo-mutants can mutate.'] : [
     '| Tested | Caught | Missed | Unviable | Timeout |',
     '| ---: | ---: | ---: | ---: | ---: |',
     `| ${counts.total_mutants} | ${counts.caught} | ${counts.missed} | ${counts.unviable} | ${counts.timeout} |`,
@@ -106,7 +115,9 @@ const COUNTS = ['total_mutants', 'caught', 'missed', 'unviable', 'timeout'];
 
 function totals(directory, only) {
   const rows = [];
-  const { accepted, unreadable } = acceptedLists([...new Set(shardPlan(only).map(({ crate }) => crate))]);
+  // Every list is read, gated or not: the run on a pull request's lines accepts from each.
+  const { accepted, unreadable } = acceptedLists([...new Set(shardPlan(only).map(({ crate }) => crate))]
+    .filter((crate) => existsSync(`mutants/accepted/${crate}.txt`)));
   const unaccepted = [];
   const survived = new Set();
   for (const { crate, shard, shards } of shardPlan(only)) {
@@ -125,9 +136,8 @@ function totals(directory, only) {
     row.counts = row.counts.map((sum, index) => sum + counts[COUNTS[index]]);
     for (const kind of ['missed', 'timeout']) {
       for (const line of readFileSync(`${shardDirectory}/${kind}.txt`, 'utf8').split('\n').filter(Boolean)) {
-        if (!gated(crate, line)) continue;
-        if (accepted.get(crate).has(key(line))) survived.add(`${crate} ${key(line)}`);
-        else unaccepted.push(`- ${crate}: \`${line}\` (${kind})`);
+        if (accepted.get(crate)?.has(key(line))) survived.add(`${crate} ${key(line)}`);
+        else if (gated(crate, line)) unaccepted.push(`- ${crate}: \`${line}\` (${kind})`);
       }
     }
   }
@@ -154,12 +164,12 @@ function totals(directory, only) {
     unaccepted.join('\n'));
   }
   if (unreadable.length) {
-    failures.push('Unreadable list: each line of mutants/accepted is `<file>: <description> # <reason>`.', unreadable.join('\n'));
+    failures.push(UNREADABLE, unreadable.join('\n'));
   }
   const failure = failures.join('\n\n');
   if (failure) lines.push('', failure);
   // Only a crate whose every shard reported can say that a listed survivor is gone.
-  const stale = rows.filter((row) => Object.hasOwn(GATED, row.crate) && row.reported === row.shards)
+  const stale = rows.filter((row) => accepted.has(row.crate) && row.reported === row.shards)
     .flatMap(({ crate }) => [...accepted.get(crate)].filter((listed) => !survived.has(`${crate} ${listed}`))
       .map((listed) => `- ${crate}: \`${listed}\``));
   if (stale.length) {
@@ -171,18 +181,45 @@ function totals(directory, only) {
   report(`### Mutants per crate\n\n${lines.join('\n')}\n`, failure);
 }
 
+// The survivors of one in-diff run (its mutants.out directory), in every crate: a diff is
+// small enough to read, so each survivor fails the job unless its crate's list accepts it.
+function survivors(directory) {
+  // The run step passes without mutants.out only when the diff changes no mutable Rust line.
+  if (!existsSync(directory)) return report('### Survivors\n\nNo survivor: no mutant was tested.\n');
+  const found = ['missed', 'timeout'].flatMap((kind) => readFileSync(`${directory}/${kind}.txt`, 'utf8')
+    .split('\n').filter(Boolean).map((line) => ({ kind, line, crate: line.match(/^crates\/([^/]+)\//)?.[1] })));
+  const { accepted, unreadable } = acceptedLists([...new Set(found.map(({ crate }) => crate))]
+    .filter((crate) => existsSync(`mutants/accepted/${crate}.txt`)));
+  const unaccepted = found.filter(({ crate, line }) => !accepted.get(crate)?.has(key(line)))
+    .map(({ kind, line, crate }) => `- ${crate}: \`${line}\` (${kind})`);
+  const failures = [];
+  if (unaccepted.length) {
+    failures.push(unaccepted.length === 1
+      ? "Not accepted: 1 survivor is not on its crate's list in mutants/accepted."
+      : `Not accepted: ${unaccepted.length} survivors are not on their crate's list in mutants/accepted.`,
+    unaccepted.join('\n'));
+  }
+  if (unreadable.length) failures.push(UNREADABLE, unreadable.join('\n'));
+  const failure = failures.join('\n\n');
+  const accepting = !found.length ? 'No survivor.' : found.length === 1 ? "1 survivor, on its crate's list in mutants/accepted."
+    : `${found.length} survivors, each on its crate's list in mutants/accepted.`;
+  report(`### Survivors\n\n${failure || accepting}\n`, failure);
+}
+
 // A survivor as missed.txt or timeout.txt names it (file:line:column: description), without
 // the line and column, so that an edit above the mutant leaves its key as it was.
 function key(survivor) {
   return survivor.replace(/^(.*?):\d+:\d+: /, '$1: ');
 }
 
-// The keys each gated crate's list accepts: one line each, `<file>: <description> # <reason>`;
+const UNREADABLE = 'Unreadable list: each line of mutants/accepted is `<file>: <description> # <reason>`.';
+
+// The keys each crate's list accepts: one line each, `<file>: <description> # <reason>`;
 // a blank line or one starting with `#` is a comment. A line without a reason is unreadable,
 // and still names its key, so that its survivor is not reported a second time.
 function acceptedLists(crates) {
   const unreadable = [];
-  const accepted = new Map(crates.filter((crate) => Object.hasOwn(GATED, crate)).map((crate) => {
+  const accepted = new Map(crates.map((crate) => {
     const keys = new Set();
     readFileSync(`mutants/accepted/${crate}.txt`, 'utf8').split('\n').forEach((line, index) => {
       if (!line.trim() || line.startsWith('#')) return;
@@ -221,7 +258,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (mode === 'plan') console.log(`matrix=${JSON.stringify({ include: shardPlan(process.env.CRATE) })}`);
     else if (mode === 'run' && separator === '--' && command.length) run(title, command);
     else if (mode === 'totals' && title) totals(title, process.env.CRATE);
-    else throw new Error('usage: node scripts/public/mutants.mjs plan | run <title> -- <command...> | totals <directory>');
+    else if (mode === 'survivors' && title) survivors(title);
+    else throw new Error('usage: node scripts/public/mutants.mjs plan | run <title> -- <command...> | totals <directory> | survivors <directory>');
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
