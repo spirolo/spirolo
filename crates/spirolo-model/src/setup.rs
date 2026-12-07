@@ -231,9 +231,12 @@ impl SetupPath {
     }
 }
 
-/// Whether `spelling` goes through a `node_modules` directory.
+/// Whether `spelling` goes through a `node_modules` directory once its `.` and `..`
+/// segments are collapsed: `node_modules/../jest.setup` is the project's own file.
 fn through_node_modules(spelling: &str) -> bool {
-    spelling.split('/').any(|segment| segment == "node_modules")
+    normalise(Path::new(spelling))
+        .components()
+        .any(|component| component.as_os_str() == "node_modules")
 }
 
 /// Collapse `.` and `..` segments so a joined path names one file the reader can open.

@@ -2197,3 +2197,53 @@ fn a_missing_root_dir_setup_file_in_a_directory_only_named_like_node_modules_is_
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0]["outcome"], "could_not_decide");
 }
+
+#[test]
+fn a_missing_relative_setup_file_in_a_directory_only_named_like_node_modules_is_undecided() {
+    let root = project("fcs-relative-like-node-modules");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFilesAfterEnv: ['./my_node_modules/setup.js'] };\n",
+    );
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+}
+
+#[test]
+fn a_missing_setup_file_whose_node_modules_segment_is_walked_back_is_undecided() {
+    // `node_modules/../jest.setup` is the project's own `jest.setup`, written without its
+    // extension: the reader does not read it, and it is no dependency.
+    for (name, spelling) in [
+        (
+            "fcs-node-modules-walked-back-root-dir",
+            "<rootDir>/node_modules/../jest.setup",
+        ),
+        (
+            "fcs-node-modules-walked-back-relative",
+            "./node_modules/../jest.setup",
+        ),
+    ] {
+        let root = project(name);
+        write(
+            &root,
+            "jest.config.js",
+            &format!("module.exports = {{ setupFilesAfterEnv: ['{spelling}'] }};\n"),
+        );
+        write(&root, "jest.setup.js", GUARDING_SETUP);
+        write(
+            &root,
+            "src/a.test.js",
+            "test('a', () => { expect(1).toBe(1); });\n",
+        );
+        let found = findings(&root);
+        assert_eq!(found.len(), 1, "{spelling}: {found:#?}");
+        assert_eq!(found[0]["outcome"], "could_not_decide", "{spelling}");
+    }
+}
