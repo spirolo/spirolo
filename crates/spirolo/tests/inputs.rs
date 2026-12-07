@@ -219,6 +219,26 @@ fn a_snap_file_beside_a_test_file_at_the_root_is_read() {
     );
 }
 
+#[test]
+fn a_snap_file_in_a_dot_directory_is_read() {
+    let root = project("snapshot-dot-directory");
+    write(&root, ".github/scripts/widget.test.ts", WIDGET_TEST);
+    write(
+        &root,
+        ".github/scripts/__snapshots__/widget.test.ts.snap",
+        WIDGET_SNAP,
+    );
+
+    assert_eq!(
+        stale_snapshots(&root),
+        [(
+            ".github/scripts/__snapshots__/widget.test.ts.snap".to_owned(),
+            9,
+            "stale-entry".to_owned(),
+        )]
+    );
+}
+
 /// No snapshot is kept in a dependency or in git's own directory, so a `.snap` there is not
 /// read, even with no ignore file to say so.
 #[test]
