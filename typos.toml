@@ -14,6 +14,8 @@ extend-exclude = [
   "snapshots/",
   # Generated from the dependency tree; crate names are not prose.
   "THIRD_PARTY_NOTICES.md",
+  # Written by scripts/public/structure.mjs: file paths and crate names, not prose.
+  "scripts/public/structure-baseline.json",
 ]
 
 [default.extend-identifiers]
