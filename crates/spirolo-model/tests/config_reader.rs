@@ -294,28 +294,33 @@ fn a_vitest_merge_takes_a_later_threshold_for_its_metric_keeps_the_others_and_an
 }
 
 #[test]
-fn a_jest_presets_module_name_mapper_stays_when_the_config_sets_none() {
-    // The preset follower merges the config's own fields into what its preset declares.
-    // `jest --showConfig` of a config naming `preset: './preset.js'` gives the preset's
-    // mapper alongside the config's own `testMatch`.
+fn a_required_jest_bases_module_name_mapper_stays_under_a_config_that_sets_none() {
+    // The preset follower reads the module a config requires and merges the config's own
+    // fields over it. `jest --showConfig` of `module.exports = require('./jest.base.js')`
+    // gives the base's mapper. (Jest's own `preset:` key is followed another way, which
+    // takes only the preset's setup files and mock flags.)
     let mut gate = read(
         GateTool::Jest,
-        "preset.js",
+        "jest.base.js",
         "module.exports = { moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' } };",
     );
-    merge_into(
-        &mut gate,
-        read(
-            GateTool::Jest,
-            "jest.config.js",
-            "module.exports = { preset: './preset.js', testMatch: ['**/*.test.js'] };",
-        ),
+    let config = read(
+        GateTool::Jest,
+        "jest.config.js",
+        "module.exports = require('./jest.base.js');",
     );
+    assert_eq!(
+        config.preset_imports,
+        [PresetImport {
+            specifier: "./jest.base.js".to_owned(),
+            name: None,
+        }]
+    );
+    merge_into(&mut gate, config);
     assert_eq!(
         gate.module_name_mapper,
         [("^@/(.*)$".to_owned(), vec!["<rootDir>/src/$1".to_owned()])]
     );
-    assert_eq!(gate.include, ["**/*.test.js"]);
 }
 
 #[test]
