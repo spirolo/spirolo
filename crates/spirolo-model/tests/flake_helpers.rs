@@ -434,3 +434,23 @@ fn a_site_written_over_several_lines_is_shown_by_its_first_line_and_an_ellipsis(
     let shown: Vec<_> = sites.iter().map(|site| site.what.as_str()).collect();
     assert_eq!(shown, ["page.waitForTimeout(500)", "page.waitForTimeout(…"]);
 }
+
+#[test]
+fn a_wait_in_a_for_bounded_only_by_its_counter_is_a_fixed_wait() {
+    assert_eq!(
+        sites(
+            "counted-for",
+            "import { expect, test } from 'vitest'\n\
+             \n\
+             test('retries three times', async () => {\n\
+             \x20 const seen: number[] = []\n\
+             \x20 for (let attempt = 0; attempt < 3; attempt++) {\n\
+             \x20   seen.push(attempt)\n\
+             \x20   await new Promise((resolve) => setTimeout(resolve, 100))\n\
+             \x20 }\n\
+             \x20 expect(seen).toEqual([0, 1, 2])\n\
+             })\n",
+        ),
+        [(FlakeKind::FixedTimeout, 7)]
+    );
+}
