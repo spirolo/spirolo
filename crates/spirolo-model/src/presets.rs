@@ -215,6 +215,13 @@ impl Follower<'_> {
             ));
             return;
         };
+        if crate::nesting::too_deep(&source) {
+            into.could_not_read(format!(
+                "preset '{specifier}' ({label}) nests deeper than {} brackets",
+                crate::nesting::NESTING_LIMIT
+            ));
+            return;
+        }
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &source, source_type).parse();
         let program = &parsed.program;

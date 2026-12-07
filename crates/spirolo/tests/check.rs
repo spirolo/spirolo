@@ -812,6 +812,182 @@ fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
     );
 }
 
+#[test]
+fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
+    let root = project("nested-for-every-reader");
+    // Deeper than the build's stack holds, were the file parsed.
+    let deep = format!(
+        "export default {}1{}\n",
+        "[".repeat(1_000_000),
+        "]".repeat(1_000_000)
+    );
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"scripts\": { \"test\": \"node scripts/test.js\", \"typecheck\": \"tsc\" },\n\
+           \"devDependencies\": { \"vitest\": \"^3.0.0\", \"cypress\": \"^14.0.0\" } }\n",
+    );
+    // A test wrapper the command reader reads, and one a workflow runs.
+    write(&root, "scripts/test.js", &deep);
+    write(&root, "scripts/ci.js", &deep);
+    write(
+        &root,
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/ci.js\n",
+    );
+    // A preset the config inherits through mergeConfig, and a setup file it names.
+    write(
+        &root,
+        "vitest.config.ts",
+        "import { defineConfig, mergeConfig } from 'vitest/config'\n\
+         import preset from './preset'\n\
+         export default mergeConfig(preset, defineConfig({ test: { setupFiles: ['./setup.ts'] } }))\n",
+    );
+    write(&root, "preset.ts", &deep);
+    write(&root, "setup.ts", &deep);
+    write(&root, "cypress.config.ts", &deep);
+    write(&root, "tsconfig.json", &deep.replace("export default ", ""));
+    // A test file with a snapshot beside it.
+    write(&root, "src/deep.test.ts", &deep);
+    write(
+        &root,
+        "src/__snapshots__/deep.test.ts.snap",
+        "// Vitest Snapshot v1\n\nexports[`t 1`] = `1`;\n",
+    );
+    write(
+        &root,
+        "src/ok.test.ts",
+        "import { it, expect } from 'vitest'\nit('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    let mut skipped: Vec<&str> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    skipped.sort_unstable();
+    assert_eq!(
+        skipped,
+        [
+            "cypress.config.ts",
+            "preset.ts",
+            "scripts/ci.js",
+            "scripts/test.js",
+            "setup.ts",
+            "src/deep.test.ts",
+        ]
+    );
+}
+
+#[test]
+fn a_config_a_jest_wrapper_selects_nested_past_the_stack_does_not_abort_the_run() {
+    let root = project("nested-config-a-wrapper-selects");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"scripts\": { \"test\": \"node scripts/jest-cli.js\" },\n\
+           \"devDependencies\": { \"jest\": \"^30.0.0\" } }\n",
+    );
+    write(
+        &root,
+        "scripts/jest-cli.js",
+        "const { spawn } = require('child_process')\n\
+         const yargs = require('yargs')\n\
+         const argv = yargs.options({ ci: { type: 'boolean' } }).argv\n\
+         function getCommandArgs() {\n\
+         \x20 const args = ['jest', '--config', 'jest.deep.config.js']\n\
+         \x20 return args\n\
+         }\n\
+         function main() {\n\
+         \x20 const args = getCommandArgs()\n\
+         \x20 const jest = spawn('node', args, { stdio: 'inherit' })\n\
+         }\n\
+         main()\n",
+    );
+    // Deeper than the build's stack holds, were the file parsed.
+    write(
+        &root,
+        "jest.deep.config.js",
+        &format!(
+            "module.exports = {}1{}\n",
+            "[".repeat(1_000_000),
+            "]".repeat(1_000_000)
+        ),
+    );
+    write(
+        &root,
+        "src/ok.test.js",
+        "it('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    let skipped: Vec<&str> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(skipped, ["jest.deep.config.js"]);
+}
+
+#[test]
+fn a_helper_a_setup_file_reaches_nested_past_the_stack_does_not_abort_the_run() {
+    let root = project("nested-helper-a-setup-file-reaches");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"devDependencies\": { \"vitest\": \"^3.0.0\" } }\n",
+    );
+    write(
+        &root,
+        "vitest.config.ts",
+        "import { defineConfig } from 'vitest/config'\n\
+         export default defineConfig({ test: { setupFiles: ['./setup.ts'] } })\n",
+    );
+    // A console recorder checked by a helper the setup reader follows into its module.
+    write(
+        &root,
+        "setup.ts",
+        "import { afterEach } from 'vitest'\n\
+         import { check } from './helper'\n\
+         const calls = []\n\
+         console.error = (...args) => { calls.push(args) }\n\
+         afterEach(check)\n",
+    );
+    // Deeper than the build's stack holds, were the file parsed.
+    write(
+        &root,
+        "helper.ts",
+        &format!(
+            "export const check = () => {}1{}\n",
+            "[".repeat(1_000_000),
+            "]".repeat(1_000_000)
+        ),
+    );
+    write(
+        &root,
+        "src/ok.test.ts",
+        "import { it, expect } from 'vitest'\nit('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    let skipped: Vec<&str> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(skipped, ["helper.ts"]);
+}
+
 // ------------------------------------------------------------------------------- exit codes
 
 #[test]

@@ -52,6 +52,9 @@ pub fn read(root: &std::path::Path, path: &str) -> CypressConfig {
 /// The spec patterns a config's source declares, or `None` when it cannot be read whole.
 fn spec_patterns(path: &str, source: &str) -> Option<Vec<String>> {
     let source_type = SourceType::from_path(path).ok()?;
+    if crate::nesting::too_deep(source) {
+        return None;
+    }
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type).parse();
     let parts = export_parts(&parsed.program);
