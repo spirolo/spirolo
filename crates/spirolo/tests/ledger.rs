@@ -561,8 +561,8 @@ fn a_quarantine_file_that_does_not_parse_is_left_as_it_is() {
     );
 }
 
-/// A test that flipped on two trees was first seen on the tree whose runs started first,
-/// here the one whose hash sorts last.
+/// A test that flipped on two trees was first seen on the tree whose earliest run started
+/// first, here the one whose hash sorts last and whose last run started last.
 #[test]
 fn a_flake_on_two_trees_is_first_seen_on_the_tree_that_ran_first() {
     let root = project("first-seen");
@@ -570,9 +570,9 @@ fn a_flake_on_two_trees_is_first_seen_on_the_tree_that_ran_first() {
         &root,
         &[
             ("fff999", 1_790_848_800_000, "passed"),
-            ("fff999", 1_790_848_850_000, "failed"),
-            ("aaa111", 1_790_848_900_000, "passed"),
-            ("aaa111", 1_790_848_950_000, "failed"),
+            ("aaa111", 1_790_848_850_000, "passed"),
+            ("aaa111", 1_790_848_900_000, "failed"),
+            ("fff999", 1_790_848_950_000, "failed"),
         ],
     );
 
