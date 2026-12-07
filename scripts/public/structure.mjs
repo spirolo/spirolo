@@ -211,12 +211,13 @@ function record(keys) {
   return { count: keys.length, by };
 }
 
-// The numbers of every workspace crate by crate name, the sites behind each, and the count
-// of production source files.
-export function measureWorkspace(root) {
+// The workspace that holds the folder `dir`: its root, the numbers of every crate by crate
+// name, the sites behind each, and the count of production source files.
+export function measureWorkspace(dir) {
   const metadata = JSON.parse(execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1', '--offline'], {
-    cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
   }));
+  const root = metadata.workspace_root;
   const packages = [...metadata.packages].sort((a, b) => a.name.localeCompare(b.name));
   const src = (pkg) => join(dirname(pkg.manifest_path), 'src');
   const rulesCrate = packages.find((pkg) => pkg.name === RULES_CRATE);
@@ -251,7 +252,7 @@ export function measureWorkspace(root) {
     sites[pkg.name] = lineSites;
     sourceFiles[pkg.name] = files.length;
   }
-  return { crates, sites, sourceFiles };
+  return { root, crates, sites, sourceFiles };
 }
 
 // Each number: its key in the baseline, its name in a message, and its column in the table.
@@ -323,8 +324,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [command] = process.argv.slice(2);
   const measured = measureWorkspace(process.cwd());
   if (command === 'write') {
-    mkdirSync(dirname(BASELINE), { recursive: true });
-    writeFileSync(BASELINE, `${JSON.stringify(measured.crates, null, 2)}\n`);
+    const baseline = join(measured.root, BASELINE);
+    mkdirSync(dirname(baseline), { recursive: true });
+    writeFileSync(baseline, `${JSON.stringify(measured.crates, null, 2)}\n`);
   } else if (command === undefined) {
     process.stdout.write(table(measured));
   } else {

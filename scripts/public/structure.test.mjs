@@ -324,7 +324,7 @@ test('a filesystem call added to spirolo-rules fails against the baseline measur
   assert.match(message, /^spirolo-rules: filesystem call sites rose from 0 to 1\. The files whose count rose, and their sites:\n {2}crates\/spirolo-rules\/src\/lib\.rs: 0 to 1\n {4}4: fs::read_to_string\(\n/);
 });
 
-test('the command prints a row for every crate and lists each public String path field; write records the baseline', () => {
+test('the command prints a row for every crate and lists each public String path field; write records the baseline, from any folder of the workspace', () => {
   const files = {
     ...rules,
     'crates/spirolo-model/Cargo.toml': manifest('spirolo-model', '[dependencies]\nserde = "1"\n'),
@@ -334,7 +334,7 @@ test('the command prints a row for every crate and lists each public String path
     'crates/spirolo/src/main.rs': 'fn main() {\n    let _ = "dead-skip";\n}\n',
   };
   scratch(files, (root) => {
-    const table = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
+    const table = spawnSync(process.execPath, [script], { cwd: join(root, 'crates/spirolo-model'), encoding: 'utf8' });
     assert.equal(table.status, 0, table.stderr);
     assert.equal(table.stdout, [
       '| Crate | Filesystem call sites | Files that use oxc | External normal dependencies | Public items | Restricted items | Rule-name literals | Public String path fields | thread_local! | Lines in src/main.rs |',
@@ -347,7 +347,7 @@ test('the command prints a row for every crate and lists each public String path
       '  crates/spirolo-model/src/lib.rs:3: file',
       '',
     ].join('\n'));
-    const write = spawnSync(process.execPath, [script, 'write'], { cwd: root, encoding: 'utf8' });
+    const write = spawnSync(process.execPath, [script, 'write'], { cwd: join(root, 'crates'), encoding: 'utf8' });
     assert.equal(write.status, 0, write.stderr);
     const baseline = JSON.parse(readFileSync(join(root, 'scripts/public/structure-baseline.json'), 'utf8'));
     assert.deepEqual(baseline, measureWorkspace(root).crates);
