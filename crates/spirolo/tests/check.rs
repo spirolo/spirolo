@@ -669,6 +669,27 @@ fn each_ignored_config_entry_is_one_json_diagnostic_and_the_exit_code_holds() {
 /// The bracket depth past which a file is skipped with `nesting_too_deep` (#103).
 const NESTING_LIMIT: usize = 1_000;
 
+/// A nesting deeper than the build's stack holds, were the file parsed.
+const PAST_THE_STACK: usize = 1_000_000;
+
+/// `head` followed by an array literal nested `depth` deep.
+fn nested(head: &str, depth: usize) -> String {
+    format!("{head}{}1{}\n", "[".repeat(depth), "]".repeat(depth))
+}
+
+/// The files the `nesting_too_deep` diagnostics of `json` name, sorted.
+fn skipped_files(json: &serde_json::Value) -> Vec<&str> {
+    let mut files: Vec<&str> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    files.sort_unstable();
+    files
+}
+
 /// The JSON report of `spirolo check --all` on `root`, with the exit code.
 fn check_json(root: &Path) -> (Option<i32>, serde_json::Value) {
     let output = spirolo()
@@ -707,11 +728,7 @@ fn the_deepest_nesting_supported_finishes_and_leaves_other_findings_unchanged() 
     write(
         &root,
         "src/deep/arrays.ts",
-        &format!(
-            "export const a = {}1{};\n",
-            "[".repeat(NESTING_LIMIT),
-            "]".repeat(NESTING_LIMIT)
-        ),
+        &nested("export const a = ", NESTING_LIMIT),
     );
     write(
         &root,
@@ -741,13 +758,11 @@ fn the_deepest_nesting_supported_finishes_and_leaves_other_findings_unchanged() 
         findings_outside_deep_files(&after),
         before["findings"].as_array().unwrap().clone()
     );
-    let skipped: Vec<_> = after["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["code"] == "nesting_too_deep")
-        .collect();
-    assert!(skipped.is_empty(), "{skipped:#?}");
+    assert!(
+        skipped_files(&after).is_empty(),
+        "{:#?}",
+        after["diagnostics"]
+    );
 }
 
 #[test]
@@ -755,16 +770,16 @@ fn a_file_nested_past_the_limit_is_one_diagnostic_and_other_findings_hold() {
     let root = weak_and_strong("nested-past-the-limit");
     let (code_before, before) = check_json(&root);
 
-    let nested = |depth: usize| {
-        format!(
-            "export const a = {}1{};\n",
-            "[".repeat(depth),
-            "]".repeat(depth)
-        )
-    };
-    write(&root, "src/deep/over.ts", &nested(NESTING_LIMIT + 1));
-    // Deeper than the build's stack holds, were the file parsed.
-    write(&root, "src/deep/far.ts", &nested(1_000_000));
+    write(
+        &root,
+        "src/deep/over.ts",
+        &nested("export const a = ", NESTING_LIMIT + 1),
+    );
+    write(
+        &root,
+        "src/deep/far.ts",
+        &nested("export const a = ", PAST_THE_STACK),
+    );
     let (code_after, after) = check_json(&root);
 
     assert_eq!(code_after, code_before);
@@ -772,14 +787,10 @@ fn a_file_nested_past_the_limit_is_one_diagnostic_and_other_findings_hold() {
         findings_outside_deep_files(&after),
         before["findings"].as_array().unwrap().clone()
     );
-    let skipped: Vec<&str> = after["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["code"] == "nesting_too_deep")
-        .map(|d| d["file"].as_str().unwrap())
-        .collect();
-    assert_eq!(skipped, ["src/deep/far.ts", "src/deep/over.ts"]);
+    assert_eq!(
+        skipped_files(&after),
+        ["src/deep/far.ts", "src/deep/over.ts"]
+    );
 }
 
 #[test]
@@ -788,11 +799,7 @@ fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
     write(
         &root,
         "src/deep/over.ts",
-        &format!(
-            "export const a = {}1{};\n",
-            "[".repeat(NESTING_LIMIT + 1),
-            "]".repeat(NESTING_LIMIT + 1)
-        ),
+        &nested("export const a = ", NESTING_LIMIT + 1),
     );
 
     let output = spirolo()
@@ -815,12 +822,7 @@ fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
 #[test]
 fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
     let root = project("nested-for-every-reader");
-    // Deeper than the build's stack holds, were the file parsed.
-    let deep = format!(
-        "export default {}1{}\n",
-        "[".repeat(1_000_000),
-        "]".repeat(1_000_000)
-    );
+    let deep = nested("export default ", PAST_THE_STACK);
     write(
         &root,
         "package.json",
@@ -846,7 +848,7 @@ fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
     write(&root, "preset.ts", &deep);
     write(&root, "setup.ts", &deep);
     write(&root, "cypress.config.ts", &deep);
-    write(&root, "tsconfig.json", &deep.replace("export default ", ""));
+    write(&root, "tsconfig.json", &nested("", PAST_THE_STACK));
     // A test file with a snapshot beside it.
     write(&root, "src/deep.test.ts", &deep);
     write(
@@ -862,16 +864,8 @@ fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
 
     let (_, json) = check_json(&root);
 
-    let mut skipped: Vec<&str> = json["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["code"] == "nesting_too_deep")
-        .map(|d| d["file"].as_str().unwrap())
-        .collect();
-    skipped.sort_unstable();
     assert_eq!(
-        skipped,
+        skipped_files(&json),
         [
             "cypress.config.ts",
             "preset.ts",
@@ -908,15 +902,10 @@ fn a_config_a_jest_wrapper_selects_nested_past_the_stack_does_not_abort_the_run(
          }\n\
          main()\n",
     );
-    // Deeper than the build's stack holds, were the file parsed.
     write(
         &root,
         "jest.deep.config.js",
-        &format!(
-            "module.exports = {}1{}\n",
-            "[".repeat(1_000_000),
-            "]".repeat(1_000_000)
-        ),
+        &nested("module.exports = ", PAST_THE_STACK),
     );
     write(
         &root,
@@ -926,14 +915,7 @@ fn a_config_a_jest_wrapper_selects_nested_past_the_stack_does_not_abort_the_run(
 
     let (_, json) = check_json(&root);
 
-    let skipped: Vec<&str> = json["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["code"] == "nesting_too_deep")
-        .map(|d| d["file"].as_str().unwrap())
-        .collect();
-    assert_eq!(skipped, ["jest.deep.config.js"]);
+    assert_eq!(skipped_files(&json), ["jest.deep.config.js"]);
 }
 
 #[test]
@@ -960,15 +942,10 @@ fn a_helper_a_setup_file_reaches_nested_past_the_stack_does_not_abort_the_run() 
          console.error = (...args) => { calls.push(args) }\n\
          afterEach(check)\n",
     );
-    // Deeper than the build's stack holds, were the file parsed.
     write(
         &root,
         "helper.ts",
-        &format!(
-            "export const check = () => {}1{}\n",
-            "[".repeat(1_000_000),
-            "]".repeat(1_000_000)
-        ),
+        &nested("export const check = () => ", PAST_THE_STACK),
     );
     write(
         &root,
@@ -978,14 +955,7 @@ fn a_helper_a_setup_file_reaches_nested_past_the_stack_does_not_abort_the_run() 
 
     let (_, json) = check_json(&root);
 
-    let skipped: Vec<&str> = json["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|d| d["code"] == "nesting_too_deep")
-        .map(|d| d["file"].as_str().unwrap())
-        .collect();
-    assert_eq!(skipped, ["helper.ts"]);
+    assert_eq!(skipped_files(&json), ["helper.ts"]);
 }
 
 // ------------------------------------------------------------------------------- exit codes
