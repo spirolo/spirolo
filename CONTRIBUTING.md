@@ -17,7 +17,8 @@ open an issue to propose it first, so the approach is agreed before the code is 
 You need [rustup](https://rustup.rs), which installs the Rust version pinned in
 `rust-toolchain.toml` with rustfmt and clippy the first time you run cargo here, Node 20 or
 newer with npm, [`just`](https://github.com/casey/just),
-[`cargo-nextest`](https://nexte.st), [`typos`](https://github.com/crate-ci/typos) and
+[`cargo-nextest`](https://nexte.st), [`typos`](https://github.com/crate-ci/typos),
+[`cargo-machete`](https://github.com/bnjbvr/cargo-machete) and
 [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny). Updating snapshots also needs
 [`cargo-insta`](https://insta.rs).
 
@@ -33,9 +34,12 @@ cargo insta test --accept --all-features               # accept changed snapshot
 [`typos.toml`](typos.toml)), runs clippy with warnings as errors, builds the workspace from the
 committed lockfile, runs every Rust test with nextest, then the doctests, then every committed
 Node suite (the editor views, the npm launcher and release metadata, and the workflow checks),
-and ends with `cargo deny check` (advisories, bans, licences and sources, configured in
-[`deny.toml`](deny.toml)). The required check on a pull request is this one command, so any of
-them failing blocks the merge.
+looks for a dependency no crate uses (`cargo machete --with-metadata`, which reads sources and
+manifests and builds nothing), and ends with `cargo deny check` (advisories, bans, licences and
+sources, configured in [`deny.toml`](deny.toml)). A dependency `cargo machete` reports wrongly
+goes under `[package.metadata.cargo-machete]` in its crate's `Cargo.toml`, with a comment saying
+why. The required check on a pull request is this one command, so any of them failing blocks the
+merge.
 
 Each pull request also runs [`.github/workflows/platforms.yml`](.github/workflows/platforms.yml),
 which is not a required check: the nextest suite and the doctests on macOS and Windows, and
