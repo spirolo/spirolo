@@ -91,12 +91,16 @@ fn is_header(line: &str) -> bool {
         .any(|header| line.starts_with(header))
 }
 
-/// The counts and the path of one numstat line, or `None` when it is not one.
+/// The counts and the path of one numstat line, or `None` when it is not one. A path holds
+/// no tab, since git quotes one as `\t`: a third tab is a line that is not git's, such as two
+/// lines run together.
 fn numstat_line(line: &str) -> Option<(u64, u64, &str)> {
     let mut fields = line.splitn(3, '\t');
     let added = count(fields.next()?)?;
     let deleted = count(fields.next()?)?;
-    let file = fields.next().filter(|file| !file.is_empty())?;
+    let file = fields
+        .next()
+        .filter(|file| !file.is_empty() && !file.contains('\t'))?;
     Some((added, deleted, file))
 }
 

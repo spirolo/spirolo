@@ -275,6 +275,23 @@ fn a_line_cut_short_is_a_diagnostic_and_the_lines_around_it_still_count() {
     assert_eq!(table.diagnostics, vec![unreadable(3, "5\t5")]);
 }
 
+/// Git writes a tab in a path quoted, as `\t`, so a tab past the second one belongs to no
+/// path: here a damaged newline ran two numstat lines together. The line is a diagnostic,
+/// not one path that swallowed the second line's counts and path.
+#[test]
+fn two_lines_run_together_are_a_diagnostic_not_a_path_holding_a_tab() {
+    let table = read_numstat(
+        "churn.txt",
+        b"0\t13\tsrc/basket.ts\n4\t2\tsrc/price.ts\x0010\t0\tsrc/price.test.ts\n",
+    );
+
+    assert_eq!(table.churn, vec![churn("src/basket.ts", 0, 13)]);
+    assert_eq!(
+        table.diagnostics,
+        vec![unreadable(2, "4\t2\tsrc/price.ts\x0010\t0\tsrc/price.test.ts")]
+    );
+}
+
 /// `git log --stat`: the wrong format, a diffstat where a numstat was asked for.
 const DIFFSTAT: &str = "\
 commit 3f2a9c1d5e7b8a6f4c2d1e0f9a8b7c6d5e4f3a2b
