@@ -24,7 +24,9 @@ the `rootDir` the configuration sets, or the directory of the configuration when
 sets none. A path written without its extension (`./jest.setup`) and a file outside
 the analysed directory are not read. A setup file named as a package, or as a module
 inside one (`jest-extended/all`), is not opened, and the configuration is judged on
-the files that are.
+the files that are. So is a path through `node_modules`
+(`<rootDir>/node_modules/regenerator-runtime/runtime`) that is not there: it is read
+when it is installed under that name, and otherwise passed over.
 
 ## What to do
 
