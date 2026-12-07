@@ -195,6 +195,27 @@ fn a_file_nested_past_a_thousand_brackets_gets_a_failed_row_and_one_diagnostic()
     );
 }
 
+#[test]
+fn a_json_config_nested_past_a_thousand_brackets_is_one_diagnostic_not_an_abort() {
+    let project = scratch_project("json-nesting-too-deep");
+    // Deeper than the build's stack holds, were the document parsed.
+    let depth = 1_000_000;
+    std::fs::write(
+        project.join("jest.config.json"),
+        format!("{{\"a\": {}1{}}}\n", "[".repeat(depth), "]".repeat(depth)),
+    )
+    .unwrap();
+
+    let model = Model::build(&project, &BuildOptions::default());
+
+    assert_eq!(model.diagnostics.len(), 1, "{:?}", model.diagnostics);
+    assert_eq!(model.diagnostics[0].code, "nesting_too_deep");
+    assert_eq!(
+        model.diagnostics[0].file.as_deref(),
+        Some("jest.config.json")
+    );
+}
+
 // ----------------------------------------------------------------- what is skipped
 
 #[test]

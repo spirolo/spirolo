@@ -105,7 +105,8 @@ impl FileFacts {
     /// to every recogniser's `gates` as the program `module.exports = <json>;` with the
     /// language marked [`Language::Json`]. A `package.json` that is not JSON is a
     /// `manifest_invalid` diagnostic; any other data file that does not parse is
-    /// `parse_failed`, as a module would be.
+    /// `parse_failed`, and one nested too deep to parse is `nesting_too_deep`, as a module
+    /// would be.
     pub fn data(path: &str, source: &str, recognisers: &[&dyn Recogniser]) -> Self {
         let mut facts = Self::empty();
         if path.rsplit('/').next() == Some("package.json") {
@@ -118,6 +119,16 @@ impl FileFacts {
             }
         }
 
+        if crate::nesting::too_deep(source) {
+            facts.diagnostics.push(Diagnostic {
+                code: crate::nesting::CODE.to_owned(),
+                severity: Severity::Error,
+                file: Some(path.to_owned()),
+                span: None,
+                message: crate::nesting::message(path),
+            });
+            return facts;
+        }
         let wrapped = format!("module.exports = {source};");
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &wrapped, SourceType::cjs()).parse();
@@ -189,11 +200,8 @@ pub fn extract_file(
         return FileFacts::failed(
             path.to_owned(),
             language,
-            "nesting_too_deep",
-            format!(
-                "{path}: brackets nest deeper than {}; the file was not parsed",
-                crate::nesting::NESTING_LIMIT
-            ),
+            crate::nesting::CODE,
+            crate::nesting::message(path),
         );
     }
     let allocator = Allocator::default();

@@ -10,6 +10,14 @@
 /// depth (a suite path copied into every nested `describe`) stay small up to it.
 pub(crate) const NESTING_LIMIT: usize = 1_000;
 
+/// The code of the diagnostic a file past [`NESTING_LIMIT`] gets.
+pub(crate) const CODE: &str = "nesting_too_deep";
+
+/// What that diagnostic says about the file at `path`.
+pub(crate) fn message(path: &str) -> String {
+    format!("{path}: brackets nest deeper than {NESTING_LIMIT}; the file was not parsed")
+}
+
 /// Whether `source` opens more than [`NESTING_LIMIT`] brackets (`(`, `[` or `{`) inside one
 /// another. Counted on the raw text, so a bracket in a string or a comment counts too; a
 /// closing bracket never takes the depth below zero.
