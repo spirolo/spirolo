@@ -148,11 +148,13 @@ function cargo(dir, log) {
   return bin;
 }
 
-// Runs identity with the stand-in cargo first on PATH, no CARGO_TARGET_DIR, and `tmp` as the
-// temporary directory, so the base build's cache stays inside the test's scratch directory.
-function identity(root, bin, tmp, ...args) {
+// Runs identity with the stand-in cargo first on PATH, no CARGO_TARGET_DIR unless `extra`
+// sets one, and `tmp` as the temporary directory, so the base build's cache stays inside the
+// test's scratch directory.
+function identity(root, bin, tmp, args, extra = {}) {
   const path = `${bin}:${process.env.PATH}`;
   const withCargo = Object.fromEntries(Object.entries({ ...env, PATH: path, TMPDIR: tmp }).filter(([key]) => key !== 'CARGO_TARGET_DIR'));
+  Object.assign(withCargo, extra);
   const result = spawnSync(process.execPath, [script, ...args], { cwd: root, env: withCargo, encoding: 'utf8' });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -171,7 +173,7 @@ test('identity builds the base ref in its own worktree and target directory, and
   try {
     const log = join(scratch, 'builds.jsonl');
     const status = git(root, 'status', '--porcelain', '--ignored');
-    const result = identity(root, cargo(scratch, log), scratch, 'HEAD');
+    const result = identity(root, cargo(scratch, log), scratch, ['HEAD']);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^6 runs matched \(3 fixtures, json and sarif\)\.$/m);
 
@@ -192,12 +194,37 @@ test('identity builds the base ref in its own worktree and target directory, and
   }
 });
 
+test('identity fails when the working tree prints otherwise than the base, even with CARGO_TARGET_DIR set', () => {
+  const root = committed();
+  const scratch = mkdtempSync(join(tmpdir(), 'spirolo-identity-cargo-'));
+  try {
+    const log = join(scratch, 'builds.jsonl');
+    const target = join(scratch, 'target');
+    writeFileSync(join(root, 'message.txt'), '{"changed": true}\n');
+    const { status, stdout, stderr } = identity(root, cargo(scratch, log), scratch, ['HEAD'], { CARGO_TARGET_DIR: target });
+    assert.equal(status, 1);
+    assert.doesNotMatch(stdout, /runs matched/);
+    assert.match(stderr, /^crates\/a\/tests\/fixtures\/one, --format json: stdout differs$/m);
+    assert.match(stderr, /^-\{\}$/m);
+    assert.match(stderr, /^\+\{"changed": true\}$/m);
+
+    // The working tree builds into CARGO_TARGET_DIR, and the base into a directory of its own.
+    const builds = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    const [base, head] = [false, true].map((own) => builds.find((build) => (build.cwd === realpathSync(root)) === own));
+    assert.equal(head.target, target);
+    assert.notEqual(base.target, target);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 test('a base ref that names no commit fails before anything is built, saying so', () => {
   const root = committed();
   const scratch = mkdtempSync(join(tmpdir(), 'spirolo-identity-cargo-'));
   try {
     const log = join(scratch, 'builds.jsonl');
-    const { status, stderr } = identity(root, cargo(scratch, log), scratch, 'no-such-ref');
+    const { status, stderr } = identity(root, cargo(scratch, log), scratch, ['no-such-ref']);
     assert.equal(status, 1);
     assert.match(stderr, /^identity: no-such-ref names no commit$/m);
     assert.doesNotMatch(stderr, /\n\s+at /, 'no stack trace');
@@ -216,7 +243,7 @@ test('a base that does not build fails the run, saying so, and still removes its
     git(root, 'rm', '--quiet', 'message.txt');
     git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'no message');
     git(root, 'checkout', '--quiet', 'HEAD~1', '--', 'message.txt');
-    const { status, stdout, stderr } = identity(root, cargo(scratch, join(scratch, 'builds.jsonl')), scratch, 'HEAD');
+    const { status, stdout, stderr } = identity(root, cargo(scratch, join(scratch, 'builds.jsonl')), scratch, ['HEAD']);
     assert.equal(status, 1);
     assert.doesNotMatch(stdout, /runs matched/);
     assert.match(stderr, /^identity: cargo build failed in .*tree$/m);
