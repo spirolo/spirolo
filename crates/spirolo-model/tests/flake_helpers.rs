@@ -328,7 +328,7 @@ fn a_filesystem_read_or_a_copy_into_a_temp_dir_writes_nothing_outside_it() {
 }
 
 #[test]
-fn a_site_in_a_hook_records_the_hook_whether_it_is_bare_or_a_member() {
+fn a_site_in_a_hook_written_as_a_member_of_test_records_the_hook() {
     let (sites, _) = facts(
         "hooks",
         "import { test } from '@playwright/test'\n\
