@@ -29,3 +29,19 @@ jobs:
       # The tests of `just test`.
       - run: cargo nextest run --locked --workspace --all-features --profile ci
       - run: cargo test --locked --workspace --all-features --doc
+  # The oldest Rust the workspace says it builds with: the `rust-version` Cargo.toml declares.
+  # The only job that installs a version rust-toolchain.toml does not name.
+  minimum:
+    name: build with the minimum Rust version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Read from Cargo.toml, so the version is written in one place.
+      - run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "RUST_VERSION=$version" >> "$GITHUB_ENV"
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal
+      - run: cargo "+$RUST_VERSION" check --locked --workspace --all-targets

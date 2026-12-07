@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseDocument } from 'yaml';
 
@@ -163,8 +166,14 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
   let installs = 0;
   for (const { name, source, workflow } of documents) {
     // Nothing in a workflow may choose a compiler: the file is the only place a version is written.
-    assert.doesNotMatch(source, /rust-toolchain@|rustup (?:default|override|run|update)|RUSTUP_TOOLCHAIN|\bRUSTC\b|cargo \+|toolchain:/, name);
+    // One job is the exception, and is checked on its own below: it builds with the minimum
+    // version Cargo.toml declares.
+    const scanned = parseDocument(source);
+    if (name === 'platforms.yml') scanned.deleteIn(['jobs', 'minimum']);
+    assert.doesNotMatch(scanned.toString({ lineWidth: 0 }),
+      /rust-toolchain@|rustup (?:default|override|run|update)|rustup toolchain install +[^\s#]|RUSTUP_TOOLCHAIN|\bRUSTC\b|cargo ["']?\+|toolchain:/, name);
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
+      if (name === 'platforms.yml' && jobName === 'minimum') continue;
       const steps = job.steps ?? [];
       const rust = steps.findIndex(step =>
         /\b(?:cargo|just)\b/.test(step.run ?? '') || step.uses?.startsWith('Swatinem/rust-cache@'));
@@ -177,6 +186,8 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
   }
   assert.equal(installs, 5,
     'the required check, the tests on macOS and Windows, the mutation shards, the mutation run on a diff and the release build');
+  // And the one job that installs the minimum version instead.
+  assert.ok(documents.find(({ name }) => name === 'platforms.yml').workflow.jobs.minimum);
 });
 
 // Each recipe of the justfile: the recipes it needs, and its command lines.
@@ -358,4 +369,29 @@ test('macOS and Windows run the tests of the required check, with the pinned too
   const runs = job.steps.filter(step => /^cargo /.test(step.run ?? '')).map(step => step.run);
   assert.deepEqual(runs, justfile().get('test').runs);
   assert.ok(job.steps.some(step => step.uses?.startsWith('taiki-e/install-action@') && step.with.tool === 'cargo-nextest'));
+});
+
+test('one job builds with the minimum Rust version, read from Cargo.toml', () => {
+  const { source, workflow } = documents.find(({ name }) => name === 'platforms.yml');
+  const { minimum } = workflow.jobs;
+  assert.ok(minimum, 'platforms.yml/minimum');
+  assert.equal(minimum['runs-on'], 'ubuntu-latest');
+  const manifest = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+  const declared = manifest.match(/^rust-version = "(.+)"$/m)[1];
+  // The version is written once, in Cargo.toml.
+  assert.ok(!source.includes(declared), `platforms.yml does not write ${declared}`);
+  const [read, ...rest] = minimum.steps.filter(step => step.run).map(step => step.run);
+  assert.deepEqual(rest, [
+    'rustup toolchain install "$RUST_VERSION" --profile minimal',
+    'cargo "+$RUST_VERSION" check --locked --workspace --all-targets',
+  ]);
+  // The first step, run on this Cargo.toml and on one that names another version: the job follows the file.
+  for (const version of [declared, '1.23']) {
+    const directory = mkdtempSync(join(tmpdir(), 'rust-version-'));
+    writeFileSync(join(directory, 'Cargo.toml'), manifest.replace(`rust-version = "${declared}"`, `rust-version = "${version}"`));
+    const environment = join(directory, 'environment');
+    execFileSync('bash', ['-e', '-c', read], { cwd: directory, env: { ...process.env, GITHUB_ENV: environment } });
+    assert.equal(readFileSync(environment, 'utf8'), `RUST_VERSION=${version}\n`);
+    rmSync(directory, { recursive: true });
+  }
 });
