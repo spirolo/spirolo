@@ -188,3 +188,9 @@ fn a_case_inside_a_function_callback_a_block_or_a_for_of_loop_is_read() {
     let looped: Vec<Option<u32>> = rows[3].loops.iter().map(|each| each.cases).collect();
     assert_eq!(looped, [Some(2)], "defined once per page");
 }
+
+#[test]
+fn a_file_that_imports_test_from_vitest_is_left_to_the_other_recognisers() {
+    // Vitest 3.2.7 runs its one test; Playwright refuses to load the file.
+    assert_eq!(recognise("vitest.spec.ts"), []);
+}
