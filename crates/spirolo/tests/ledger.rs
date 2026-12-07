@@ -223,3 +223,44 @@ fn two_reports_without_a_run_id_are_two_runs() {
     reports.sort_by_key(ToString::to_string);
     assert_eq!(reports, ["reports/run-1.json", "reports/run-2.json"]);
 }
+
+/// A report's `run.json` sidecar gives its tree hash and condition. When the sidecar records
+/// the runner homes of a run that wrote several reports, the report's file name is its
+/// runner home, so the same stream is recognised across run directories; a sidecar without
+/// homes leaves the runner home out.
+#[test]
+fn a_sidecar_gives_the_tree_hash_and_its_homes_make_the_report_name_the_runner_home() {
+    let root = project("sidecar");
+    write(
+        &root,
+        "runs/01-idle/run.json",
+        r#"{
+  "tree_hash": "bbb222",
+  "condition": "idle",
+  "homes": [
+    { "home": ".", "runner": "vitest" },
+    { "home": "packages/cli", "runner": "vitest" }
+  ]
+}
+"#,
+    );
+    write(&root, "runs/01-idle/report-root.json", &report(&root, 1_790_848_800_000, "passed"));
+    write(&root, "runs/02-load/run.json", "{ \"tree_hash\": \"ccc333\", \"condition\": \"load\" }\n");
+    write(&root, "runs/02-load/report-root.json", &report(&root, 1_790_848_900_000, "failed"));
+
+    ingest(&root, &["runs/*/report-*.json"]);
+
+    let mut runs: Vec<Value> = run_files(&root).iter().map(|file| json(&root, file)).collect();
+    runs.sort_by_key(|run| run["tree_hash"].to_string());
+    let contexts: Vec<_> = runs
+        .iter()
+        .map(|run| (&run["tree_hash"], &run["condition"], run.get("runner_home")))
+        .collect();
+    assert_eq!(
+        contexts,
+        [
+            (&Value::from("bbb222"), &Value::from("idle"), Some(&Value::from("report-root.json"))),
+            (&Value::from("ccc333"), &Value::from("load"), None),
+        ]
+    );
+}
