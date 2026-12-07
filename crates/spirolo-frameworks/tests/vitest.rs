@@ -200,9 +200,10 @@ fn a_case_inside_a_function_expression_callback_is_read() {
 }
 
 #[test]
-fn a_call_on_a_function_the_module_declares_as_test_or_describe_defines_no_case() {
-    // Vitest runs the one `it`: the module's own `test` and `describe` functions are
-    // helpers it calls, not the runner's vocabulary.
+fn a_call_on_a_function_the_module_declares_under_a_runner_name_defines_no_case() {
+    // Vitest runs the one `it`: the module's own `test`, `describe`, `suite` and `bench`
+    // (a declaration, an arrow, a function expression and a typed arrow) are helpers it
+    // calls, not the runner's vocabulary.
     let rows = recognise("module-helpers.test.ts");
     assert_eq!(
         kinds(&rows),
