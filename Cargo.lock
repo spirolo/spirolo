@@ -1710,7 +1710,6 @@ dependencies = [
 name = "spirolo-inputs"
 version = "0.1.0-alpha.3"
 dependencies = [
- "insta",
  "proptest",
  "roxmltree",
  "serde",
@@ -1757,7 +1756,6 @@ name = "spirolo-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
  "globset",
- "insta",
  "serde",
  "serde_json",
  "spirolo-model",
