@@ -291,6 +291,26 @@ fn a_report_with_no_tree_hash_is_refused_and_nothing_is_written() {
     assert_eq!(run_files(&root), Vec::<String>::new());
 }
 
+/// A sidecar that does not parse is refused even when the flags name everything it would.
+#[test]
+fn a_sidecar_that_does_not_parse_is_refused_and_nothing_is_written() {
+    let root = project("sidecar-malformed");
+    write(&root, "runs/01/run.json", "{ \"tree_hash\": \n");
+    write(
+        &root,
+        "runs/01/report.json",
+        &report(&root, 1_790_848_800_000, "passed"),
+    );
+
+    let stderr = ingest_refused(&root, &["runs/01/report.json", "--tree-hash", "aaa111"]);
+
+    assert!(
+        stderr.starts_with("spirolo flake ingest: runs/01/run.json is not a readable sidecar: "),
+        "{stderr}"
+    );
+    assert_eq!(run_files(&root), Vec::<String>::new());
+}
+
 #[test]
 fn two_reports_without_a_run_id_are_two_runs() {
     let root = project("two-reports");
