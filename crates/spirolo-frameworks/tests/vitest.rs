@@ -157,3 +157,63 @@ fn a_bench_call_is_a_benchmark() {
         [(TestKind::Benchmark, Some("sorts a hundred numbers"))]
     );
 }
+
+#[test]
+fn a_skip_todo_or_skip_if_definition_carries_that_modifier() {
+    // Vitest reports `not run` and `skipped off windows` skipped (off Windows) and
+    // `written later` as a todo.
+    let rows = recognise("skips.test.ts");
+    let skip = |title| {
+        let skip = row(&rows, title).skip.as_ref().expect("a modifier");
+        (skip.kind, skip.condition.as_deref())
+    };
+    assert_eq!(skip("not run"), (SkipKind::Skip, None));
+    assert_eq!(skip("written later"), (SkipKind::Todo, None));
+    assert_eq!(
+        skip("skipped off windows"),
+        (SkipKind::SkipIf, Some("process.platform !== 'win32'"))
+    );
+}
+
+#[test]
+fn an_only_definition_is_a_case_that_focuses_the_run() {
+    // Vitest runs `focused` and skips `left out`.
+    let rows = recognise("only.test.ts");
+    assert_eq!(
+        row(&rows, "focused").skip.as_ref().map(|skip| skip.kind),
+        Some(SkipKind::Only)
+    );
+    assert_eq!(row(&rows, "left out").skip, None);
+}
+
+#[test]
+fn a_case_inside_a_function_expression_callback_is_read() {
+    // Vitest runs `reads its callback` in the suite `written with function expressions`.
+    let rows = recognise("function-callbacks.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [
+            (TestKind::Suite, Some("written with function expressions")),
+            (TestKind::Test, Some("reads its callback")),
+        ]
+    );
+}
+
+#[test]
+fn a_call_on_a_function_the_module_declares_as_test_or_describe_defines_no_case() {
+    // Vitest runs the one `it`: the module's own `test` and `describe` functions are
+    // helpers it calls, not the runner's vocabulary.
+    let rows = recognise("module-helpers.test.ts");
+    assert_eq!(
+        kinds(&rows),
+        [(TestKind::Test, Some("reads the module helpers"))]
+    );
+}
+
+#[test]
+fn a_file_that_imports_test_from_playwright_is_left_to_the_playwright_recogniser() {
+    // Playwright lists `checkout › adds an item`; Vitest refuses to run the file
+    // ("Playwright Test did not expect test.describe() to be called here").
+    let rows = recognise("playwright.spec.ts");
+    assert_eq!(kinds(&rows), []);
+}
