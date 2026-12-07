@@ -186,3 +186,14 @@ fn a_playwright_test_dir_joined_to_the_configs_directory_reads_as_the_path_it_na
         assert_eq!(test_dir(spelling).as_deref(), Some("e2e"), "{spelling}");
     }
 }
+
+#[test]
+fn playwright_projects_read_as_their_names_in_order() {
+    // The JSON reporter lists the projects `chromium` then `firefox`.
+    let gate = read(
+        GateTool::Playwright,
+        "playwright.config.ts",
+        "export default { projects: [{ name: 'chromium' }, { name: 'firefox' }] };",
+    );
+    assert_eq!(gate.projects, ["chromium", "firefox"]);
+}
