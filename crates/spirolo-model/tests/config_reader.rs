@@ -258,14 +258,15 @@ fn a_jest_module_name_mapper_reads_each_pattern_with_its_paths_as_written() {
 
 #[test]
 fn a_vitest_merge_takes_a_later_threshold_for_its_metric_keeps_the_others_and_any_resolver() {
-    // Vitest resolves the thresholds to `lines: 90, branches: 70` and keeps the later
-    // part's `resolveSnapshotPath`.
+    // Vitest resolves the thresholds to `lines: 90, statements: 70` and keeps the later
+    // part's `resolveSnapshotPath`. The reader lists them by metric, wherever the later part
+    // puts its own.
     let gate = read(
         GateTool::Vitest,
         "vitest.config.ts",
         "import { defineConfig, mergeConfig } from 'vitest/config';
          export default mergeConfig(
-           { test: { coverage: { thresholds: { lines: 80, branches: 70 } } } },
+           { test: { coverage: { thresholds: { lines: 80, statements: 70 } } } },
            defineConfig({
              test: {
                coverage: { thresholds: { lines: 90 } },
@@ -278,12 +279,12 @@ fn a_vitest_merge_takes_a_later_threshold_for_its_metric_keeps_the_others_and_an
         gate.thresholds,
         [
             Threshold {
-                metric: "branches".to_owned(),
-                value: 70.0
-            },
-            Threshold {
                 metric: "lines".to_owned(),
                 value: 90.0
+            },
+            Threshold {
+                metric: "statements".to_owned(),
+                value: 70.0
             },
         ]
     );
