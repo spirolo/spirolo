@@ -99,3 +99,74 @@ fn a_churn_flag_of_a_dash_reads_the_log_from_stdin() {
     assert_eq!(view["diagnostics"], serde_json::json!([]));
     assert_eq!(view["hotspots"][0]["churn"], 8);
 }
+
+// -------------------------------------------------------------- snapshots
+
+/// `widget.test.ts` after its test `was removed` was deleted.
+const WIDGET_TEST: &str = "\
+import { expect, it } from 'vitest'
+
+it('renders', () => {
+  expect({ label: 'ok' }).toMatchSnapshot()
+})
+";
+
+/// The `.snap` vitest wrote for `widget.test.ts` while it still held `was removed`.
+const WIDGET_SNAP: &str = "\
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renders 1`] = `
+{
+  \"label\": \"ok\",
+}
+`;
+
+exports[`was removed 1`] = `1`;
+";
+
+/// Each `stale-snapshot` finding of `check --all --format json` on `root`, as its file,
+/// line and kind.
+fn stale_snapshots(root: &Path) -> Vec<(String, u64, String)> {
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json", "--rule", "stale-snapshot"])
+        .arg(root)
+        .output()
+        .unwrap();
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    view["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| {
+            let kind = finding["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|evidence| evidence["key"] == "kind")
+                .map_or_else(String::new, |evidence| {
+                    evidence["value"].as_str().unwrap().to_owned()
+                });
+            (
+                finding["file"].as_str().unwrap().to_owned(),
+                finding["line"].as_u64().unwrap(),
+                kind,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_snap_file_beside_its_test_file_is_read() {
+    let root = project("snapshot");
+    write(&root, "src/widget.test.ts", WIDGET_TEST);
+    write(&root, "src/__snapshots__/widget.test.ts.snap", WIDGET_SNAP);
+
+    assert_eq!(
+        stale_snapshots(&root),
+        [(
+            "src/__snapshots__/widget.test.ts.snap".to_owned(),
+            9,
+            "stale-entry".to_owned(),
+        )]
+    );
+}
