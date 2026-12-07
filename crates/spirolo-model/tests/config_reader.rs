@@ -7,7 +7,7 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use spirolo_model::config_reader::{export_parts, read_parts};
-use spirolo_model::{Gate, GateTool};
+use spirolo_model::{Gate, GateFlag, GateTool};
 
 /// Read the config `source`, found at `path`, as `tool` reads it.
 fn read(tool: GateTool, path: &str, source: &str) -> Gate {
@@ -79,4 +79,23 @@ fn a_ternary_on_an_expression_around_ci_takes_the_branch_its_truth_under_ci_pick
             "{expression}"
         );
     }
+}
+
+#[test]
+fn forbid_only_reads_as_a_literal_or_as_set_under_ci() {
+    // Playwright resolves both to `forbidOnly: true` in a CI build (`config.forbidOnly` of
+    // `CI=true npx playwright test --list --reporter=json`).
+    let forbid_only = |value: &str| {
+        read(
+            GateTool::Playwright,
+            "playwright.config.ts",
+            &format!("export default {{ forbidOnly: {value} }};"),
+        )
+        .forbid_only
+    };
+    assert_eq!(forbid_only("true"), Some(GateFlag::True));
+    assert_eq!(
+        forbid_only("!!process.env.CI"),
+        Some(GateFlag::CiConditional)
+    );
 }
