@@ -91,7 +91,7 @@ enum Shape {
     Map(&'static [&'static str], &'static Self),
     /// An array of values of the shape.
     Array(&'static Self),
-    /// A string made of these pieces.
+    /// A string drawn as [`text`] draws it from these pieces.
     Text(&'static [&'static str]),
     /// A number: small, at a bound of the integer types, or a fraction.
     Number,
@@ -154,15 +154,19 @@ fn json(shape: Shape) -> BoxedStrategy<Value> {
     prop_oneof![49 => typed, 1 => leaf()].boxed()
 }
 
-/// The bytes of a JSON document of `shape`, whole or, one in four, cut short at any byte.
+/// The bytes of a JSON document of `shape`, whole or [`cut_short`].
 fn json_bytes(shape: Shape) -> impl Strategy<Value = Vec<u8>> {
+    cut_short(json(shape).prop_map(|value| serde_json::to_vec(&value).unwrap_or_default()))
+}
+
+/// A `document`, whole or, one in four, cut short at any byte.
+fn cut_short(document: impl Strategy<Value = Vec<u8>>) -> impl Strategy<Value = Vec<u8>> {
     (
-        json(shape),
+        document,
         prop::bool::weighted(0.25),
         any::<prop::sample::Index>(),
     )
-        .prop_map(|(value, cut, at)| {
-            let mut bytes = serde_json::to_vec(&value).unwrap_or_default();
+        .prop_map(|(mut bytes, cut, at)| {
             if cut {
                 bytes.truncate(at.index(bytes.len() + 1));
             }
@@ -175,7 +179,7 @@ const PATHS: &[&str] = &["src/", "a.ts", "a.test.ts", "/", "..", "é"];
 /// Pieces of the ids that tie a mutant to the tests that cover and kill it.
 const IDS: &[&str] = &["0", "1", "2", "-"];
 /// Pieces of a source file a mutant points into.
-const SOURCE: &[&str] = &["const a = 1;", "\n", "\r\n", "\n", "é", "😀", "\t", ""];
+const SOURCE: &[&str] = &["const a = 1;", "\n", "\r\n", "é", "😀", "\t", ""];
 
 /// A Stryker mutation report (`mutation-testing-report-schema`).
 fn mutation_report() -> impl Strategy<Value = Vec<u8>> {
@@ -308,8 +312,8 @@ fn timestamp() -> BoxedStrategy<String> {
 }
 
 /// A `JUnit` XML report, in the shape vitest's `junit` reporter and Maven Surefire write:
-/// suites of test cases, each with the children that say how it ended. One in four is cut
-/// short at any byte.
+/// suites of test cases, each with the children that say how it ended, whole or
+/// [`cut_short`].
 fn junit_report() -> impl Strategy<Value = Vec<u8>> {
     const NAMES: &[&str] = &["src/a.test.ts", "/work/shop/", "a", "b", " > ", ""];
     const CHILDREN: &[&str] = &[
@@ -344,22 +348,13 @@ fn junit_report() -> impl Strategy<Value = Vec<u8>> {
         .prop_map(|(name, timestamp, cases)| {
             format!("<testsuite{name}{timestamp}>{}</testsuite>", cases.concat())
         });
-    (
-        prop::collection::vec(suite, 0..3),
-        prop::bool::weighted(0.25),
-        any::<prop::sample::Index>(),
-    )
-        .prop_map(|(suites, cut, at)| {
-            let mut bytes = format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>{}</testsuites>",
-                suites.concat()
-            )
-            .into_bytes();
-            if cut {
-                bytes.truncate(at.index(bytes.len() + 1));
-            }
-            bytes
-        })
+    cut_short(prop::collection::vec(suite, 0..3).prop_map(|suites| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>{}</testsuites>",
+            suites.concat()
+        )
+        .into_bytes()
+    }))
 }
 
 /// A run file, as `spirolo flake ingest` writes it into the run ledger.
