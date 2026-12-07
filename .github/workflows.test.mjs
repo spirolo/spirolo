@@ -251,6 +251,14 @@ test('the required check formats, lints, spell-checks, finds unused dependencies
   }
 });
 
+test('`just identity <base>` runs the identity script, and the required check does not run it', () => {
+  // Building a second binary at another ref is for a refactor's evidence, not for every pull request.
+  const recipes = justfile();
+  assert.deepEqual(recipes.get('identity')?.runs, ['node scripts/public/identity.mjs "{{base}}"']);
+  assert.ok(!recipes.get('ci').needs.includes('identity'), 'just ci does not need identity');
+  assert.ok(!recipes.get('website').runs.some(line => line.includes('identity')), 'the website recipe is read alone');
+});
+
 test('the weekly mutation run measures every mutated crate, and fails when it measured nothing or a gated survivor is not accepted', async () => {
   const { source, workflow } = documents.find(({ name }) => name === 'mutants.yml');
   assert.equal(workflow.on.schedule.length, 1);
