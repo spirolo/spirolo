@@ -7,7 +7,7 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use spirolo_model::config_reader::{export_parts, read_parts};
-use spirolo_model::{Gate, GateFlag, GateTool};
+use spirolo_model::{Gate, GateFlag, GateTool, Threshold};
 
 /// Read the config `source`, found at `path`, as `tool` reads it.
 fn read(tool: GateTool, path: &str, source: &str) -> Gate {
@@ -254,4 +254,38 @@ fn a_jest_module_name_mapper_reads_each_pattern_with_its_paths_as_written() {
             ),
         ]
     );
+}
+
+#[test]
+fn a_vitest_merge_takes_a_later_threshold_for_its_metric_keeps_the_others_and_any_resolver() {
+    // Vitest resolves the thresholds to `lines: 90, branches: 70` and keeps the later
+    // part's `resolveSnapshotPath`.
+    let gate = read(
+        GateTool::Vitest,
+        "vitest.config.ts",
+        "import { defineConfig, mergeConfig } from 'vitest/config';
+         export default mergeConfig(
+           { test: { coverage: { thresholds: { lines: 80, branches: 70 } } } },
+           defineConfig({
+             test: {
+               coverage: { thresholds: { lines: 90 } },
+               resolveSnapshotPath: (path, extension) => path + extension,
+             },
+           }),
+         );",
+    );
+    assert_eq!(
+        gate.thresholds,
+        [
+            Threshold {
+                metric: "branches".to_owned(),
+                value: 70.0
+            },
+            Threshold {
+                metric: "lines".to_owned(),
+                value: 90.0
+            },
+        ]
+    );
+    assert!(gate.snapshot_resolver);
 }
