@@ -103,7 +103,21 @@ test('a run that prints the same bytes but exits differently fails the compariso
     const { status, stdout, stderr } = compare(root, base, head);
     assert.equal(status, 1);
     assert.doesNotMatch(stdout, /runs matched/);
-    assert.match(stderr, /^crates\/a\/tests\/fixtures\/one, --format json: exit code 1 at base, 0 at head$/m);
+    assert.match(stderr, /^crates\/a\/tests\/fixtures\/one, --format json: exit code 1 at base, exit code 0 at head$/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('two runs killed by different signals fail the comparison, naming both signals', () => {
+  const root = repository(fixtures);
+  try {
+    const base = binary(root, 'base', "process.kill(process.pid, 'SIGTERM');");
+    const head = binary(root, 'head', "process.kill(process.pid, 'SIGKILL');");
+    const { status, stdout, stderr } = compare(root, base, head);
+    assert.equal(status, 1);
+    assert.doesNotMatch(stdout, /runs matched/);
+    assert.match(stderr, /^crates\/a\/tests\/fixtures\/one, --format json: killed by SIGTERM at base, killed by SIGKILL at head$/m);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

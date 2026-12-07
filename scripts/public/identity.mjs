@@ -11,9 +11,9 @@
 //
 // `compare` runs both binaries with `check <fixture> --all --format json` and `--format sarif`
 // on every directory directly under crates/*/tests/fixtures/ of the repository it is run in
-// (both read the working tree's fixtures), and compares the stdout bytes and the exit code of
-// each pair of runs. It stops at the first difference, naming the fixture and format, and
-// fails when it finds no fixture to run.
+// (both read the working tree's fixtures), and compares the stdout bytes and how each run ended
+// (its exit code, or the signal that killed it). It stops at the first difference, naming the
+// fixture and format, and fails when it finds no fixture to run.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,6 +56,9 @@ function diff(format, before, after) {
   }
 }
 
+// How a run ended: its exit code, or the signal that killed it (its exit code is then null).
+const end = (result) => (result.signal ? `killed by ${result.signal}` : `exit code ${result.status}`);
+
 function compare(base, head) {
   const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
   const found = fixtures(root);
@@ -79,8 +82,9 @@ function compare(base, head) {
         console.error(diff(format, before.stdout, after.stdout));
         return 1;
       }
-      if (before.status !== after.status) {
-        console.error(`${fixture}, --format ${format}: exit code ${before.status} at base, ${after.status} at head`);
+      const [atBase, atHead] = [before, after].map(end);
+      if (atBase !== atHead) {
+        console.error(`${fixture}, --format ${format}: ${atBase} at base, ${atHead} at head`);
         return 1;
       }
       runs += 1;
