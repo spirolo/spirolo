@@ -218,6 +218,20 @@ fn a_path_changed_by_several_commits_sums_its_added_and_its_deleted_lines_apart(
     );
 }
 
+/// Git never writes a count near `u64::MAX`, but the user supplies the file: a sum that would
+/// pass it stays at it, the most lines a row can hold.
+#[test]
+fn a_path_whose_counts_sum_past_the_largest_count_holds_the_largest_count() {
+    let table = read_numstat(
+        "churn.txt",
+        b"18446744073709551615\t1\tsrc/price.ts\n\
+          1\t18446744073709551615\tsrc/price.ts\n",
+    );
+
+    assert_eq!(table.diagnostics, vec![]);
+    assert_eq!(table.churn, vec![churn("src/price.ts", u64::MAX, u64::MAX)]);
+}
+
 #[test]
 fn a_rename_counts_toward_its_new_path_and_a_binary_row_adds_no_lines() {
     let table = read_numstat(
