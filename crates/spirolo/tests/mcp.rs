@@ -664,7 +664,7 @@ impl Client {
         self.send(message);
         let response = self
             .responses
-            .recv_timeout(std::time::Duration::from_secs(60))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the server answers a request before stdin closes");
         serde_json::from_str(&response).unwrap()
     }
