@@ -1,0 +1,197 @@
+//! Flake extraction on snippets written for the helpers the extraction leans on: the imports
+//! it reads, the waits and async functions it recognises, the values a test double returns
+//! after a wait, the paths and hooks of a call, and the clock reads and assertions it follows.
+//!
+//! Each snippet is a Vitest test file (Vitest 4.1.12) or, for a Playwright page, a test file
+//! that type-checks against `@playwright/test`.
+
+use std::path::Path;
+
+use spirolo_model::{BuildOptions, FlakeGuard, FlakeKind, FlakeSite, Model};
+
+/// The flake sites and guards of a project holding one test file, `source`.
+fn facts(name: &str, source: &str) -> (Vec<FlakeSite>, Vec<FlakeGuard>) {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("flake-helpers-{name}"));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.test.ts"), source).unwrap();
+    let model = Model::build(&root, &BuildOptions::default());
+    (model.flake_sites, model.flake_guards)
+}
+
+/// The kind and line of each flake site of `source`, in span order.
+fn sites(name: &str, source: &str) -> Vec<(FlakeKind, u32)> {
+    facts(name, source)
+        .0
+        .iter()
+        .map(|site| (site.kind, site.span.line))
+        .collect()
+}
+
+#[test]
+fn a_crypto_draw_imported_by_name_or_through_a_namespace_is_an_unseeded_random() {
+    assert_eq!(
+        sites(
+            "crypto-imports",
+            "import { randomUUID } from 'node:crypto'\n\
+             import * as nodeCrypto from 'node:crypto'\n\
+             import { expect, test } from 'vitest'\n\
+             \n\
+             test('two ids differ', () => {\n\
+             \x20 const a = randomUUID()\n\
+             \x20 const b = nodeCrypto.randomBytes(8).toString('hex')\n\
+             \x20 expect(a).not.toBe(b)\n\
+             })\n",
+        ),
+        [
+            (FlakeKind::UnseededRandom, 6),
+            (FlakeKind::UnseededRandom, 7)
+        ]
+    );
+}
+
+#[test]
+fn a_crypto_call_that_draws_nothing_is_no_site() {
+    assert_eq!(
+        sites(
+            "crypto-hash",
+            "import { createHash } from 'node:crypto'\n\
+             import * as nodeCrypto from 'node:crypto'\n\
+             import { expect, test } from 'vitest'\n\
+             \n\
+             test('a digest is stable', () => {\n\
+             \x20 const digest = createHash('sha256').update('a').digest('hex')\n\
+             \x20 expect(digest).toBe(nodeCrypto.createHash('sha256').update('a').digest('hex'))\n\
+             })\n",
+        ),
+        []
+    );
+}
+
+#[test]
+fn only_the_set_timeout_of_timers_promises_is_a_fixed_wait() {
+    assert_eq!(
+        sites(
+            "timers-promises",
+            "import { setImmediate, setTimeout as sleep } from 'node:timers/promises'\n\
+             import { expect, test } from 'vitest'\n\
+             \n\
+             test('waits', async () => {\n\
+             \x20 await sleep(100)\n\
+             \x20 expect(await setImmediate(42)).toBe(42)\n\
+             })\n",
+        ),
+        [(FlakeKind::FixedTimeout, 5)]
+    );
+}
+
+#[test]
+fn a_navigation_waits_for_networkidle_only_through_that_wait_until() {
+    assert_eq!(
+        sites(
+            "wait-until",
+            "import { test } from '@playwright/test'\n\
+             \n\
+             test('loads', async ({ page }) => {\n\
+             \x20 await page.goto('/', { waitUntil: 'domcontentloaded' })\n\
+             \x20 await page.goto('/', { waitUntil: 'networkidle' })\n\
+             })\n",
+        ),
+        [(FlakeKind::Networkidle, 5)]
+    );
+}
+
+#[test]
+fn a_delay_is_literal_when_every_operand_of_its_arithmetic_is_a_number() {
+    assert_eq!(
+        sites(
+            "literal-delays",
+            "import { test } from '@playwright/test'\n\
+             \n\
+             test('settles', async ({ page }) => {\n\
+             \x20 const base = Number(process.env.SLOW_MO ?? 0)\n\
+             \x20 await page.waitForTimeout(2 * 1000)\n\
+             \x20 await page.waitForTimeout(base * 2)\n\
+             })\n",
+        ),
+        [(FlakeKind::FixedTimeout, 5)]
+    );
+}
+
+#[test]
+fn a_call_to_a_sleep_helper_of_the_file_is_a_fixed_wait_whatever_form_the_helper_takes() {
+    assert_eq!(
+        sites(
+            "sleep-helpers",
+            "import { setTimeout as sleep } from 'node:timers/promises'\n\
+             import { test } from 'vitest'\n\
+             \n\
+             const pause = function (ms: number) {\n\
+             \x20 return new Promise((resolve) => setTimeout(resolve, ms))\n\
+             }\n\
+             const nap = () => sleep(50)\n\
+             async function settle() {\n\
+             \x20 await sleep(50)\n\
+             }\n\
+             \n\
+             test('waits', async () => {\n\
+             \x20 await pause(100)\n\
+             \x20 await nap()\n\
+             \x20 await settle()\n\
+             })\n",
+        ),
+        [
+            (FlakeKind::FixedTimeout, 9),
+            (FlakeKind::FixedTimeout, 13),
+            (FlakeKind::FixedTimeout, 14),
+            (FlakeKind::FixedTimeout, 15),
+        ]
+    );
+}
+
+#[test]
+fn a_helper_whose_result_is_another_call_waits_on_no_timer() {
+    assert_eq!(
+        sites(
+            "helper-calls",
+            "import { expect, test } from 'vitest'\n\
+             \n\
+             async function reload(times: number) {\n\
+             \x20 return times\n\
+             }\n\
+             const refresh = () => reload(1)\n\
+             \n\
+             test('reloads once', async () => {\n\
+             \x20 expect(await refresh()).toBe(1)\n\
+             })\n",
+        ),
+        []
+    );
+}
+
+#[test]
+fn a_dropped_call_is_unawaited_when_the_file_declares_its_callee_async() {
+    assert_eq!(
+        sites(
+            "async-functions",
+            "import { test } from 'vitest'\n\
+             \n\
+             function save() {}\n\
+             const load = async () => {}\n\
+             const store = async function () {}\n\
+             export async function sync() {}\n\
+             \n\
+             test('drops', () => {\n\
+             \x20 save()\n\
+             \x20 load()\n\
+             \x20 store()\n\
+             \x20 sync()\n\
+             })\n",
+        ),
+        [
+            (FlakeKind::UnawaitedPromise, 10),
+            (FlakeKind::UnawaitedPromise, 11),
+            (FlakeKind::UnawaitedPromise, 12),
+        ]
+    );
+}
