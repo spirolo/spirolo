@@ -65,7 +65,7 @@ impl FileFacts {
 
     /// A file of `length` bytes, above [`crate::MAX_FILE_BYTES`], that was neither read nor
     /// parsed.
-    pub fn too_large(path: String, language: Language, length: u64) -> Self {
+    pub(crate) fn too_large(path: String, language: Language, length: u64) -> Self {
         let message = format!(
             "{path} is {length} bytes, above the limit of {}: not read",
             crate::MAX_FILE_BYTES

@@ -3,6 +3,10 @@
 //! runner itself resolves for that file (Jest 30.5.2 `--showConfig`, Vitest 4.1.12 and
 //! Playwright 1.65.2 loading it), or what Node 20.20.2 evaluates an expression to.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;

@@ -5,6 +5,10 @@
 //! Each snippet is a Vitest test file (Vitest 4.1.12) or, for a Playwright page, a test file
 //! that type-checks against `@playwright/test`.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::Path;
 
 use spirolo_model::{BuildOptions, FlakeGuard, FlakeKind, FlakeSite, Hook, Model};

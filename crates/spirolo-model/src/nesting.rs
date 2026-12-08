@@ -8,20 +8,20 @@
 /// The deepest bracket nesting a parsed file may have. Written code stays far below it;
 /// the build's stack holds it many times over, and the per-level costs that grow with
 /// depth (a suite path copied into every nested `describe`) stay small up to it.
-pub const NESTING_LIMIT: usize = 1_000;
+pub(crate) const NESTING_LIMIT: usize = 1_000;
 
 /// The code of the diagnostic a file past [`NESTING_LIMIT`] gets.
-pub const CODE: &str = "nesting_too_deep";
+pub(crate) const CODE: &str = "nesting_too_deep";
 
 /// What that diagnostic says about the file at `path`.
-pub fn message(path: &str) -> String {
+pub(crate) fn message(path: &str) -> String {
     format!("{path}: brackets nest deeper than {NESTING_LIMIT}; the file was not parsed")
 }
 
 /// Whether `source` opens more than [`NESTING_LIMIT`] brackets (`(`, `[` or `{`) inside one
 /// another. Counted on the raw text, so a bracket in a string or a comment counts too; a
 /// closing bracket never takes the depth below zero.
-pub fn too_deep(source: &str) -> bool {
+pub(crate) fn too_deep(source: &str) -> bool {
     let mut depth = 0_usize;
     for byte in source.bytes() {
         match byte {

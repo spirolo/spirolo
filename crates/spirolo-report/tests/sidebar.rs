@@ -1,6 +1,10 @@
 //! The sidebar's `spirolo/rules`, `spirolo/tree` and `spirolo/file` answers, on models and
 //! findings built here, under the captured status table with some rules lifted.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 #[allow(dead_code)]
 #[path = "../../spirolo-rules/tests/support/status.rs"]
 mod status_fixture;

@@ -10,6 +10,11 @@
 # The lists apply to tests and build scripts too: a test that reads a fixture or makes a
 # temporary directory says so with `#[allow(clippy::disallowed_methods)]` and a comment.
 
+# Repeated from the workspace clippy.toml, which this file replaces for the crate: tests keep
+# `unwrap` and `expect`.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
 disallowed-methods = [
   { path = "std::fs::read", reason = "this crate reads no file: the binary reads it and passes the bytes in" },
   { path = "std::fs::read_to_string", reason = "this crate reads no file: the binary reads it and passes the text in" },
