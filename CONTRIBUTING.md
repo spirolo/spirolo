@@ -68,12 +68,12 @@ The weekly mutation run ([`.github/workflows/mutants.yml`](.github/workflows/mut
 mutates every crate and counts the mutants the tests catch. In the gated scope (`GATED` in
 [`scripts/public/mutants.mjs`](scripts/public/mutants.mjs): all of `spirolo-inputs`,
 `crates/spirolo/src/mcp.rs`, `crates/spirolo-frameworks/src/playwright.rs`,
-`crates/spirolo-frameworks/src/vitest.rs`, `crates/spirolo-report/src/impact.rs` and
-`crates/spirolo-report/src/sidebar.rs`), a mutant that survives (missed or timed out) fails
-the run unless its crate's list in [`mutants/accepted/`](mutants/accepted) accepts it. Kill a
-survivor with a test where one can; to accept one, add a line to its crate's list: the file
-and the description cargo-mutants prints, without the line and column, then ` # ` and the
-reason, for example
+`crates/spirolo-frameworks/src/vitest.rs`, `crates/spirolo-model/src/config_reader.rs`,
+`crates/spirolo-report/src/impact.rs` and `crates/spirolo-report/src/sidebar.rs`), a mutant
+that survives (missed or timed out) fails the run unless its crate's list in
+[`mutants/accepted/`](mutants/accepted) accepts it. Kill a survivor with a test where one can;
+to accept one, add a line to its crate's list: the file and the description cargo-mutants
+prints, without the line and column, then ` # ` and the reason, for example
 
 ```text
 crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: moves the { into the old side, which is discarded
