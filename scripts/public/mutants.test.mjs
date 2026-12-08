@@ -270,7 +270,7 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   const full = { ...finished, total_mutants: 100, caught: 90, missed: 3, unviable: 7, timeout: 0 };
   const { status, summary } = totals('', Object.fromEntries(shardPlan().map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, full])), {
     survivors: {
-      // In the binary crate only mcp.rs is gated.
+      // In the binary crate lsp.rs is not gated.
       'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
       'mutants-spirolo-model-0-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] },
       'mutants-spirolo-rules-9-of-10': { timeout: ['crates/spirolo-rules/src/lib.rs:7:9: replace < with <= in limit'] },
@@ -278,6 +278,26 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   });
   assert.ok(summary.endsWith('| **Total** | 44/44 | 4400 | 3960 | 132 | 308 | 0 |\n'), summary);
   assert.equal(status, 0);
+});
+
+test('in spirolo a survivor in the run ledger or the input readers fails the totals, one elsewhere is only counted', () => {
+  const binary = Object.fromEntries(shardPlan('spirolo').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo', binary, {
+    survivors: {
+      'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching'] },
+      'mutants-spirolo-1-of-3': { missed: ['crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest'] },
+      'mutants-spirolo-2-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo: `crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching` (missed)',
+    '- spirolo: `crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
 });
 
 test('in spirolo-frameworks a survivor in the Playwright or Vitest recogniser fails the totals, one elsewhere is only counted', () => {
@@ -295,6 +315,24 @@ test('in spirolo-frameworks a survivor in the Playwright or Vitest recogniser fa
     '',
     '- spirolo-frameworks: `crates/spirolo-frameworks/src/playwright.rs:512:5: replace is_hook -> bool with false` (missed)',
     '- spirolo-frameworks: `crates/spirolo-frameworks/src/vitest.rs:667:9: delete match arm "bench" in base_info` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+});
+
+test('in spirolo-model a survivor in the config reader fails the totals, one elsewhere is only counted', () => {
+  const model = Object.fromEntries(shardPlan('spirolo-model').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo-model', model, {
+    survivors: {
+      'mutants-spirolo-model-0-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] },
+      'mutants-spirolo-model-7-of-19': { missed: ['crates/spirolo-model/src/config_reader.rs:975:5: replace truth_under_ci -> Option<bool> with Some(true)'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo-model: `crates/spirolo-model/src/config_reader.rs:975:5: replace truth_under_ci -> Option<bool> with Some(true)` (missed)',
     '',
   ].join('\n')), summary);
   assert.equal(status, 1);
@@ -413,6 +451,26 @@ test('a survivor in a shard that reported is named even when another shard of it
     'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
     '',
     '- spirolo-inputs: `crates/spirolo-inputs/src/runs.rs:241:49: replace && with || in read_junit_xml` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+});
+
+test('in spirolo-report a survivor in the sidebar or impact renderer fails the totals, one elsewhere is only counted', () => {
+  const report = Object.fromEntries(shardPlan('spirolo-report').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo-report', report, {
+    survivors: {
+      'mutants-spirolo-report-0-of-5': { missed: ['crates/spirolo-report/src/findings.rs:341:5: replace tier -> u8 with 0'] },
+      'mutants-spirolo-report-2-of-5': { missed: ['crates/spirolo-report/src/impact.rs:197:5: replace hundredths -> f64 with 0.0'] },
+      'mutants-spirolo-report-4-of-5': { timeout: ['crates/spirolo-report/src/sidebar.rs:657:21: replace > with >= in mutation'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo-report: `crates/spirolo-report/src/impact.rs:197:5: replace hundredths -> f64 with 0.0` (missed)',
+    '- spirolo-report: `crates/spirolo-report/src/sidebar.rs:657:21: replace > with >= in mutation` (timeout)',
     '',
   ].join('\n')), summary);
   assert.equal(status, 1);

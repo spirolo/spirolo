@@ -417,6 +417,16 @@ fn try_build_run(
     propose: bool,
     churn: Option<&Path>,
 ) -> Result<Run, String> {
+    // The servers' tests make one request panic while the file this names exists. A release
+    // build has no `debug_assertions`, so it never reads the variable.
+    #[cfg(debug_assertions)]
+    if let Some(trigger) = std::env::var_os("SPIROLO_TEST_PANIC").map(PathBuf::from) {
+        assert!(
+            !trigger.exists(),
+            "SPIROLO_TEST_PANIC: {} exists",
+            trigger.display()
+        );
+    }
     let root = resolve_root(path)?;
     let ran = rules_to_run(rule, family)?;
 

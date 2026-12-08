@@ -40,12 +40,21 @@ const SHARDS = {
 // Where a survivor fails the run unless its crate's list in mutants/accepted accepts it: a
 // crate's directory (ending in `/`) or one file. Elsewhere a survivor is only counted.
 const GATED = {
-  spirolo: ['crates/spirolo/src/mcp.rs'],
+  spirolo: [
+    'crates/spirolo/src/inputs.rs',
+    'crates/spirolo/src/ledger.rs',
+    'crates/spirolo/src/mcp.rs',
+  ],
   'spirolo-frameworks': [
     'crates/spirolo-frameworks/src/playwright.rs',
     'crates/spirolo-frameworks/src/vitest.rs',
   ],
   'spirolo-inputs': ['crates/spirolo-inputs/'],
+  'spirolo-model': ['crates/spirolo-model/src/config_reader.rs'],
+  'spirolo-report': [
+    'crates/spirolo-report/src/impact.rs',
+    'crates/spirolo-report/src/sidebar.rs',
+  ],
 };
 
 export function shardPlan(only = '') {

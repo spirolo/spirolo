@@ -208,12 +208,13 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
   assert.ok(documents.find(({ name }) => name === 'platforms.yml').workflow.jobs.minimum);
 });
 
-// Each recipe of the justfile: the recipes it needs, and its command lines.
+// Each recipe of the justfile: the recipes it needs, and its command lines. A recipe's
+// parameters, between its name and the colon, are skipped.
 function justfile() {
   const recipes = new Map();
   let body;
   for (const line of readFileSync(new URL('../justfile', import.meta.url), 'utf8').split('\n')) {
-    const head = line.match(/^([a-z][\w-]*):(.*)$/);
+    const head = line.match(/^([a-z][\w-]*)(?: +[a-z][\w-]*)*:(.*)$/);
     if (head) recipes.set(head[1], { needs: head[2].trim().split(/\s+/).filter(Boolean), runs: body = [] });
     else if (/^\s+\S/.test(line)) body?.push(line.trim());
   }
@@ -248,6 +249,14 @@ test('the required check formats, lints, spell-checks, finds unused dependencies
   for (const tool of ['cargo-deny', 'cargo-machete', 'cargo-nextest', 'just', 'typos']) {
     assert.ok(listed('taiki-e/install-action', 'tool').includes(tool), `runner tool: ${tool}`);
   }
+});
+
+test('`just identity <base>` runs the identity script, and the required check does not run it', () => {
+  // Building a second binary at another ref is for a refactor's evidence, not for every pull request.
+  const recipes = justfile();
+  assert.deepEqual(recipes.get('identity')?.runs, ['node scripts/public/identity.mjs "{{base}}"']);
+  assert.ok(!recipes.get('ci').needs.includes('identity'), 'just ci does not need identity');
+  assert.ok(!recipes.get('website').runs.some(line => line.includes('identity')), 'the website recipe is read alone');
 });
 
 test('the weekly mutation run measures every mutated crate, and fails when it measured nothing or a gated survivor is not accepted', async () => {
