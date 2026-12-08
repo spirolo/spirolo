@@ -17,10 +17,10 @@ use crate::manifest::Manifest;
 use crate::{Gate, GateTool, Model};
 
 /// The package directory and the explicit config its primary test command selects.
-pub type Selection = (String, String);
+pub(crate) type Selection = (String, String);
 
 /// Discover wrapper-selected Jest configs among the files the model already walked.
-pub fn discover(model: &mut Model, manifests: &[Manifest]) -> Vec<Selection> {
+pub(crate) fn discover(model: &mut Model, manifests: &[Manifest]) -> Vec<Selection> {
     let mut selected = Vec::new();
     for manifest in manifests {
         // process.cwd() in an inherited config is the project root for this run.
@@ -57,6 +57,9 @@ pub fn discover(model: &mut Model, manifests: &[Manifest]) -> Vec<Selection> {
         let Some(source) = walked_source(model, &config) else {
             continue;
         };
+        if crate::nesting::too_deep(&source) {
+            continue;
+        }
         let allocator = Allocator::default();
         let Some(source_type) = SourceType::from_path(&config).ok() else {
             continue;

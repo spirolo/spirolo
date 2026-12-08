@@ -22,12 +22,12 @@ use spirolo_model::{Diagnostic, Severity, Span};
 use spirolo_rules::{ClaimDocument, Config, RuleConfig, Severity as RuleSeverity};
 
 /// The name `spirolo` looks for in a project root.
-pub const FILE_NAME: &str = ".spirolorc.jsonc";
+pub(crate) const FILE_NAME: &str = ".spirolorc.jsonc";
 
 /// What `.spirolorc.jsonc` asked for: the handler globs the model reads and the [`Config`]
 /// every rule reads.
 #[derive(Debug, Default)]
-pub struct Rc {
+pub(crate) struct Rc {
     /// The `handlers` globs, naming the files handlers are read from.
     pub handler_globs: Vec<String>,
     /// The `inputs.mutation` globs, naming the mutation reports the binary reads and hands
@@ -44,14 +44,14 @@ pub struct Rc {
 
 /// The default `inputs.mutation` glob: Stryker's own report path under any package, so a
 /// first run reads a committed report with no configuration.
-pub const DEFAULT_MUTATION_GLOB: &str = "**/reports/mutation/mutation.json";
+pub(crate) const DEFAULT_MUTATION_GLOB: &str = "**/reports/mutation/mutation.json";
 
 /// Load the rc from a project root: reads `root/.spirolorc.jsonc`.
 ///
 /// A missing (or unreadable) file is the empty config and no diagnostic; a malformed file
 /// is the empty config plus one `spirolorc_parse_failed` diagnostic located at the parse
 /// error, so the run continues on defaults rather than aborting.
-pub fn load(root: &Path) -> (Rc, Vec<Diagnostic>) {
+pub(crate) fn load(root: &Path) -> (Rc, Vec<Diagnostic>) {
     load_path(&root.join(FILE_NAME))
 }
 
@@ -61,7 +61,7 @@ pub fn load(root: &Path) -> (Rc, Vec<Diagnostic>) {
 /// external config points at the file the user pointed the flag at. A path that does not
 /// exist is treated as no config (empty, no diagnostic): the caller has already checked
 /// the path when the flag was given, so a missing default beside a repo is not an error.
-pub fn load_path(path: &Path) -> (Rc, Vec<Diagnostic>) {
+pub(crate) fn load_path(path: &Path) -> (Rc, Vec<Diagnostic>) {
     let name = display_name(path);
     let Ok(source) = std::fs::read_to_string(path) else {
         return (Rc::default(), Vec::new());
@@ -84,7 +84,7 @@ pub fn load_path(path: &Path) -> (Rc, Vec<Diagnostic>) {
 
 /// The name a diagnostic about a config file carries: its file name, or the default
 /// name when the path has none the model can spell.
-pub fn display_name(path: &Path) -> String {
+pub(crate) fn display_name(path: &Path) -> String {
     path.file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(FILE_NAME)
@@ -94,7 +94,7 @@ pub fn display_name(path: &Path) -> String {
 /// Resolve the config path a run should read: the `--config` value when given, else the
 /// default file in `root`. Returns an error only when an explicit `--config` path does not
 /// exist, so a mistyped flag is a diagnostic-worthy failure rather than a silent fallback.
-pub fn resolve_config_path(root: &Path, config: Option<&Path>) -> Result<PathBuf, String> {
+pub(crate) fn resolve_config_path(root: &Path, config: Option<&Path>) -> Result<PathBuf, String> {
     let Some(path) = config else {
         return Ok(root.join(FILE_NAME));
     };
@@ -113,7 +113,7 @@ pub fn resolve_config_path(root: &Path, config: Option<&Path>) -> Result<PathBuf
 /// in a document it could not open, which is the honest, conservative default. Paths are
 /// normalised to slash-separated form so a finding names the same path on every platform, and
 /// the result is sorted by path so two runs produce byte-identical findings.
-pub fn read_claim_documents(root: &Path, claims: &[String]) -> Vec<ClaimDocument> {
+pub(crate) fn read_claim_documents(root: &Path, claims: &[String]) -> Vec<ClaimDocument> {
     let mut documents: Vec<ClaimDocument> = claims
         .iter()
         .filter_map(|claim| {

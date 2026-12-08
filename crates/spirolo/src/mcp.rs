@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Serve until stdin closes. Stdout contains only newline-delimited JSON-RPC messages.
-pub fn serve() -> u8 {
+pub(crate) fn serve() -> u8 {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().split(b'\n') {
@@ -19,7 +19,17 @@ pub fn serve() -> u8 {
             Ok(line) if line.iter().all(u8::is_ascii_whitespace) => None,
             Ok(line) => serde_json::from_slice::<Value>(&line).map_or_else(
                 |_| Some(error(&Value::Null, -32700, "Parse error")),
-                |request| respond(&request),
+                |request| {
+                    // A panic fails this request alone: the hook has printed it to stderr, the
+                    // client gets an internal error, and the session reads the next line.
+                    std::panic::catch_unwind(|| respond(&request)).unwrap_or_else(|_| {
+                        Some(error(
+                            &request["id"],
+                            -32603,
+                            "Internal error: spirolo failed on this request",
+                        ))
+                    })
+                },
             ),
             Err(error) => {
                 eprintln!("spirolo mcp: cannot read stdin: {error}");

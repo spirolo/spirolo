@@ -22,7 +22,7 @@ enum Damage {
 /// A damaged copy of a valid report, shown as the damage and the bytes around it when a case
 /// fails.
 #[derive(Clone)]
-pub struct Damaged {
+pub(crate) struct Damaged {
     /// The valid report the copy was made from.
     pub intact: String,
     /// The damaged bytes.
@@ -60,12 +60,12 @@ impl fmt::Debug for Damaged {
 
 /// A copy of one of `reports`, cut at any byte, or, three in four, with one byte replaced by
 /// any other.
-pub fn copies(reports: &[&str]) -> impl Strategy<Value = Damaged> {
+pub(crate) fn copies(reports: &[&str]) -> impl Strategy<Value = Damaged> {
     prop_oneof![1 => cut(reports), 3 => replaced(reports)]
 }
 
 /// A copy of one of `reports` cut at any byte.
-pub fn cut(reports: &[&str]) -> impl Strategy<Value = Damaged> {
+pub(crate) fn cut(reports: &[&str]) -> impl Strategy<Value = Damaged> {
     (owned(reports), any::<prop::sample::Index>()).prop_map(|(intact, at)| {
         let mut bytes = intact.as_bytes().to_vec();
         let at = at.index(bytes.len() + 1);
@@ -79,7 +79,7 @@ pub fn cut(reports: &[&str]) -> impl Strategy<Value = Damaged> {
 }
 
 /// A copy of one of `reports` with one byte replaced by any other.
-pub fn replaced(reports: &[&str]) -> impl Strategy<Value = Damaged> {
+pub(crate) fn replaced(reports: &[&str]) -> impl Strategy<Value = Damaged> {
     (owned(reports), any::<prop::sample::Index>(), 0..u8::MAX).prop_map(|(intact, at, byte)| {
         let mut bytes = intact.as_bytes().to_vec();
         let at = at.index(bytes.len());
@@ -101,7 +101,7 @@ fn owned(reports: &[&str]) -> impl Strategy<Value = String> {
 }
 
 /// The diagnostics of the damaged copy that reading the intact report does not give.
-pub fn new_diagnostics<'a>(
+pub(crate) fn new_diagnostics<'a>(
     intact: &[Diagnostic],
     damaged: &'a [Diagnostic],
 ) -> Vec<&'a Diagnostic> {

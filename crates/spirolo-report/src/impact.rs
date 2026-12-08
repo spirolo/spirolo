@@ -78,10 +78,6 @@ const fn plural(count: usize) -> &'static str {
 /// The JSON document: `{changed, selected: [{rank, file, distance, paired, last_failed,
 /// median_ms}], unreached,
 /// diagnostics}`, `selected` in rank order and keys sorted at every depth.
-///
-/// # Panics
-///
-/// Never in practice: the document is built from owned strings and numbers.
 pub fn impact_to_json(impact: &Impact) -> String {
     let selected: Vec<serde_json::Value> = impact
         .selected
@@ -104,9 +100,7 @@ pub fn impact_to_json(impact: &Impact) -> String {
         "diagnostics": impact.diagnostics,
     });
     crate::canonicalise(&mut document);
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// The selected test files, space-separated on one line, for `vitest run $(…)`; nothing at
@@ -162,10 +156,6 @@ pub fn render_hotspots_human(hotspots: &Hotspots) -> String {
 /// `{hotspots: [{rank, file, churn, complexity, weakness, score}], diagnostics}`, with
 /// `weakness` and `score` rounded to two decimals as the finding's evidence prints them and
 /// keys sorted at every depth.
-///
-/// # Panics
-///
-/// Never in practice: the document is built from owned strings and finite numbers.
 pub fn hotspots_to_json(hotspots: &Hotspots) -> String {
     let rows: Vec<serde_json::Value> = hotspots
         .hotspots
@@ -187,9 +177,7 @@ pub fn hotspots_to_json(hotspots: &Hotspots) -> String {
         "diagnostics": hotspots.diagnostics,
     });
     crate::canonicalise(&mut document);
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// `value` rounded to two decimals.

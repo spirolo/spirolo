@@ -7,6 +7,10 @@
 //! on hand-built models in `spirolo-rules`; here we prove the wiring — config, model, rules,
 //! report and exit codes — is whole.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
@@ -662,6 +666,337 @@ fn each_ignored_config_entry_is_one_json_diagnostic_and_the_exit_code_holds() {
             "one diagnostic names {path}: {ignored:#?}"
         );
     }
+}
+
+// --------------------------------------------------------------------------- deep nesting
+
+/// The bracket depth past which a file is skipped with `nesting_too_deep` (#103).
+const NESTING_LIMIT: usize = 1_000;
+
+/// A nesting deeper than the build's stack holds, were the file parsed.
+const PAST_THE_STACK: usize = 1_000_000;
+
+/// `head` followed by an array literal nested `depth` deep.
+fn nested(head: &str, depth: usize) -> String {
+    format!("{head}{}1{}\n", "[".repeat(depth), "]".repeat(depth))
+}
+
+/// The files the `nesting_too_deep` diagnostics of `json` name, sorted.
+fn skipped_files(json: &serde_json::Value) -> Vec<&str> {
+    let mut files: Vec<&str> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "nesting_too_deep")
+        .map(|d| d["file"].as_str().unwrap())
+        .collect();
+    files.sort_unstable();
+    files
+}
+
+/// The JSON report of `spirolo check --all` on `root`, with the exit code.
+fn check_json(root: &Path) -> (Option<i32>, serde_json::Value) {
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
+        .arg(root)
+        .output()
+        .unwrap();
+    let json = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "no JSON report ({error}), status {:?}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    (output.status.code(), json)
+}
+
+/// The findings of `json` outside the files written by a deep-nesting test.
+fn findings_outside_deep_files(json: &serde_json::Value) -> Vec<serde_json::Value> {
+    json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| !finding["file"].as_str().unwrap().starts_with("src/deep/"))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn the_deepest_nesting_supported_finishes_and_leaves_other_findings_unchanged() {
+    let root = weak_and_strong("deepest-nesting-supported");
+    let (code_before, before) = check_json(&root);
+
+    // Brackets up to the limit, and a suite of describes that reaches it with its test.
+    let levels = (NESTING_LIMIT - 2) / 2;
+    write(
+        &root,
+        "src/deep/arrays.ts",
+        &nested("export const a = ", NESTING_LIMIT),
+    );
+    write(
+        &root,
+        "src/deep/suites.test.ts",
+        &format!(
+            "import {{ describe, it }} from 'vitest'\n{}it('t', () => {{}})\n{}",
+            "describe('d', () => {\n".repeat(levels),
+            "})\n".repeat(levels)
+        ),
+    );
+    // Chains that open no bracket: 100,000 links each.
+    let links = 100_000;
+    write(
+        &root,
+        "src/deep/arrows.ts",
+        &format!("export const f = {}1;\n", "() => ".repeat(links)),
+    );
+    write(
+        &root,
+        "src/deep/sum.ts",
+        &format!("export const s = 1{};\n", "+1".repeat(links)),
+    );
+    let (code_after, after) = check_json(&root);
+
+    assert_eq!(code_after, code_before);
+    assert_eq!(
+        findings_outside_deep_files(&after),
+        before["findings"].as_array().unwrap().clone()
+    );
+    assert!(
+        skipped_files(&after).is_empty(),
+        "{:#?}",
+        after["diagnostics"]
+    );
+}
+
+#[test]
+fn a_file_nested_past_the_limit_is_one_diagnostic_and_other_findings_hold() {
+    let root = weak_and_strong("nested-past-the-limit");
+    let (code_before, before) = check_json(&root);
+
+    write(
+        &root,
+        "src/deep/over.ts",
+        &nested("export const a = ", NESTING_LIMIT + 1),
+    );
+    write(
+        &root,
+        "src/deep/far.ts",
+        &nested("export const a = ", PAST_THE_STACK),
+    );
+    let (code_after, after) = check_json(&root);
+
+    assert_eq!(code_after, code_before);
+    assert_eq!(
+        findings_outside_deep_files(&after),
+        before["findings"].as_array().unwrap().clone()
+    );
+    assert_eq!(
+        skipped_files(&after),
+        ["src/deep/far.ts", "src/deep/over.ts"]
+    );
+}
+
+#[test]
+fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
+    let root = weak_and_strong("nested-past-the-limit-human");
+    write(
+        &root,
+        "src/deep/over.ts",
+        &nested("export const a = ", NESTING_LIMIT + 1),
+    );
+
+    let output = spirolo()
+        .args(["check", "--all"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("src/deep/over.ts"))
+        .collect();
+    assert_eq!(
+        notes,
+        [" note   src/deep/over.ts: brackets nest deeper than 1000; the file was not parsed"],
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_snapshot_beside_a_file_nested_past_the_limit_is_one_unparsed_sibling_finding() {
+    let root = project("snapshot-beside-a-nested-file");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"devDependencies\": { \"vitest\": \"^3.0.0\" } }\n",
+    );
+    write(
+        &root,
+        "src/deep.test.ts",
+        &nested(
+            "import { it, expect } from 'vitest'\n\
+             it('a', () => { expect(1).toMatchSnapshot() })\n\
+             it('b', () => { expect(2).toMatchSnapshot() })\n\
+             export const a = ",
+            NESTING_LIMIT + 1,
+        ),
+    );
+    write(
+        &root,
+        "src/__snapshots__/deep.test.ts.snap",
+        "// Vitest Snapshot v1\n\nexports[`a 1`] = `1`;\n\nexports[`b 1`] = `2`;\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    let kinds: Vec<&str> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "stale-snapshot")
+        .map(|finding| finding["evidence"][0]["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["unparsed-sibling"], "{:#?}", json["findings"]);
+}
+
+#[test]
+fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
+    let root = project("nested-for-every-reader");
+    let deep = nested("export default ", PAST_THE_STACK);
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"scripts\": { \"test\": \"node scripts/test.js\", \"typecheck\": \"tsc\" },\n\
+           \"devDependencies\": { \"vitest\": \"^3.0.0\", \"cypress\": \"^14.0.0\" } }\n",
+    );
+    // A test wrapper the command reader reads, and one a workflow runs.
+    write(&root, "scripts/test.js", &deep);
+    write(&root, "scripts/ci.js", &deep);
+    write(
+        &root,
+        ".github/workflows/ci.yml",
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/ci.js\n",
+    );
+    // A preset the config inherits through mergeConfig, and a setup file it names.
+    write(
+        &root,
+        "vitest.config.ts",
+        "import { defineConfig, mergeConfig } from 'vitest/config'\n\
+         import preset from './preset'\n\
+         export default mergeConfig(preset, defineConfig({ test: { setupFiles: ['./setup.ts'] } }))\n",
+    );
+    write(&root, "preset.ts", &deep);
+    write(&root, "setup.ts", &deep);
+    write(&root, "cypress.config.ts", &deep);
+    write(&root, "tsconfig.json", &nested("", PAST_THE_STACK));
+    // A test file with a snapshot beside it.
+    write(&root, "src/deep.test.ts", &deep);
+    write(
+        &root,
+        "src/__snapshots__/deep.test.ts.snap",
+        "// Vitest Snapshot v1\n\nexports[`t 1`] = `1`;\n",
+    );
+    write(
+        &root,
+        "src/ok.test.ts",
+        "import { it, expect } from 'vitest'\nit('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    assert_eq!(
+        skipped_files(&json),
+        [
+            "cypress.config.ts",
+            "preset.ts",
+            "scripts/ci.js",
+            "scripts/test.js",
+            "setup.ts",
+            "src/deep.test.ts",
+        ]
+    );
+}
+
+#[test]
+fn a_config_a_jest_wrapper_selects_nested_past_the_stack_does_not_abort_the_run() {
+    let root = project("nested-config-a-wrapper-selects");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"scripts\": { \"test\": \"node scripts/jest-cli.js\" },\n\
+           \"devDependencies\": { \"jest\": \"^30.0.0\" } }\n",
+    );
+    write(
+        &root,
+        "scripts/jest-cli.js",
+        "const { spawn } = require('child_process')\n\
+         const yargs = require('yargs')\n\
+         const argv = yargs.options({ ci: { type: 'boolean' } }).argv\n\
+         function getCommandArgs() {\n\
+         \x20 const args = ['jest', '--config', 'jest.deep.config.js']\n\
+         \x20 return args\n\
+         }\n\
+         function main() {\n\
+         \x20 const args = getCommandArgs()\n\
+         \x20 const jest = spawn('node', args, { stdio: 'inherit' })\n\
+         }\n\
+         main()\n",
+    );
+    write(
+        &root,
+        "jest.deep.config.js",
+        &nested("module.exports = ", PAST_THE_STACK),
+    );
+    write(
+        &root,
+        "src/ok.test.js",
+        "it('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    assert_eq!(skipped_files(&json), ["jest.deep.config.js"]);
+}
+
+#[test]
+fn a_helper_a_setup_file_reaches_nested_past_the_stack_does_not_abort_the_run() {
+    let root = project("nested-helper-a-setup-file-reaches");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"devDependencies\": { \"vitest\": \"^3.0.0\" } }\n",
+    );
+    write(
+        &root,
+        "vitest.config.ts",
+        "import { defineConfig } from 'vitest/config'\n\
+         export default defineConfig({ test: { setupFiles: ['./setup.ts'] } })\n",
+    );
+    // A console recorder checked by a helper the setup reader follows into its module.
+    write(
+        &root,
+        "setup.ts",
+        "import { afterEach } from 'vitest'\n\
+         import { check } from './helper'\n\
+         const calls = []\n\
+         console.error = (...args) => { calls.push(args) }\n\
+         afterEach(check)\n",
+    );
+    write(
+        &root,
+        "helper.ts",
+        &nested("export const check = () => ", PAST_THE_STACK),
+    );
+    write(
+        &root,
+        "src/ok.test.ts",
+        "import { it, expect } from 'vitest'\nit('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    assert_eq!(skipped_files(&json), ["helper.ts"]);
 }
 
 // ------------------------------------------------------------------------------- exit codes

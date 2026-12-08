@@ -306,28 +306,23 @@ fn numeric(finding: &Finding, key: &str) -> Option<f64> {
 fn complex_modules(findings: &[Finding]) -> Vec<&Finding> {
     let mut modules: Vec<_> = findings
         .iter()
-        .filter(|f| {
-            f.rule == "untested-hotspot"
-                && numeric(f, "complexity").is_some()
-                && numeric(f, "weakness").is_some()
-        })
+        .filter(|f| f.rule == "untested-hotspot" && numeric(f, "weakness").is_some())
+        .filter_map(|f| Some((numeric(f, "complexity")?, f)))
         .collect();
-    modules.sort_by(|a, b| {
-        a.location.file.cmp(&b.location.file).then_with(|| {
-            numeric(b, "complexity")
-                .unwrap()
-                .total_cmp(&numeric(a, "complexity").unwrap())
-        })
+    modules.sort_by(|(complexity_a, a), (complexity_b, b)| {
+        a.location
+            .file
+            .cmp(&b.location.file)
+            .then_with(|| complexity_b.total_cmp(complexity_a))
     });
-    modules.dedup_by(|a, b| a.location.file == b.location.file);
-    modules.sort_by(|a, b| {
-        numeric(b, "complexity")
-            .unwrap()
-            .total_cmp(&numeric(a, "complexity").unwrap())
+    modules.dedup_by(|(_, a), (_, b)| a.location.file == b.location.file);
+    modules.sort_by(|(complexity_a, a), (complexity_b, b)| {
+        complexity_b
+            .total_cmp(complexity_a)
             .then(a.location.file.cmp(&b.location.file))
     });
     modules.truncate(200);
-    modules
+    modules.into_iter().map(|(_, module)| module).collect()
 }
 
 fn shown_hotspots(findings: &[Finding]) -> Hotspots {

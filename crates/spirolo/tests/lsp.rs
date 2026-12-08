@@ -5,6 +5,10 @@
 //! each publishable finding as a diagnostic, and sends `spirolo/checked` once a pass is
 //! published. The client here frames JSON-RPC by hand and records what the server sends.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -41,7 +45,12 @@ impl Client {
 
     /// [`Client::start`] with `args` after `spirolo lsp` instead of `--all`.
     fn start_with(root: &Path, args: &[&str]) -> Self {
-        let mut client = Self::spawn_with(root, args);
+        Self::start_with_env(root, args, &[])
+    }
+
+    /// [`Client::start_with`] with each of `variables` set in the server's environment.
+    fn start_with_env(root: &Path, args: &[&str], variables: &[(&str, &Path)]) -> Self {
+        let mut client = Self::spawn_with_env(root, args, variables);
         let uri = uri(root, "");
         let id = client.request(
             "initialize",
@@ -58,9 +67,14 @@ impl Client {
     }
 
     fn spawn_with(root: &Path, args: &[&str]) -> Self {
+        Self::spawn_with_env(root, args, &[])
+    }
+
+    fn spawn_with_env(root: &Path, args: &[&str], variables: &[(&str, &Path)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_spirolo"))
             .arg("lsp")
             .args(args)
+            .envs(variables.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -488,6 +502,37 @@ fn a_config_that_cannot_be_read_publishes_nothing_and_checks_minus_one() {
     let repaired = client.pass();
     assert_eq!(published_ids(&repaired), check_ids(&root));
     assert_eq!(repaired.last().unwrap()["params"]["generation"], 3);
+}
+
+#[test]
+fn a_pass_that_panics_keeps_the_last_diagnostics_and_the_next_save_publishes() {
+    // A debug build panics in the analysis while the file `SPIROLO_TEST_PANIC` names exists.
+    let root = weak_project("panic");
+    let trigger = root.join("panic");
+    let mut client = Client::start_with_env(&root, &["--all"], &[("SPIROLO_TEST_PANIC", &trigger)]);
+    client.pass();
+
+    // The failed pass publishes no diagnostics, so the first pass's stay in the editor.
+    write(&root, "panic", "");
+    client.save("src/b.test.ts");
+    let failed = client.pass();
+    assert_eq!(
+        failed,
+        [
+            json!({"jsonrpc": "2.0", "method": "window/showMessage", "params": {
+                "type": 1, "message": "spirolo: failed on this pass (internal error)"}}),
+            json!({"jsonrpc": "2.0", "method": "spirolo/checked", "params": {
+                "generation": 2, "files": 0, "findings": -1, "elapsed_ms": "<ms>"}}),
+        ]
+    );
+
+    // The server is still there: the next save runs a whole pass and publishes it.
+    std::fs::remove_file(&trigger).unwrap();
+    client.save("src/b.test.ts");
+    let next = client.pass();
+    assert!(!check_ids(&root).is_empty());
+    assert_eq!(published_ids(&next), check_ids(&root));
+    assert_eq!(next.last().unwrap()["params"]["generation"], 3);
 }
 
 #[test]

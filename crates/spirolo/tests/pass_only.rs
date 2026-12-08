@@ -2,6 +2,10 @@
 //! status, #518); `--all` shows every rule (#348). Driven through the real binary on the
 //! captured email-kit engine, with the CLI's own table deciding which rows are hidden.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::PathBuf;
 
 use assert_cmd::Command;

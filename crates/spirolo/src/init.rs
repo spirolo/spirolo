@@ -14,7 +14,7 @@ use crate::detect::{self, Detection};
 use crate::rc;
 
 /// Run `spirolo init` against `root`. See the [module docs](self).
-pub fn init(root: &Path, force: bool) -> u8 {
+pub(crate) fn init(root: &Path, force: bool) -> u8 {
     let target = root.join(rc::FILE_NAME);
     if target.exists() && !force {
         eprintln!(

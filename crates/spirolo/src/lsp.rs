@@ -19,7 +19,7 @@ use spirolo_rules::Finding;
 use crate::{EXIT_ERROR, EXIT_OK};
 
 /// Serve one client over stdio until `exit`.
-pub fn serve(all: bool) -> u8 {
+pub(crate) fn serve(all: bool) -> u8 {
     let (connection, io_threads) = Connection::stdio();
     let capabilities = json!({
         "textDocumentSync": {"openClose": true, "change": 0, "save": {"includeText": false}},
@@ -301,7 +301,10 @@ impl Server {
     fn pass(&mut self, connection: &Connection) {
         let started = Instant::now();
         self.generation += 1;
-        let checked = match crate::checked(&self.root, self.all) {
+        // A panic fails this pass alone, like an error: the hook has printed it to stderr.
+        let checked = std::panic::catch_unwind(|| crate::checked(&self.root, self.all))
+            .unwrap_or_else(|_| Err("failed on this pass (internal error)".to_owned()));
+        let checked = match checked {
             Ok(checked) => checked,
             Err(message) => {
                 // The last good pass stays published; the client hears why this one is not.

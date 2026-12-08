@@ -17,10 +17,10 @@ use crate::manifest::Manifest;
 use crate::scope::invokes;
 
 /// Vitest's default `typecheck.include`, spelled for [`globset`].
-pub const VITEST_TYPECHECK_INCLUDE: [&str; 1] = ["**/*.{test,spec}-d.?(c|m)[jt]s?(x)"];
+pub(crate) const VITEST_TYPECHECK_INCLUDE: [&str; 1] = ["**/*.{test,spec}-d.?(c|m)[jt]s?(x)"];
 
 /// One type check a script runs: the directory its globs are relative to, and the globs.
-pub struct TypeCheck {
+pub(crate) struct TypeCheck {
     /// Repo-relative directory the globs are relative to.
     pub dir: String,
     /// The globs the check covers.
@@ -30,13 +30,13 @@ pub struct TypeCheck {
 }
 
 /// Whether a repo-relative path is a type test by Vitest's naming.
-pub fn is_type_test(path: &str) -> bool {
+pub(crate) fn is_type_test(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.contains(".test-d.") || name.contains(".spec-d.")
 }
 
 /// The type checks every manifest's scripts run, the tsconfigs read from under `root`.
-pub fn checks(root: &std::path::Path, manifests: &[Manifest]) -> Vec<TypeCheck> {
+pub(crate) fn checks(root: &std::path::Path, manifests: &[Manifest]) -> Vec<TypeCheck> {
     let mut checks = Vec::new();
     for manifest in manifests {
         for script in &manifest.scripts {
@@ -125,6 +125,9 @@ fn tsc_check(root: &std::path::Path, dir: &str, project: &str) -> TypeCheck {
 fn tsconfig_globs(source: &str) -> Option<(Vec<String>, Vec<String>)> {
     // A tsconfig is JSON with comments and trailing commas, which a JavaScript object
     // literal accepts as written.
+    if crate::nesting::too_deep(source) {
+        return None;
+    }
     let wrapped = format!("module.exports = {source}");
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &wrapped, SourceType::cjs()).parse();

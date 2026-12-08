@@ -28,7 +28,7 @@ const BODY_HASH_SEED: u64 = 0x6173_7361_795f_6268;
 /// options-object form (`test("t", { retry: 2 }, () => {})`) and the `.each` form
 /// (`test.each(table)("t", (a) => {})`) both find it. `None` for a bodyless case such
 /// as `test.todo("later")`.
-pub fn callback_of<'a>(call: &'a CallExpression<'a>) -> Option<&'a Expression<'a>> {
+pub(crate) fn callback_of<'a>(call: &'a CallExpression<'a>) -> Option<&'a Expression<'a>> {
     call.arguments
         .iter()
         .rev()
@@ -42,7 +42,7 @@ pub fn callback_of<'a>(call: &'a CallExpression<'a>) -> Option<&'a Expression<'a
 
 /// Whether a callback's body holds no statements — `() => {}`, `function () {}` — so the
 /// case it defines runs nothing. A concise arrow (`() => x`) holds its expression.
-pub fn is_empty_callback(callback: &Expression<'_>) -> bool {
+pub(crate) fn is_empty_callback(callback: &Expression<'_>) -> bool {
     match callback.get_inner_expression() {
         Expression::ArrowFunctionExpression(arrow) => matches!(
             &arrow.body,
@@ -58,7 +58,7 @@ pub fn is_empty_callback(callback: &Expression<'_>) -> bool {
 
 /// The assertions, mocks and throwing queries a callback installs in its own body, each
 /// sorted by span.
-pub struct BodyFacts {
+pub(crate) struct BodyFacts {
     /// `expect` chains, `assert*` calls and `expectTypeOf` chains, in source order.
     pub assertions: Vec<Assertion>,
     /// `vi.mock` / `jest.mock`, `vi.spyOn`, `vi.fn`, fake timers and MSW `server.use`,
@@ -72,7 +72,7 @@ pub struct BodyFacts {
 /// Read a callback's own assertions, mocks and throwing queries. Descends the whole callback
 /// subtree, so a helper closure's `expect` — or a query inside `waitFor(…)` — is still the
 /// case's.
-pub fn body_facts(lines: &LineIndex, source: &str, callback: &Expression<'_>) -> BodyFacts {
+pub(crate) fn body_facts(lines: &LineIndex, source: &str, callback: &Expression<'_>) -> BodyFacts {
     let mut calls = CallBindings::default();
     calls.visit_expression(callback);
     let mut collector = BodyCollector {
@@ -108,7 +108,7 @@ pub fn body_facts(lines: &LineIndex, source: &str, callback: &Expression<'_>) ->
 /// Node kinds are written as the frozen codes in [`kind_code`], not oxc's own numbering,
 /// and the shapes oxc reshaped since 0.110 are written as 0.110 read them, so an oxc bump
 /// does not move a hash (and with it a finding id or a ratchet baseline).
-pub fn body_hash(callback: &Expression<'_>) -> String {
+pub(crate) fn body_hash(callback: &Expression<'_>) -> String {
     let mut bindings = BindingIndex::default();
     bindings.visit_expression(callback);
 
@@ -154,7 +154,10 @@ impl<'a> Visit<'a> for BodyCollector<'a> {
 /// (`screen.getByText(…)`), or through `within(...)` (`within(row).getByTestId(…)`). The
 /// `queryBy*` / `queryAllBy*` family returns `null` rather than throwing and is *not* a query
 /// here, so a test built only on it is not treated as anchored. `None` for anything else.
-pub fn throwing_query_of(lines: &LineIndex, call: &CallExpression<'_>) -> Option<ThrowingQuery> {
+pub(crate) fn throwing_query_of(
+    lines: &LineIndex,
+    call: &CallExpression<'_>,
+) -> Option<ThrowingQuery> {
     let span = lines.locate(call.span.start, call.span.end);
     match call.callee.get_inner_expression() {
         // A bare query call — `getByRole(...)` — its callee a plain identifier.
@@ -194,7 +197,7 @@ fn is_throwing_query(name: &str) -> bool {
 /// The mock `call` installs, if it is one: `vi`/`jest` module and function mocks and
 /// fake timers, or an MSW/nock `server.use` / `worker.use`. Shared by the body collector
 /// and the file walk, so a mock reads the same whether it sits in a case or outside one.
-pub fn mock_of(lines: &LineIndex, source: &str, call: &CallExpression<'_>) -> Option<Mock> {
+pub(crate) fn mock_of(lines: &LineIndex, source: &str, call: &CallExpression<'_>) -> Option<Mock> {
     let Expression::StaticMemberExpression(member) = call.callee.get_inner_expression() else {
         return None;
     };
@@ -233,7 +236,7 @@ const COMMENT_LINES_ABOVE: usize = 3;
 /// call's first line, in source order, stopping at the first blank or code line; then the
 /// trailing `//` comment on the line the title ends on, after the title. A comment inside the
 /// callback is not read.
-pub fn comments_beside(source: &str, call: &CallExpression<'_>) -> Vec<String> {
+pub(crate) fn comments_beside(source: &str, call: &CallExpression<'_>) -> Vec<String> {
     let start = (call.span.start as usize).min(source.len());
     let line_start = source[..start].rfind('\n').map_or(0, |i| i + 1);
     let mut comments: Vec<String> = source[..line_start]
