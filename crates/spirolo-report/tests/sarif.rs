@@ -6,6 +6,10 @@
 //! Seam of the PRD's testing decisions closest to the writer: the report crate on
 //! hand-built findings, so the SARIF shape is proven without a whole binary run.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 #[path = "../../spirolo-rules/tests/support/status.rs"]
 mod status_fixture;
 

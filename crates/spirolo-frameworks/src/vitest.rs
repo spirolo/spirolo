@@ -69,7 +69,7 @@ impl Recogniser for VitestJest {
 /// What one name in the call vocabulary means: the kind of row it opens, and whether it
 /// is a `test.extend` binding (a test carrying fixtures).
 #[derive(Debug, Clone, Copy)]
-pub struct NameInfo {
+pub(crate) struct NameInfo {
     pub kind: TestKind,
     fixtures: bool,
 }
@@ -660,7 +660,7 @@ fn base_globals() -> HashMap<String, NameInfo> {
 }
 
 /// The meaning of a base name (`it`, `describe`, `bench`, a hook), when it is one.
-pub fn base_info(name: &str) -> Option<NameInfo> {
+pub(crate) fn base_info(name: &str) -> Option<NameInfo> {
     let kind = match name {
         "it" | "test" => TestKind::Test,
         "describe" | "suite" => TestKind::Suite,
@@ -675,7 +675,7 @@ pub fn base_info(name: &str) -> Option<NameInfo> {
 }
 
 /// The framework an import source names, when it is one the recogniser claims.
-pub fn claimed_framework(source: &str) -> Option<&'static str> {
+pub(crate) fn claimed_framework(source: &str) -> Option<&'static str> {
     match source {
         "@jest/globals" => Some("jest"),
         "vitest" | "vite-plus/test" => Some("vitest"),

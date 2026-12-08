@@ -8,6 +8,10 @@
 //! for `widget.test.ts` before its second test was deleted, after which `CI=true vitest run`
 //! reported `Snapshots 1 obsolete`.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;

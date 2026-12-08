@@ -55,6 +55,8 @@ fn position(location: &Location) -> String {
 pub fn explain_rule_json(rule: &dyn Rule) -> String {
     let row = status::status(rule.name());
     let mut block = json!(row);
+    // A status row is a struct, and a derived `Serialize` writes a struct as a JSON object.
+    #[allow(clippy::expect_used)]
     let object = block
         .as_object_mut()
         .expect("a status row serializes to a JSON object");
@@ -87,6 +89,8 @@ pub fn explain_rule_json(rule: &dyn Rule) -> String {
 /// `editor_severity` (`1`–`4`, or `null` for a `listed` row).
 pub fn explain_json(finding: &Finding) -> String {
     let mut document = crate::findings::finding_json(finding);
+    // `finding_json` builds an object literal.
+    #[allow(clippy::expect_used)]
     let object = document
         .as_object_mut()
         .expect("a finding serializes to a JSON object");
@@ -216,9 +220,7 @@ fn status_block(rule: &str) -> String {
 /// document the binary prints.
 fn pretty(document: &mut serde_json::Value) -> String {
     crate::canonicalise(document);
-    let mut json = serde_json::to_string_pretty(document).expect("a JSON value re-serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 #[cfg(test)]

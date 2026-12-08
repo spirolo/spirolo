@@ -329,7 +329,7 @@ fn literal_bool(condition: &str) -> Option<bool> {
 /// `process.env.` or `import.meta.env.`, or the string key of `process.env["X"]`. `None`
 /// when the condition reads no environment variable, so a data-driven `skipIf` the rule
 /// cannot call CI-scoped is left alone rather than guessed.
-pub fn env_variable(condition: &str) -> Option<String> {
+pub(crate) fn env_variable(condition: &str) -> Option<String> {
     for prefix in ["process.env.", "import.meta.env."] {
         if let Some(rest) = find_after(condition, prefix) {
             let name: String = rest
@@ -476,7 +476,7 @@ const fn is_ident_byte(b: u8) -> bool {
 
 /// The modifier as the source spells it, for the listing row (`skipIf` stays `skipIf`,
 /// where [`kind_word`] folds it into `skip` for the flagged rows' `kind` evidence).
-pub const fn modifier_word(kind: SkipKind) -> &'static str {
+pub(crate) const fn modifier_word(kind: SkipKind) -> &'static str {
     match kind {
         SkipKind::SkipIf => "skipIf",
         other => kind_word(other),

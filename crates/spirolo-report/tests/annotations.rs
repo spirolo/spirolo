@@ -1,6 +1,10 @@
 //! GitHub annotations on hand-built findings: the command follows the severity, so an
 //! advisory `info` row is a notice, never a warning on a run that exits 0.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 #[path = "../../spirolo-rules/tests/support/status.rs"]
 mod status_fixture;
 

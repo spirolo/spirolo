@@ -55,7 +55,7 @@ const MAX_DEPTH: usize = 8;
 /// Fill every gate with what its imported presets declare, through the resolver
 /// [`crate::resolve::resolve`] returned so a preset specifier resolves exactly as an import
 /// would. Mutates `model` in place; callers sort afterwards.
-pub fn resolve(model: &mut Model, resolver: &Resolver) {
+pub(crate) fn resolve(model: &mut Model, resolver: &Resolver) {
     let root = model.root.clone();
     for gate in &mut model.gates {
         // A CI workflow is YAML and imports nothing; every other tool's config may.

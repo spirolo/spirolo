@@ -572,7 +572,11 @@ fn vitest_outcome(result: &AssertionResult) -> RunOutcome {
 /// `test_cases` is sorted by file, as the model keeps its `TestCase` table, so the file's
 /// cases are found by binary search: a ledger of thousands of runs joins in one pass over its
 /// rows, not one pass over every test per row.
-pub fn join_case(file: &str, title_path: &[String], test_cases: &[TestCase]) -> Option<JoinedCase> {
+pub(crate) fn join_case(
+    file: &str,
+    title_path: &[String],
+    test_cases: &[TestCase],
+) -> Option<JoinedCase> {
     let start = test_cases.partition_point(|case| case.file.as_str() < file);
     let end = start + test_cases[start..].partition_point(|case| case.file == file);
     test_cases[start..end]

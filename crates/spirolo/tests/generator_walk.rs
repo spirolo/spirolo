@@ -8,6 +8,10 @@
 //! the recogniser's on snippets in `spirolo-frameworks`; here we prove the wiring — recogniser,
 //! model, rule, report — is whole.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;

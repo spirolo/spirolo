@@ -1,6 +1,10 @@
 //! What the walk and the parse put in the `Module` table, fixture project by fixture
 //! project. Every assertion reads the table, never an internal struct.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use spirolo_model::{BuildOptions, Language, Model, ParseStatus, Severity, MAX_FILE_BYTES};

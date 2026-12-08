@@ -23,7 +23,7 @@ const E2E_DEFAULT: &str = "cypress/e2e/**/*.cy.{js,jsx,ts,tsx}";
 const COMPONENT_DEFAULT: &str = "**/*.cy.{js,jsx,ts,tsx}";
 
 /// One `cypress.config.*` and the specs it collects.
-pub struct CypressConfig {
+pub(crate) struct CypressConfig {
     /// Repo-relative directory of the config, which its spec patterns are relative to.
     pub dir: String,
     /// Every testing type's spec patterns, or `None` when the config could not be read.
@@ -31,14 +31,14 @@ pub struct CypressConfig {
 }
 
 /// Whether a repo-relative path names a Cypress config.
-pub fn is_config(path: &str) -> bool {
+pub(crate) fn is_config(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     name.strip_prefix("cypress.config.")
         .is_some_and(|ext| matches!(ext, "js" | "cjs" | "mjs" | "ts" | "cts" | "mts"))
 }
 
 /// Read the config at `path` (repo-relative) under `root`.
-pub fn read(root: &std::path::Path, path: &str) -> CypressConfig {
+pub(crate) fn read(root: &std::path::Path, path: &str) -> CypressConfig {
     let dir = path
         .rfind('/')
         .map_or("", |slash| &path[..slash])

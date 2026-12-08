@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Serve until stdin closes. Stdout contains only newline-delimited JSON-RPC messages.
-pub fn serve() -> u8 {
+pub(crate) fn serve() -> u8 {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().split(b'\n') {

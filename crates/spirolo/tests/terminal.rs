@@ -3,6 +3,10 @@
 //! it, no U+202E to reorder it, no tab or newline to split an agent row. The JSON keeps the
 //! title as it is, since serde escapes it there.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;

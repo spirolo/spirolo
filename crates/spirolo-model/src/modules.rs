@@ -25,7 +25,7 @@ use crate::{
 
 /// The imports, exports and module mocks one module declares, in source order.
 #[derive(Default)]
-pub struct ModuleFacts {
+pub(crate) struct ModuleFacts {
     /// Every specifier the module depends on, unresolved for now.
     pub imports: Vec<Import>,
     /// Every name the module makes available.
@@ -46,7 +46,7 @@ pub struct ModuleFacts {
 ///
 /// `source` is only used to turn byte offsets into line and column, so the rows carry
 /// the same coordinates the parser's diagnostics do.
-pub fn collect(source: &str, program: &oxc_ast::ast::Program<'_>) -> ModuleFacts {
+pub(crate) fn collect(source: &str, program: &oxc_ast::ast::Program<'_>) -> ModuleFacts {
     let mut collector = Collector {
         source,
         lines: LineIndex::new(source),

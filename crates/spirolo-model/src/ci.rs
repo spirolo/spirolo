@@ -13,7 +13,8 @@
 mod commands;
 mod node;
 
-pub use commands::{command_words, expand_steps};
+pub use commands::command_words;
+pub(crate) use commands::expand_steps;
 
 use yaml_rust2::{Yaml, YamlLoader};
 
@@ -25,7 +26,7 @@ use crate::tables::{Gate, GateTool};
 /// A workflow that does not parse, or whose `jobs` is not a mapping, is an opaque gate with no
 /// steps — the tool is known, its steps are not, and nothing was run to find out.
 #[must_use]
-pub fn read_workflow(path: &str, source: &str) -> Gate {
+pub(crate) fn read_workflow(path: &str, source: &str) -> Gate {
     let mut gate = blank_ci_gate(path);
     let Ok(docs) = YamlLoader::load_from_str(source) else {
         gate.could_not_read("the workflow is not valid YAML");

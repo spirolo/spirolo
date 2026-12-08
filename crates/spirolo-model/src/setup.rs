@@ -61,7 +61,7 @@ mod recorder;
 /// Read the four fail-closed invariants of every Vitest/Jest gate from its setup files and
 /// its `restoreMocks`, filling [`crate::Gate::setup`]. Mutates `model` in place; runs after
 /// the gates and handlers are built so MSW presence can be read from the handler table.
-pub fn analyze(model: &mut Model, module_resolver: &crate::resolve::WorkspaceResolver) {
+pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::WorkspaceResolver) {
     let root = model.root.clone();
     // The MSW handler files, so a gate can ask whether one lives under its own directory.
     let msw_handler_files: Vec<&str> = model

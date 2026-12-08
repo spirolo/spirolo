@@ -5,6 +5,10 @@
 //! each publishable finding as a diagnostic, and sends `spirolo/checked` once a pass is
 //! published. The client here frames JSON-RPC by hand and records what the server sends.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
