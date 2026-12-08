@@ -57,6 +57,9 @@ pub(crate) fn discover(model: &mut Model, manifests: &[Manifest]) -> Vec<Selecti
         let Some(source) = walked_source(model, &config) else {
             continue;
         };
+        if crate::nesting::too_deep(&source) {
+            continue;
+        }
         let allocator = Allocator::default();
         let Some(source_type) = SourceType::from_path(&config).ok() else {
             continue;

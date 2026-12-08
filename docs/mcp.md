@@ -45,7 +45,8 @@ Unknown methods return JSON-RPC error `-32601`. Unknown tools and invalid tool a
 return `-32602`; malformed JSON and a line that is not valid UTF-8 return `-32700` with
 `"id": null`, and invalid requests return `-32600`.
 Analysis failures, such as a missing project or unknown finding id, return a text block
-with `isError: true`. These errors leave the server available for the next request.
+with `isError: true`. A request on which Spirolo itself fails (a panic) returns `-32603`
+and its message goes to stderr. These errors leave the server available for the next request.
 
 The server supports protocol versions `2024-11-05`, `2025-03-26`, and `2025-06-18`.
 If the client requests another version, initialization offers `2025-06-18`.

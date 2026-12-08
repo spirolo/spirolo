@@ -76,7 +76,9 @@ expect_used = "deny"
 lto = "fat"
 codegen-units = 1
 strip = true
-panic = "abort"
+# `spirolo mcp` and `spirolo lsp` catch a panic and fail that one request; under "abort" they
+# would end instead. Measured cost: +9% binary size, no measurable run time (issue #102).
+panic = "unwind"
 
 [profile.dist]
 inherits = "release"

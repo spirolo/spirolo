@@ -52,6 +52,16 @@ tests). `cargo insta test --accept` accepts every changed snapshot, so read each
 before committing it: a snapshot that changed for a reason you cannot name is a bug, not an
 update.
 
+A refactor commit changes no snapshot and no assertion, and its pull request shows
+`just identity <base>` passing, where `<base>` is the branch it merges into (for example
+`just identity origin/main`). The recipe builds the binary at `<base>` in a temporary worktree,
+into its own target directory under the system's temporary directory, and builds the working
+tree; then it runs both with `check --all --format json` and `--format sarif` on every
+directory directly under `crates/*/tests/fixtures/`, and fails on the first run whose stdout or
+exit code differs, naming the fixture and format and printing the diff. Spirolo sorts what it
+prints and never prints the absolute root, so two builds that behave the same print the same
+bytes. It is not part of `just ci`.
+
 Test inputs (the files in a `fixtures/` folder and the strings inside tests) follow three rules:
 
 - An input may be written by hand for the test when it holds no output of another tool (a small
@@ -67,12 +77,14 @@ Test inputs (the files in a `fixtures/` folder and the strings inside tests) fol
 The weekly mutation run ([`.github/workflows/mutants.yml`](.github/workflows/mutants.yml))
 mutates every crate and counts the mutants the tests catch. In the gated scope (`GATED` in
 [`scripts/public/mutants.mjs`](scripts/public/mutants.mjs): all of `spirolo-inputs`,
-`crates/spirolo/src/mcp.rs`, `crates/spirolo-frameworks/src/playwright.rs` and
-`crates/spirolo-frameworks/src/vitest.rs`), a mutant that survives (missed or timed out) fails
-the run unless its crate's list in [`mutants/accepted/`](mutants/accepted) accepts it. Kill a
-survivor with a test where one can; to accept one, add a line to its crate's list: the file
-and the description cargo-mutants prints, without the line and column, then ` # ` and the
-reason, for example
+`crates/spirolo/src/inputs.rs`, `crates/spirolo/src/ledger.rs`, `crates/spirolo/src/mcp.rs`,
+`crates/spirolo-frameworks/src/playwright.rs`, `crates/spirolo-frameworks/src/vitest.rs`,
+`crates/spirolo-model/src/config_reader.rs`, `crates/spirolo-report/src/impact.rs` and
+`crates/spirolo-report/src/sidebar.rs`), a mutant that survives (missed or timed out) fails
+the run unless its crate's list in
+[`mutants/accepted/`](mutants/accepted) accepts it. Kill a survivor with a test where one can;
+to accept one, add a line to its crate's list: the file and the description cargo-mutants
+prints, without the line and column, then ` # ` and the reason, for example
 
 ```text
 crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: moves the { into the old side, which is discarded

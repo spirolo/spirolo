@@ -578,6 +578,47 @@ fn an_unknown_method_is_not_found_and_the_next_request_still_succeeds() {
 }
 
 #[test]
+fn a_request_that_panics_is_an_internal_error_and_the_next_request_still_succeeds() {
+    // A debug build panics in the analysis while the file `SPIROLO_TEST_PANIC` names exists.
+    let root = fixture("panic");
+    let trigger = root.join("panic");
+    std::fs::write(&trigger, "").unwrap();
+    let input = format!(
+        "{}\n{}\n",
+        tools_call(2, "check", &json!({"root":root})),
+        json!({"jsonrpc":"2.0", "id":3, "method":"tools/list"}),
+    );
+    let output = Command::cargo_bin("spirolo")
+        .unwrap()
+        .arg("mcp")
+        .env("SPIROLO_TEST_PANIC", &trigger)
+        .timeout(std::time::Duration::from_secs(30))
+        .write_stdin(input)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        output.status.success(),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    let responses: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(responses.len(), 2, "{stdout}");
+    assert_eq!(
+        responses[0],
+        json!({"jsonrpc":"2.0", "id":2, "error":{"code":-32603, "message":"Internal error: spirolo failed on this request"}})
+    );
+    assert_eq!(responses[1]["id"], 3);
+    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 5);
+    // The panic's own message goes to stderr, never to the client.
+    assert!(stderr.contains("SPIROLO_TEST_PANIC"), "{stderr}");
+    assert!(!stdout.contains("SPIROLO_TEST_PANIC"), "{stdout}");
+}
+
+#[test]
 fn analysis_errors_are_tool_errors_carrying_the_commands_message() {
     let root = fixture("errors");
     let missing = root.join("missing");

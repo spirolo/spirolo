@@ -58,6 +58,7 @@ mod flake;
 mod holders;
 mod manifest;
 mod modules;
+mod nesting;
 mod pairing;
 mod paths;
 mod presets;
@@ -75,6 +76,7 @@ mod value_less;
 mod walk;
 mod workspace;
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use rayon::prelude::*;
@@ -100,6 +102,14 @@ pub use crate::tables::{
 pub use crate::value_less::ValueLess;
 
 use crate::extract::{extract_file, FileFacts};
+
+/// The largest file the model reads, in bytes: 10 MiB.
+///
+/// A walked file above it is neither read nor parsed; it keeps a failed row and one
+/// `file_too_large` warning. The largest test file measured in public projects was 581 KB
+/// and the largest source file 3.15 MB, while one synthetic bundle of 20 MB took 19 s and
+/// 650 MB to check.
+pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
 /// How to build a model. Every knob has a default that matches what a runner does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -243,6 +253,13 @@ fn package_entries(model: &Model, manifests: &[manifest::Manifest]) -> Vec<Strin
     entries
 }
 
+/// The stack of each thread that builds a model. Measured on Linux x86-64 (#103), a level
+/// of nesting takes from about 300 bytes (`!!a`) to about 3,200 (nested `describe`
+/// callbacks) in a release build, and up to about 4,000 (`() =>`) in a debug one: 512 MiB
+/// holds a chain of 100,000 arrow functions in both. Only the pages a file reaches are
+/// ever touched.
+const BUILD_STACK_BYTES: usize = 512 * 1024 * 1024;
+
 impl Model {
     /// Build the model of the project rooted at `root`.
     ///
@@ -268,6 +285,24 @@ impl Model {
     /// recogniser sees a file inside the parallel phase, while its arena is still alive,
     /// and returns owned rows — see [`Recogniser`].
     pub fn build_with(
+        root: &Path,
+        options: &BuildOptions,
+        recognisers: &[&dyn Recogniser],
+    ) -> Self {
+        // The parser and every walk over the syntax tree recurse once per level of nesting,
+        // and a stack overflow aborts the process rather than panicking. The build runs on
+        // its own pool, whose threads have the stack a deep file needs; a pool that cannot
+        // start leaves the build on the caller's threads.
+        rayon::ThreadPoolBuilder::new()
+            .stack_size(BUILD_STACK_BYTES)
+            .build()
+            .map_or_else(
+                |_| Self::build_on_this_pool(root, options, recognisers),
+                |pool| pool.install(|| Self::build_on_this_pool(root, options, recognisers)),
+            )
+    }
+
+    fn build_on_this_pool(
         root: &Path,
         options: &BuildOptions,
         recognisers: &[&dyn Recogniser],
@@ -467,10 +502,11 @@ fn compile_globs(
 /// Read one discovered file from disk and hand it to the extractor, or to the data
 /// reader when the walk marked it as data.
 ///
-/// The three ways a file can fail before the parser sees it — no model spelling for its
-/// path, unreadable, not UTF-8 — each become a diagnostic. The last two keep a
-/// [`ParseStatus::Failed`] row, because a file the runner would try to load is a fact
-/// about the suite even when its contents are not; the first has no path to key a row on.
+/// The four ways a file can fail before the parser sees it (no model spelling for its
+/// path, above [`MAX_FILE_BYTES`], unreadable, not UTF-8) each become a diagnostic. The
+/// last three keep a [`ParseStatus::Failed`] row, because a file the runner would try to
+/// load is a fact about the suite even when its contents are not; the first has no path to
+/// key a row on.
 fn read_file(
     root: &Path,
     path: &Path,
@@ -494,8 +530,9 @@ fn read_file(
         };
     };
 
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
+    let bytes = match read_bounded(path) {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(length)) => return FileFacts::too_large(spelling, language, length),
         Err(error) => {
             return FileFacts::failed(spelling, language, "unreadable_file", error.to_string())
         }
@@ -515,5 +552,61 @@ fn read_file(
                 error.utf8_error().valid_up_to()
             ),
         ),
+    }
+}
+
+/// The bytes of `path`, or its length in bytes when that is above [`MAX_FILE_BYTES`]. The
+/// length is compared before anything is read, and the read stops one byte past the limit,
+/// so a file that grew in between is still never held whole.
+fn read_bounded(path: &Path) -> std::io::Result<Result<Vec<u8>, u64>> {
+    let mut file = std::fs::File::open(path)?;
+    let length = file.metadata()?.len();
+    if length > MAX_FILE_BYTES {
+        return Ok(Err(length));
+    }
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    let read = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if read > MAX_FILE_BYTES {
+        return Ok(Err(file.metadata()?.len().max(read)));
+    }
+    Ok(Ok(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_bounded, MAX_FILE_BYTES};
+
+    /// A named pipe reports a length of 0, then yields what is written to it: it stands for
+    /// a file that passes the length check and grows past the limit before the read ends.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_grows_past_the_limit_during_the_read_is_reported_not_cut() {
+        use std::io::Write;
+
+        let dir = std::env::temp_dir().join(format!("spirolo-read-bounded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pipe = dir.join("growing.js");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let writer = {
+            let pipe = pipe.clone();
+            std::thread::spawn(move || {
+                let mut file = std::fs::OpenOptions::new().write(true).open(pipe).unwrap();
+                // The read stops one byte past the limit and closes the pipe, so the rest
+                // of this write fails with a broken pipe.
+                let length = usize::try_from(MAX_FILE_BYTES).unwrap() + 2;
+                let _ = file.write_all(&vec![b' '; length]);
+            })
+        };
+
+        let read = read_bounded(&pipe).unwrap().map(|bytes| bytes.len());
+
+        writer.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read, Err(MAX_FILE_BYTES + 1));
     }
 }

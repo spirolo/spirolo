@@ -10,6 +10,8 @@ use spirolo_model::{BuildOptions, Model};
 
 /// A model of an empty directory — a fresh one under the target tree, never the crate
 /// directory, whose `tests/fixtures/` is populated.
+// The test makes that directory; the crate itself writes no file.
+#[allow(clippy::disallowed_methods)]
 fn empty_model() -> Model {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("empty-model");
     std::fs::create_dir_all(&dir).unwrap();

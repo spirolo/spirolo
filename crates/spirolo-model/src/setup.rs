@@ -258,6 +258,9 @@ fn scan_with_imports(
     let Ok(source_type) = SourceType::from_path(path) else {
         return signals;
     };
+    if crate::nesting::too_deep(source) {
+        return signals;
+    }
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type).parse();
     let mut visitor = Scanner {

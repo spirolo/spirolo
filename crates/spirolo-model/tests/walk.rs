@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use spirolo_model::{BuildOptions, Language, Model, ParseStatus, Severity};
+use spirolo_model::{BuildOptions, Language, Model, ParseStatus, Severity, MAX_FILE_BYTES};
 
 /// The fixture project of that name, as a model root.
 fn fixture(name: &str) -> PathBuf {
@@ -157,6 +157,117 @@ fn a_file_that_is_not_utf8_gets_a_failed_row_and_a_diagnostic_not_a_panic() {
         "{}",
         model.diagnostics[0].message
     );
+}
+
+#[test]
+fn a_file_nested_past_a_thousand_brackets_gets_a_failed_row_and_one_diagnostic() {
+    let project = scratch_project("nesting-too-deep");
+    let nested = |depth: usize| {
+        format!(
+            "export const a = {}1{};\n",
+            "[".repeat(depth),
+            "]".repeat(depth)
+        )
+    };
+    std::fs::write(project.join("src/at.ts"), nested(1_000)).unwrap();
+    std::fs::write(project.join("src/over.ts"), nested(1_001)).unwrap();
+    // Many brackets, none inside another: shallow.
+    std::fs::write(
+        project.join("src/wide.ts"),
+        format!("export const a = [{}];\n", "[1],".repeat(2_000)),
+    )
+    .unwrap();
+
+    let model = Model::build(&project, &BuildOptions::default());
+
+    assert_eq!(paths(&model), ["src/at.ts", "src/over.ts", "src/wide.ts"]);
+    let statuses: Vec<_> = model.modules.iter().map(|m| m.parse_status).collect();
+    assert_eq!(
+        statuses,
+        [
+            ParseStatus::Parsed,
+            ParseStatus::Failed,
+            ParseStatus::Parsed
+        ]
+    );
+    assert_eq!(model.diagnostics.len(), 1, "{:?}", model.diagnostics);
+    assert_eq!(model.diagnostics[0].code, "nesting_too_deep");
+    assert_eq!(model.diagnostics[0].file.as_deref(), Some("src/over.ts"));
+    assert_eq!(
+        model.diagnostics[0].message,
+        "src/over.ts: brackets nest deeper than 1000; the file was not parsed"
+    );
+}
+
+#[test]
+fn a_json_config_nested_past_a_thousand_brackets_is_one_diagnostic_not_an_abort() {
+    let project = scratch_project("json-nesting-too-deep");
+    // Deeper than the build's stack holds, were the document parsed.
+    let depth = 1_000_000;
+    std::fs::write(
+        project.join("jest.config.json"),
+        format!("{{\"a\": {}1{}}}\n", "[".repeat(depth), "]".repeat(depth)),
+    )
+    .unwrap();
+
+    let model = Model::build(&project, &BuildOptions::default());
+
+    assert_eq!(model.diagnostics.len(), 1, "{:?}", model.diagnostics);
+    assert_eq!(model.diagnostics[0].code, "nesting_too_deep");
+    assert_eq!(
+        model.diagnostics[0].file.as_deref(),
+        Some("jest.config.json")
+    );
+}
+
+/// A module of exactly `length` bytes: one export, spaces the parser skips, and a closing
+/// re-export that no longer parses if its last byte is cut.
+fn write_module(path: &Path, length: u64) {
+    let (head, tail) = ("export const big = 1;\n", "export { big as tail }");
+    let padding = usize::try_from(length).unwrap() - head.len() - tail.len();
+    std::fs::write(path, format!("{head}{}{tail}", " ".repeat(padding))).unwrap();
+}
+
+#[test]
+fn a_file_one_byte_over_the_limit_gets_a_failed_row_and_one_warning_and_is_not_read() {
+    let project = scratch_project("over-limit");
+    std::fs::write(project.join("src/ok.ts"), "export const ok = 1;\n").unwrap();
+    let alone = Model::build(&project, &BuildOptions::default());
+    write_module(&project.join("src/big.js"), MAX_FILE_BYTES + 1);
+
+    let model = Model::build(&project, &BuildOptions::default());
+
+    assert_eq!(paths(&model), ["src/big.js", "src/ok.ts"]);
+    assert_eq!(model.modules[0].parse_status, ParseStatus::Failed);
+    assert!(model.modules[0].exports.is_empty());
+    assert_eq!(model.modules[1], alone.modules[0]);
+    assert_eq!(model.diagnostics.len(), 1, "{:?}", model.diagnostics);
+    let diagnostic = &model.diagnostics[0];
+    assert_eq!(diagnostic.code, "file_too_large");
+    assert_eq!(diagnostic.severity, Severity::Warning);
+    assert_eq!(diagnostic.file.as_deref(), Some("src/big.js"));
+    // The limit is public surface: 10 MiB, written out rather than read off the constant.
+    assert_eq!(
+        diagnostic.message,
+        "src/big.js is 10485761 bytes, above the limit of 10485760: not read"
+    );
+}
+
+#[test]
+fn a_file_exactly_at_the_limit_is_read_whole_and_parsed() {
+    let project = scratch_project("at-limit");
+    write_module(&project.join("src/big.js"), MAX_FILE_BYTES);
+
+    let model = Model::build(&project, &BuildOptions::default());
+
+    assert!(model.diagnostics.is_empty(), "{:?}", model.diagnostics);
+    assert_eq!(model.modules[0].parse_status, ParseStatus::Parsed);
+    let exports: Vec<&str> = model.modules[0]
+        .exports
+        .iter()
+        .map(|export| export.name.as_str())
+        .collect();
+    assert_eq!(exports, ["big", "tail"]);
 }
 
 // ----------------------------------------------------------------- what is skipped

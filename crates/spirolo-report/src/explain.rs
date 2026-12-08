@@ -236,6 +236,8 @@ mod tests {
     }
 
     #[test]
+    // The test checks the links against the pages on disk; the crate itself reads no file.
+    #[allow(clippy::disallowed_methods)]
     fn every_linked_page_exists_and_every_rule_page_is_linked() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for rule in spirolo_rules::registry() {

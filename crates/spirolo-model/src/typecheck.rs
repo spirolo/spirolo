@@ -125,6 +125,9 @@ fn tsc_check(root: &std::path::Path, dir: &str, project: &str) -> TypeCheck {
 fn tsconfig_globs(source: &str) -> Option<(Vec<String>, Vec<String>)> {
     // A tsconfig is JSON with comments and trailing commas, which a JavaScript object
     // literal accepts as written.
+    if crate::nesting::too_deep(source) {
+        return None;
+    }
     let wrapped = format!("module.exports = {source}");
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &wrapped, SourceType::cjs()).parse();
