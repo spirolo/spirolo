@@ -91,7 +91,10 @@ impl StaleSnapshot {
             return vec![self.orphan_file(snapshot, severity, propose)];
         };
         let unparsed = model.diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == "parse_failed" && diagnostic.file.as_deref() == Some(sibling)
+            matches!(
+                diagnostic.code.as_str(),
+                "parse_failed" | "nesting_too_deep"
+            ) && diagnostic.file.as_deref() == Some(sibling)
         });
         if unparsed {
             return vec![self.unread_sibling(snapshot, sibling, severity)];
@@ -359,7 +362,8 @@ impl StaleSnapshot {
     }
 
     /// One could-not-decide finding for a `.snap` file whose sibling test file failed to
-    /// parse (Flow, say): the model holds none of its tests, so no entry can be called stale.
+    /// parse (Flow, say) or nests too deep to parse: the model holds none of its tests, so no
+    /// entry can be called stale.
     fn unread_sibling(&self, snapshot: &Snapshot, sibling: &str, severity: Severity) -> Finding {
         Finding {
             rule: self.name(),

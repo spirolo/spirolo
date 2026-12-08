@@ -58,6 +58,7 @@ mod flake;
 mod holders;
 mod manifest;
 mod modules;
+mod nesting;
 mod pairing;
 mod paths;
 mod presets;
@@ -252,6 +253,13 @@ fn package_entries(model: &Model, manifests: &[manifest::Manifest]) -> Vec<Strin
     entries
 }
 
+/// The stack of each thread that builds a model. Measured on Linux x86-64 (#103), a level
+/// of nesting takes from about 300 bytes (`!!a`) to about 3,200 (nested `describe`
+/// callbacks) in a release build, and up to about 4,000 (`() =>`) in a debug one: 512 MiB
+/// holds a chain of 100,000 arrow functions in both. Only the pages a file reaches are
+/// ever touched.
+const BUILD_STACK_BYTES: usize = 512 * 1024 * 1024;
+
 impl Model {
     /// Build the model of the project rooted at `root`.
     ///
@@ -277,6 +285,24 @@ impl Model {
     /// recogniser sees a file inside the parallel phase, while its arena is still alive,
     /// and returns owned rows — see [`Recogniser`].
     pub fn build_with(
+        root: &Path,
+        options: &BuildOptions,
+        recognisers: &[&dyn Recogniser],
+    ) -> Self {
+        // The parser and every walk over the syntax tree recurse once per level of nesting,
+        // and a stack overflow aborts the process rather than panicking. The build runs on
+        // its own pool, whose threads have the stack a deep file needs; a pool that cannot
+        // start leaves the build on the caller's threads.
+        rayon::ThreadPoolBuilder::new()
+            .stack_size(BUILD_STACK_BYTES)
+            .build()
+            .map_or_else(
+                |_| Self::build_on_this_pool(root, options, recognisers),
+                |pool| pool.install(|| Self::build_on_this_pool(root, options, recognisers)),
+            )
+    }
+
+    fn build_on_this_pool(
         root: &Path,
         options: &BuildOptions,
         recognisers: &[&dyn Recogniser],

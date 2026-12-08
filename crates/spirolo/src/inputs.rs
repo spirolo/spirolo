@@ -15,8 +15,8 @@ use ignore::WalkBuilder;
 use spirolo_frameworks::{imported_calls, read_snapshot};
 use spirolo_inputs::{read_mutation_report, read_numstat};
 use spirolo_model::{
-    relative_slash, Churn, Diagnostic, Module, Mutants, MutationReport, MutationTest, Severity,
-    Snapshot, TestCase,
+    relative_slash, Churn, Diagnostic, Module, Mutants, MutationReport, MutationTest, ParseStatus,
+    Severity, Snapshot, TestCase,
 };
 
 /// Read the churn input: `flag` when given (a path, or `-` for stdin), otherwise `rc_file`
@@ -141,6 +141,13 @@ pub struct Snapshots {
 /// this every such file would read as an orphan.
 pub fn read_snapshots(root: &Path, modules: &[Module]) -> Snapshots {
     let module_paths: HashSet<&str> = modules.iter().map(|module| module.path.as_str()).collect();
+    // A module the model could not parse (one nested too deep to parse among them) is not
+    // parsed again here: its calls are none, as they would be from a parse that failed.
+    let parsed_paths: HashSet<&str> = modules
+        .iter()
+        .filter(|module| module.parse_status != ParseStatus::Failed)
+        .map(|module| module.path.as_str())
+        .collect();
     let mut result = Snapshots::default();
     for relative in walk_snapshots(root) {
         let Ok(text) = std::fs::read_to_string(root.join(&relative)) else {
@@ -150,6 +157,7 @@ pub fn read_snapshots(root: &Path, modules: &[Module]) -> Snapshots {
         let sibling = sibling_of(&relative).filter(|path| module_paths.contains(path.as_str()));
         let imported_calls = sibling
             .as_deref()
+            .filter(|path| parsed_paths.contains(path))
             .and_then(|path| Some((path, std::fs::read_to_string(root.join(path)).ok()?)))
             .map_or_default(|(path, source)| imported_calls(path, &source));
         result.snapshots.push(Snapshot {

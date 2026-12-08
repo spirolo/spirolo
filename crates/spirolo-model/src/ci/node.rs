@@ -15,6 +15,9 @@ use crate::config_reader::prop;
 use crate::paths::join_relative;
 
 pub(super) fn spawned(source: &str, path: &str, directory: &str) -> Vec<(String, String)> {
+    if crate::nesting::too_deep(source) {
+        return Vec::new();
+    }
     let allocator = Allocator::default();
     let parsed = Parser::new(
         &allocator,
