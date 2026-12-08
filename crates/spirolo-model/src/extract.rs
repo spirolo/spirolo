@@ -52,6 +52,29 @@ impl FileFacts {
         facts
     }
 
+    /// A file nested past [`crate::nesting::NESTING_LIMIT`]: a [`ParseStatus::Failed`] row
+    /// and one `nesting_too_deep` diagnostic, the source never parsed.
+    fn too_deep(path: &str, language: Language) -> Self {
+        Self::failed(
+            path.to_owned(),
+            language,
+            crate::nesting::CODE,
+            crate::nesting::message(path),
+        )
+    }
+
+    /// A file of `length` bytes, above [`crate::MAX_FILE_BYTES`], that was neither read nor
+    /// parsed.
+    pub fn too_large(path: String, language: Language, length: u64) -> Self {
+        let message = format!(
+            "{path} is {length} bytes, above the limit of {}: not read",
+            crate::MAX_FILE_BYTES
+        );
+        let mut facts = Self::failed(path, language, "file_too_large", message);
+        facts.diagnostics[0].severity = Severity::Warning;
+        facts
+    }
+
     /// A file that never reached the parser: a [`ParseStatus::Failed`] row and one
     /// diagnostic saying why.
     pub fn failed(path: String, language: Language, code: &str, message: String) -> Self {
@@ -105,7 +128,8 @@ impl FileFacts {
     /// to every recogniser's `gates` as the program `module.exports = <json>;` with the
     /// language marked [`Language::Json`]. A `package.json` that is not JSON is a
     /// `manifest_invalid` diagnostic; any other data file that does not parse is
-    /// `parse_failed`, as a module would be.
+    /// `parse_failed`, and one nested too deep to parse is `nesting_too_deep`, as a module
+    /// would be.
     pub fn data(path: &str, source: &str, recognisers: &[&dyn Recogniser]) -> Self {
         let mut facts = Self::empty();
         if path.rsplit('/').next() == Some("package.json") {
@@ -118,6 +142,16 @@ impl FileFacts {
             }
         }
 
+        if crate::nesting::too_deep(source) {
+            facts.diagnostics.push(Diagnostic {
+                code: crate::nesting::CODE.to_owned(),
+                severity: Severity::Error,
+                file: Some(path.to_owned()),
+                span: None,
+                message: crate::nesting::message(path),
+            });
+            return facts;
+        }
         let wrapped = format!("module.exports = {source};");
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &wrapped, SourceType::cjs()).parse();
@@ -184,6 +218,9 @@ pub fn extract_file(
 ) -> FileFacts {
     if language == Language::Unknown {
         return FileFacts::unsupported(path, language);
+    }
+    if crate::nesting::too_deep(source) {
+        return FileFacts::too_deep(path, language);
     }
     let allocator = Allocator::default();
     // React runners commonly transform JSX in .js as well as .jsx. Keep the
