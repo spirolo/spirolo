@@ -1,0 +1,61 @@
+# This crate reads bytes and returns values: it opens no file, starts no process, opens no
+# socket, reads no environment variable and asks no clock. The binary does those things
+# and hands the results here, so a run is reproducible from its inputs alone. These lists
+# make that a build failure rather than a habit.
+#
+# Clippy reads the nearest clippy.toml only and does not merge files. If a workspace-level
+# clippy.toml is added, this file must repeat its settings, and it must stay identical to
+# the same file in spirolo-frameworks, spirolo-inputs, spirolo-rules and spirolo-report.
+#
+# The lists apply to tests and build scripts too: a test that reads a fixture or makes a
+# temporary directory says so with `#[allow(clippy::disallowed_methods)]` and a comment.
+
+disallowed-methods = [
+  { path = "std::fs::read", reason = "this crate reads no file: the binary reads it and passes the bytes in" },
+  { path = "std::fs::read_to_string", reason = "this crate reads no file: the binary reads it and passes the text in" },
+  { path = "std::fs::read_dir", reason = "this crate lists no directory: the binary walks the project" },
+  { path = "std::fs::read_link", reason = "this crate reads no file: the binary resolves paths" },
+  { path = "std::fs::metadata", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::fs::symlink_metadata", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::fs::canonicalize", reason = "this crate reads no file: the binary resolves paths" },
+  { path = "std::fs::exists", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::fs::write", reason = "this crate writes no file: the binary writes what this crate returns" },
+  { path = "std::fs::copy", reason = "this crate writes no file" },
+  { path = "std::fs::rename", reason = "this crate writes no file" },
+  { path = "std::fs::hard_link", reason = "this crate writes no file" },
+  { path = "std::fs::set_permissions", reason = "this crate writes no file" },
+  { path = "std::fs::create_dir", reason = "this crate writes no file" },
+  { path = "std::fs::create_dir_all", reason = "this crate writes no file" },
+  { path = "std::fs::remove_file", reason = "this crate writes no file" },
+  { path = "std::fs::remove_dir", reason = "this crate writes no file" },
+  { path = "std::fs::remove_dir_all", reason = "this crate writes no file" },
+  { path = "std::path::Path::exists", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::try_exists", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::is_file", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::is_dir", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::is_symlink", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::metadata", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::symlink_metadata", reason = "this crate reads no file: the binary asks the filesystem" },
+  { path = "std::path::Path::canonicalize", reason = "this crate reads no file: the binary resolves paths" },
+  { path = "std::path::Path::read_link", reason = "this crate reads no file: the binary resolves paths" },
+  { path = "std::path::Path::read_dir", reason = "this crate lists no directory: the binary walks the project" },
+  { path = "std::net::ToSocketAddrs::to_socket_addrs", reason = "this crate resolves no host name: Spirolo makes no network request" },
+  { path = "std::env::var", reason = "this crate reads no environment variable: the binary reads it and passes the value in" },
+  { path = "std::env::var_os", reason = "this crate reads no environment variable: the binary reads it and passes the value in" },
+  { path = "std::env::vars", reason = "this crate reads no environment variable: the binary reads it and passes the value in" },
+  { path = "std::env::vars_os", reason = "this crate reads no environment variable: the binary reads it and passes the value in" },
+  { path = "std::time::SystemTime::now", reason = "this crate asks no clock, so its output depends on its inputs alone: the binary passes a time in" },
+  { path = "std::time::Instant::now", reason = "this crate asks no clock, so its output depends on its inputs alone: the binary measures durations" },
+  { path = "std::time::SystemTime::elapsed", reason = "this crate asks no clock: `elapsed` reads it as `now` does, so the binary measures durations" },
+  { path = "std::time::Instant::elapsed", reason = "this crate asks no clock: `elapsed` reads it as `now` does, so the binary measures durations" },
+]
+
+disallowed-types = [
+  { path = "std::fs::File", reason = "this crate opens no file: the binary reads it and passes the bytes in" },
+  { path = "std::fs::OpenOptions", reason = "this crate opens no file: the binary reads it and passes the bytes in" },
+  { path = "std::fs::DirBuilder", reason = "this crate writes no file" },
+  { path = "std::process::Command", reason = "this crate starts no process: the binary runs tools and passes their output in" },
+  { path = "std::net::TcpStream", reason = "this crate opens no socket: Spirolo makes no network request" },
+  { path = "std::net::TcpListener", reason = "this crate opens no socket: Spirolo makes no network request" },
+  { path = "std::net::UdpSocket", reason = "this crate opens no socket: Spirolo makes no network request" },
+]

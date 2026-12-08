@@ -10,6 +10,8 @@ use spirolo_frameworks::Playwright;
 use spirolo_model::{ContextRef, FileContext, Language, Recogniser, SkipKind, TestCase, TestKind};
 
 /// Run the recogniser over one fixture spec file.
+// The test reads its fixture; the crate itself reads no file.
+#[allow(clippy::disallowed_methods)]
 fn recognise(name: &str) -> Vec<TestCase> {
     let path = format!(
         "{}/tests/fixtures/playwright-recogniser/{name}",
