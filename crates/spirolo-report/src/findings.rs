@@ -241,12 +241,14 @@ fn write_hidden(out: &mut String, ran: &[Box<dyn Rule>], options: HumanOptions) 
 /// A config entry the run ignored is here because nothing else in the view says the run
 /// did not do what the config asked; a mutation record the reader skipped, because nothing
 /// else says the mutation rules saw less than the report holds; a mutant location out of
-/// range, because nothing else says the row is not where the report put it.
-const RUN_NOTES: [&str; 4] = [
+/// range, because nothing else says the row is not where the report put it; a file above
+/// the size limit, because nothing else says the rules never saw its contents.
+const RUN_NOTES: [&str; 5] = [
     "untested_hotspot_no_churn",
     "spirolorc_ignored",
     "mutation_record_unreadable",
     "mutation_location_out_of_range",
+    "file_too_large",
 ];
 
 /// The [`RUN_NOTES`] lines and a module-resolution failure confined to nested configs
