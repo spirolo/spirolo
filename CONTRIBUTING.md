@@ -33,7 +33,8 @@ cargo insta test --accept --all-features               # accept changed snapshot
 `just ci` checks formatting (`cargo fmt --all --check`) and spelling (`typos`, configured in
 [`typos.toml`](typos.toml)), runs clippy with warnings as errors, builds the workspace from the
 committed lockfile, runs every Rust test with nextest, then the doctests, then every committed
-Node suite (the editor views, the npm launcher and release metadata, and the workflow checks),
+Node suite (the editor views, the npm launcher and release metadata, the workflow checks and
+the structure baseline below),
 looks for a dependency a crate declares and never uses (`cargo machete --with-metadata`, which
 reads sources and manifests and builds nothing), and ends with `cargo deny check` (advisories,
 bans, licences and sources, configured in [`deny.toml`](deny.toml)). A dependency
@@ -46,6 +47,21 @@ which is not a required check: the nextest suite and the doctests on macOS and W
 `cargo check` with the oldest Rust the workspace declares (`rust-version` in
 [`Cargo.toml`](Cargo.toml), read from that file, so a change to `rust-version` changes the
 version that job builds with).
+
+The structure baseline ([`scripts/public/structure-baseline.json`](scripts/public/structure-baseline.json))
+records, for each workspace crate, numbers that say how far it is from
+[the architecture](docs/architecture.md): filesystem call sites, files that use oxc, external
+normal dependencies, public items against items restricted to the crate, rule-name string
+literals outside `spirolo-rules`, public `String` path fields, `thread_local!` uses, and the
+lines of `crates/spirolo/src/main.rs`. They are counted on production code only (`src/`,
+without `#[cfg(test)]` items and modules); the comments of
+[`scripts/public/structure.mjs`](scripts/public/structure.mjs) define each count.
+`node scripts/public/structure.mjs` prints them and lists each public `String` path field.
+A Node suite in `just ci` fails when a number differs from the baseline. When one rose, the
+message names the crate, the number and the sites in each file whose count rose: remove the
+new sites, or, when the rise is intended, run `node scripts/public/structure.mjs write` and
+say why in the pull request. When one fell, run the same command in the same pull request,
+so the gain is kept.
 
 Output is pinned with [insta](https://insta.rs) snapshots (`snapshots/*.snap` next to the
 tests). `cargo insta test --accept` accepts every changed snapshot, so read each snapshot diff in `git diff`

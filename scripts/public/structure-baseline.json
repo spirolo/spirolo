@@ -1,0 +1,545 @@
+{
+  "spirolo": {
+    "fsCalls": {
+      "count": 36,
+      "by": {
+        "crates/spirolo/src/baseline.rs": 3,
+        "crates/spirolo/src/detect.rs": 6,
+        "crates/spirolo/src/init.rs": 2,
+        "crates/spirolo/src/inputs.rs": 7,
+        "crates/spirolo/src/ledger.rs": 9,
+        "crates/spirolo/src/lsp.rs": 1,
+        "crates/spirolo/src/main.rs": 3,
+        "crates/spirolo/src/rc.rs": 3,
+        "crates/spirolo/src/resolution.rs": 2
+      }
+    },
+    "oxcFiles": {
+      "count": 0,
+      "by": {}
+    },
+    "publicItems": {
+      "count": 0,
+      "by": {}
+    },
+    "restrictedItems": {
+      "count": 37,
+      "by": {
+        "crates/spirolo/src/baseline.rs": 3,
+        "crates/spirolo/src/detect.rs": 5,
+        "crates/spirolo/src/init.rs": 1,
+        "crates/spirolo/src/inputs.rs": 6,
+        "crates/spirolo/src/ledger.rs": 6,
+        "crates/spirolo/src/lsp.rs": 1,
+        "crates/spirolo/src/mcp.rs": 1,
+        "crates/spirolo/src/rc.rs": 8,
+        "crates/spirolo/src/resolution.rs": 6
+      }
+    },
+    "stringPathFields": {
+      "count": 2,
+      "by": {
+        "crates/spirolo/src/detect.rs": 1,
+        "crates/spirolo/src/rc.rs": 1
+      }
+    },
+    "threadLocals": {
+      "count": 0,
+      "by": {}
+    },
+    "ruleNameLiterals": {
+      "count": 6,
+      "by": {
+        "crates/spirolo/src/main.rs": 2,
+        "crates/spirolo/src/resolution.rs": 4
+      }
+    },
+    "externalDependencies": {
+      "count": 7,
+      "by": {
+        "clap": 1,
+        "globset": 1,
+        "ignore": 1,
+        "jsonc-parser": 1,
+        "lsp-server": 1,
+        "serde": 1,
+        "serde_json": 1
+      }
+    },
+    "mainLines": {
+      "count": 1127,
+      "by": {
+        "crates/spirolo/src/main.rs": 1127
+      }
+    }
+  },
+  "spirolo-bench": {
+    "fsCalls": {
+      "count": 66,
+      "by": {
+        "crates/spirolo-bench/src/impact.rs": 2,
+        "crates/spirolo-bench/src/known_flaky.rs": 1,
+        "crates/spirolo-bench/src/lib.rs": 5,
+        "crates/spirolo-bench/src/m5_run.rs": 6,
+        "crates/spirolo-bench/src/main.rs": 19,
+        "crates/spirolo-bench/src/selection.rs": 6,
+        "crates/spirolo-bench/src/staging.rs": 24,
+        "crates/spirolo-bench/src/substrate.rs": 2,
+        "crates/spirolo-bench/src/truth.rs": 1
+      }
+    },
+    "oxcFiles": {
+      "count": 0,
+      "by": {}
+    },
+    "publicItems": {
+      "count": 216,
+      "by": {
+        "crates/spirolo-bench/src/clone.rs": 1,
+        "crates/spirolo-bench/src/counts.rs": 4,
+        "crates/spirolo-bench/src/impact.rs": 34,
+        "crates/spirolo-bench/src/known_flaky.rs": 12,
+        "crates/spirolo-bench/src/ledger.rs": 15,
+        "crates/spirolo-bench/src/lib.rs": 24,
+        "crates/spirolo-bench/src/m5.rs": 23,
+        "crates/spirolo-bench/src/nightly.rs": 6,
+        "crates/spirolo-bench/src/pool.rs": 4,
+        "crates/spirolo-bench/src/precision.rs": 32,
+        "crates/spirolo-bench/src/report.rs": 16,
+        "crates/spirolo-bench/src/selection.rs": 3,
+        "crates/spirolo-bench/src/staging.rs": 7,
+        "crates/spirolo-bench/src/status.rs": 4,
+        "crates/spirolo-bench/src/substrate.rs": 1,
+        "crates/spirolo-bench/src/truth.rs": 30
+      }
+    },
+    "restrictedItems": {
+      "count": 14,
+      "by": {
+        "crates/spirolo-bench/src/impact.rs": 6,
+        "crates/spirolo-bench/src/m5_run.rs": 4,
+        "crates/spirolo-bench/src/precision.rs": 4
+      }
+    },
+    "stringPathFields": {
+      "count": 19,
+      "by": {
+        "crates/spirolo-bench/src/impact.rs": 5,
+        "crates/spirolo-bench/src/known_flaky.rs": 2,
+        "crates/spirolo-bench/src/ledger.rs": 2,
+        "crates/spirolo-bench/src/precision.rs": 1,
+        "crates/spirolo-bench/src/report.rs": 1,
+        "crates/spirolo-bench/src/truth.rs": 8
+      }
+    },
+    "threadLocals": {
+      "count": 0,
+      "by": {}
+    },
+    "ruleNameLiterals": {
+      "count": 42,
+      "by": {
+        "crates/spirolo-bench/src/impact.rs": 1,
+        "crates/spirolo-bench/src/known_flaky.rs": 1,
+        "crates/spirolo-bench/src/ledger.rs": 1,
+        "crates/spirolo-bench/src/main.rs": 1,
+        "crates/spirolo-bench/src/pool.rs": 4,
+        "crates/spirolo-bench/src/precision.rs": 16,
+        "crates/spirolo-bench/src/status.rs": 18
+      }
+    },
+    "externalDependencies": {
+      "count": 3,
+      "by": {
+        "flate2": 1,
+        "serde": 1,
+        "serde_json": 1
+      }
+    }
+  },
+  "spirolo-frameworks": {
+    "fsCalls": {
+      "count": 0,
+      "by": {}
+    },
+    "oxcFiles": {
+      "count": 11,
+      "by": {
+        "crates/spirolo-frameworks/src/analysis.rs": 1,
+        "crates/spirolo-frameworks/src/chain.rs": 1,
+        "crates/spirolo-frameworks/src/config.rs": 1,
+        "crates/spirolo-frameworks/src/context.rs": 1,
+        "crates/spirolo-frameworks/src/countable.rs": 1,
+        "crates/spirolo-frameworks/src/imported_calls.rs": 1,
+        "crates/spirolo-frameworks/src/kind_code.rs": 1,
+        "crates/spirolo-frameworks/src/msw.rs": 1,
+        "crates/spirolo-frameworks/src/playwright.rs": 1,
+        "crates/spirolo-frameworks/src/saga.rs": 1,
+        "crates/spirolo-frameworks/src/vitest.rs": 1
+      }
+    },
+    "publicItems": {
+      "count": 16,
+      "by": {
+        "crates/spirolo-frameworks/src/config.rs": 1,
+        "crates/spirolo-frameworks/src/imported_calls.rs": 1,
+        "crates/spirolo-frameworks/src/lib.rs": 8,
+        "crates/spirolo-frameworks/src/msw.rs": 1,
+        "crates/spirolo-frameworks/src/playwright.rs": 1,
+        "crates/spirolo-frameworks/src/saga.rs": 1,
+        "crates/spirolo-frameworks/src/snapshot.rs": 2,
+        "crates/spirolo-frameworks/src/vitest.rs": 1
+      }
+    },
+    "restrictedItems": {
+      "count": 37,
+      "by": {
+        "crates/spirolo-frameworks/src/analysis.rs": 8,
+        "crates/spirolo-frameworks/src/chain.rs": 6,
+        "crates/spirolo-frameworks/src/context.rs": 7,
+        "crates/spirolo-frameworks/src/countable.rs": 12,
+        "crates/spirolo-frameworks/src/kind_code.rs": 1,
+        "crates/spirolo-frameworks/src/vitest.rs": 3
+      }
+    },
+    "stringPathFields": {
+      "count": 0,
+      "by": {}
+    },
+    "threadLocals": {
+      "count": 0,
+      "by": {}
+    },
+    "ruleNameLiterals": {
+      "count": 0,
+      "by": {}
+    },
+    "externalDependencies": {
+      "count": 8,
+      "by": {
+        "globset": 1,
+        "oxc_allocator": 1,
+        "oxc_ast": 1,
+        "oxc_ast_visit": 1,
+        "oxc_parser": 1,
+        "oxc_span": 1,
+        "oxc_syntax": 1,
+        "xxhash-rust": 1
+      }
+    }
+  },
+  "spirolo-inputs": {
+    "fsCalls": {
+      "count": 1,
+      "by": {
+        "crates/spirolo-inputs/src/runs.rs": 1
+      }
+    },
+    "oxcFiles": {
+      "count": 0,
+      "by": {}
+    },
+    "publicItems": {
+      "count": 29,
+      "by": {
+        "crates/spirolo-inputs/src/churn.rs": 2,
+        "crates/spirolo-inputs/src/ledger.rs": 9,
+        "crates/spirolo-inputs/src/lib.rs": 5,
+        "crates/spirolo-inputs/src/mutation.rs": 2,
+        "crates/spirolo-inputs/src/quarantine.rs": 7,
+        "crates/spirolo-inputs/src/runs.rs": 4
+      }
+    },
+    "restrictedItems": {
+      "count": 1,
+      "by": {
+        "crates/spirolo-inputs/src/runs.rs": 1
+      }
+    },
+    "stringPathFields": {
+      "count": 3,
+      "by": {
+        "crates/spirolo-inputs/src/ledger.rs": 1,
+        "crates/spirolo-inputs/src/quarantine.rs": 1,
+        "crates/spirolo-inputs/src/runs.rs": 1
+      }
+    },
+    "threadLocals": {
+      "count": 0,
+      "by": {}
+    },
+    "ruleNameLiterals": {
+      "count": 0,
+      "by": {}
+    },
+    "externalDependencies": {
+      "count": 4,
+      "by": {
+        "roxmltree": 1,
+        "serde": 1,
+        "serde_json": 1,
+        "xxhash-rust": 1
+      }
+    }
+  },
+  "spirolo-model": {
+    "fsCalls": {
+      "count": 28,
+      "by": {
+        "crates/spirolo-model/src/ci/commands.rs": 5,
+        "crates/spirolo-model/src/commands.rs": 1,
+        "crates/spirolo-model/src/cypress.rs": 1,
+        "crates/spirolo-model/src/lib.rs": 6,
+        "crates/spirolo-model/src/presets.rs": 1,
+        "crates/spirolo-model/src/resolve.rs": 5,
+        "crates/spirolo-model/src/setup.rs": 1,
+        "crates/spirolo-model/src/setup/recorder/project.rs": 3,
+        "crates/spirolo-model/src/typecheck.rs": 1,
+        "crates/spirolo-model/src/walk.rs": 2,
+        "crates/spirolo-model/src/workspace.rs": 2
+      }
+    },
+    "oxcFiles": {
+      "count": 18,
+      "by": {
+        "crates/spirolo-model/src/ci/node.rs": 1,
+        "crates/spirolo-model/src/commands.rs": 1,
+        "crates/spirolo-model/src/config_reader.rs": 1,
+        "crates/spirolo-model/src/constants.rs": 1,
+        "crates/spirolo-model/src/cypress.rs": 1,
+        "crates/spirolo-model/src/extract.rs": 1,
+        "crates/spirolo-model/src/flake.rs": 1,
+        "crates/spirolo-model/src/holders.rs": 1,
+        "crates/spirolo-model/src/modules.rs": 1,
+        "crates/spirolo-model/src/presets.rs": 1,
+        "crates/spirolo-model/src/recognise.rs": 1,
+        "crates/spirolo-model/src/resolve.rs": 1,
+        "crates/spirolo-model/src/setup.rs": 1,
+        "crates/spirolo-model/src/setup/recorder.rs": 1,
+        "crates/spirolo-model/src/setup/recorder/project.rs": 1,
+        "crates/spirolo-model/src/sizes.rs": 1,
+        "crates/spirolo-model/src/state.rs": 1,
+        "crates/spirolo-model/src/typecheck.rs": 1
+      }
+    },
+    "publicItems": {
+      "count": 119,
+      "by": {
+        "crates/spirolo-model/src/ci.rs": 1,
+        "crates/spirolo-model/src/ci/commands.rs": 1,
+        "crates/spirolo-model/src/config_reader.rs": 9,
+        "crates/spirolo-model/src/diagnostic.rs": 2,
+        "crates/spirolo-model/src/lib.rs": 16,
+        "crates/spirolo-model/src/paths.rs": 1,
+        "crates/spirolo-model/src/reach.rs": 7,
+        "crates/spirolo-model/src/recognise.rs": 2,
+        "crates/spirolo-model/src/resolve.rs": 1,
+        "crates/spirolo-model/src/span.rs": 6,
+        "crates/spirolo-model/src/tables.rs": 70,
+        "crates/spirolo-model/src/value_less.rs": 3
+      }
+    },
+    "restrictedItems": {
+      "count": 80,
+      "by": {
+        "crates/spirolo-model/src/ci.rs": 2,
+        "crates/spirolo-model/src/ci/commands.rs": 1,
+        "crates/spirolo-model/src/ci/node.rs": 1,
+        "crates/spirolo-model/src/commands.rs": 2,
+        "crates/spirolo-model/src/constants.rs": 5,
+        "crates/spirolo-model/src/cypress.rs": 3,
+        "crates/spirolo-model/src/extract.rs": 6,
+        "crates/spirolo-model/src/flake.rs": 4,
+        "crates/spirolo-model/src/holders.rs": 3,
+        "crates/spirolo-model/src/manifest.rs": 2,
+        "crates/spirolo-model/src/modules.rs": 2,
+        "crates/spirolo-model/src/nesting.rs": 4,
+        "crates/spirolo-model/src/pairing.rs": 1,
+        "crates/spirolo-model/src/paths.rs": 1,
+        "crates/spirolo-model/src/presets.rs": 1,
+        "crates/spirolo-model/src/resolve.rs": 7,
+        "crates/spirolo-model/src/scope.rs": 10,
+        "crates/spirolo-model/src/setup.rs": 1,
+        "crates/spirolo-model/src/setup/recorder.rs": 1,
+        "crates/spirolo-model/src/setup/recorder/project.rs": 1,
+        "crates/spirolo-model/src/sizes.rs": 10,
+        "crates/spirolo-model/src/state.rs": 1,
+        "crates/spirolo-model/src/typecheck.rs": 4,
+        "crates/spirolo-model/src/walk.rs": 4,
+        "crates/spirolo-model/src/workspace.rs": 3
+      }
+    },
+    "stringPathFields": {
+      "count": 33,
+      "by": {
+        "crates/spirolo-model/src/cypress.rs": 1,
+        "crates/spirolo-model/src/diagnostic.rs": 1,
+        "crates/spirolo-model/src/manifest.rs": 1,
+        "crates/spirolo-model/src/reach.rs": 1,
+        "crates/spirolo-model/src/sizes.rs": 1,
+        "crates/spirolo-model/src/tables.rs": 27,
+        "crates/spirolo-model/src/typecheck.rs": 1
+      }
+    },
+    "threadLocals": {
+      "count": 0,
+      "by": {}
+    },
+    "ruleNameLiterals": {
+      "count": 0,
+      "by": {}
+    },
+    "externalDependencies": {
+      "count": 14,
+      "by": {
+        "globset": 1,
+        "ignore": 1,
+        "oxc_allocator": 1,
+        "oxc_ast": 1,
+        "oxc_ast_visit": 1,
+        "oxc_parser": 1,
+        "oxc_resolver": 1,
+        "oxc_span": 1,
+        "oxc_syntax": 1,
+        "rayon": 1,
+        "regex": 1,
+        "serde": 1,
+        "serde_json": 1,
+        "yaml-rust2": 1
+      }
+    }
+  },
+  "spirolo-report": {
+    "fsCalls": {
+      "count": 0,
+      "by": {}
+    },
+    "oxcFiles": {
+      "count": 0,
+      "by": {}
+    },
+    "publicItems": {
+      "count": 78,
+      "by": {
+        "crates/spirolo-report/src/annotations.rs": 1,
+        "crates/spirolo-report/src/baseline.rs": 10,
+        "crates/spirolo-report/src/editor.rs": 3,
+        "crates/spirolo-report/src/explain.rs": 4,
+        "crates/spirolo-report/src/findings.rs": 12,
+        "crates/spirolo-report/src/human.rs": 3,
+        "crates/spirolo-report/src/impact.rs": 5,
+        "crates/spirolo-report/src/lib.rs": 14,
+        "crates/spirolo-report/src/markdown.rs": 1,
+        "crates/spirolo-report/src/sarif.rs": 1,
+        "crates/spirolo-report/src/score.rs": 7,
+        "crates/spirolo-report/src/sidebar.rs": 16,
+        "crates/spirolo-report/src/terminal.rs": 1
+      }
+    },
+    "restrictedItems": {
+      "count": 12,
+      "by": {
+        "crates/spirolo-report/src/findings.rs": 7,
+        "crates/spirolo-report/src/human.rs": 2,
+        "crates/spirolo-report/src/lib.rs": 1,
+        "crates/spirolo-report/src/proposal.rs": 2
+      }
+    },
+    "stringPathFields": {
+      "count": 6,
+      "by": {
+        "crates/spirolo-report/src/baseline.rs": 1,
+        "crates/spirolo-report/src/score.rs": 1,
+        "crates/spirolo-report/src/sidebar.rs": 4
+      }
+    },
+    "threadLocals": {
+      "count": 0,
+      "by": {}
+    },
+    "ruleNameLiterals": {
+      "count": 13,
+      "by": {
+        "crates/spirolo-report/src/findings.rs": 1,
+        "crates/spirolo-report/src/score.rs": 5,
+        "crates/spirolo-report/src/sidebar.rs": 7
+      }
+    },
+    "externalDependencies": {
+      "count": 2,
+      "by": {
+        "serde": 1,
+        "serde_json": 1
+      }
+    }
+  },
+  "spirolo-rules": {
+    "fsCalls": {
+      "count": 0,
+      "by": {}
+    },
+    "oxcFiles": {
+      "count": 0,
+      "by": {}
+    },
+    "publicItems": {
+      "count": 94,
+      "by": {
+        "crates/spirolo-rules/src/absence_anchor.rs": 1,
+        "crates/spirolo-rules/src/config.rs": 5,
+        "crates/spirolo-rules/src/data_layer_mock.rs": 1,
+        "crates/spirolo-rules/src/dead_skip.rs": 1,
+        "crates/spirolo-rules/src/duplicate_test.rs": 1,
+        "crates/spirolo-rules/src/fail_closed_setup.rs": 1,
+        "crates/spirolo-rules/src/finding.rs": 13,
+        "crates/spirolo-rules/src/flake_candidate.rs": 1,
+        "crates/spirolo-rules/src/flake_observed.rs": 1,
+        "crates/spirolo-rules/src/gate_truth.rs": 1,
+        "crates/spirolo-rules/src/generator_walk.rs": 1,
+        "crates/spirolo-rules/src/handler_drift.rs": 1,
+        "crates/spirolo-rules/src/impact.rs": 3,
+        "crates/spirolo-rules/src/lib.rs": 31,
+        "crates/spirolo-rules/src/orphan_test.rs": 1,
+        "crates/spirolo-rules/src/redundant_test.rs": 1,
+        "crates/spirolo-rules/src/stale_snapshot.rs": 1,
+        "crates/spirolo-rules/src/status.rs": 22,
+        "crates/spirolo-rules/src/untested_hotspot.rs": 5,
+        "crates/spirolo-rules/src/unused_mock.rs": 1,
+        "crates/spirolo-rules/src/weak_assertion.rs": 1
+      }
+    },
+    "restrictedItems": {
+      "count": 11,
+      "by": {
+        "crates/spirolo-rules/src/claims.rs": 3,
+        "crates/spirolo-rules/src/dead_skip.rs": 2,
+        "crates/spirolo-rules/src/finding.rs": 2,
+        "crates/spirolo-rules/src/unused_mock.rs": 4
+      }
+    },
+    "stringPathFields": {
+      "count": 4,
+      "by": {
+        "crates/spirolo-rules/src/config.rs": 1,
+        "crates/spirolo-rules/src/finding.rs": 1,
+        "crates/spirolo-rules/src/impact.rs": 1,
+        "crates/spirolo-rules/src/untested_hotspot.rs": 1
+      }
+    },
+    "threadLocals": {
+      "count": 1,
+      "by": {
+        "crates/spirolo-rules/src/status.rs": 1
+      }
+    },
+    "externalDependencies": {
+      "count": 4,
+      "by": {
+        "globset": 1,
+        "serde": 1,
+        "serde_json": 1,
+        "xxhash-rust": 1
+      }
+    }
+  }
+}
