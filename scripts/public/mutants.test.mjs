@@ -270,7 +270,7 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   const full = { ...finished, total_mutants: 100, caught: 90, missed: 3, unviable: 7, timeout: 0 };
   const { status, summary } = totals('', Object.fromEntries(shardPlan().map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, full])), {
     survivors: {
-      // In the binary crate only mcp.rs is gated.
+      // In the binary crate lsp.rs is not gated.
       'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
       'mutants-spirolo-model-0-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] },
       'mutants-spirolo-rules-9-of-10': { timeout: ['crates/spirolo-rules/src/lib.rs:7:9: replace < with <= in limit'] },
@@ -278,6 +278,26 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   });
   assert.ok(summary.endsWith('| **Total** | 44/44 | 4400 | 3960 | 132 | 308 | 0 |\n'), summary);
   assert.equal(status, 0);
+});
+
+test('in spirolo a survivor in the run ledger or the input readers fails the totals, one elsewhere is only counted', () => {
+  const binary = Object.fromEntries(shardPlan('spirolo').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo', binary, {
+    survivors: {
+      'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching'] },
+      'mutants-spirolo-1-of-3': { missed: ['crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest'] },
+      'mutants-spirolo-2-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo: `crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching` (missed)',
+    '- spirolo: `crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
 });
 
 test('in spirolo-frameworks a survivor in the Playwright or Vitest recogniser fails the totals, one elsewhere is only counted', () => {
