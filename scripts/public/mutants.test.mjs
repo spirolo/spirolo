@@ -320,6 +320,24 @@ test('in spirolo-frameworks a survivor in the Playwright or Vitest recogniser fa
   assert.equal(status, 1);
 });
 
+test('in spirolo-model a survivor in the config reader fails the totals, one elsewhere is only counted', () => {
+  const model = Object.fromEntries(shardPlan('spirolo-model').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo-model', model, {
+    survivors: {
+      'mutants-spirolo-model-0-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] },
+      'mutants-spirolo-model-7-of-19': { missed: ['crates/spirolo-model/src/config_reader.rs:975:5: replace truth_under_ci -> Option<bool> with Some(true)'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo-model: `crates/spirolo-model/src/config_reader.rs:975:5: replace truth_under_ci -> Option<bool> with Some(true)` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+});
+
 test('an accepted survivor that no longer survives is reported as stale, and does not fail the totals', () => {
   const { status, summary } = totals('spirolo-inputs', inputs, {
     survivors: { 'mutants-spirolo-inputs-0-of-2': { missed: ['crates/spirolo-inputs/src/churn.rs:129:31: replace + with * in new_path'] } },
@@ -433,6 +451,26 @@ test('a survivor in a shard that reported is named even when another shard of it
     'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',
     '',
     '- spirolo-inputs: `crates/spirolo-inputs/src/runs.rs:241:49: replace && with || in read_junit_xml` (missed)',
+    '',
+  ].join('\n')), summary);
+  assert.equal(status, 1);
+});
+
+test('in spirolo-report a survivor in the sidebar or impact renderer fails the totals, one elsewhere is only counted', () => {
+  const report = Object.fromEntries(shardPlan('spirolo-report').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
+  const { status, summary } = totals('spirolo-report', report, {
+    survivors: {
+      'mutants-spirolo-report-0-of-5': { missed: ['crates/spirolo-report/src/findings.rs:341:5: replace tier -> u8 with 0'] },
+      'mutants-spirolo-report-2-of-5': { missed: ['crates/spirolo-report/src/impact.rs:197:5: replace hundredths -> f64 with 0.0'] },
+      'mutants-spirolo-report-4-of-5': { timeout: ['crates/spirolo-report/src/sidebar.rs:657:21: replace > with >= in mutation'] },
+    },
+  });
+  assert.ok(summary.endsWith([
+    '',
+    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
+    '',
+    '- spirolo-report: `crates/spirolo-report/src/impact.rs:197:5: replace hundredths -> f64 with 0.0` (missed)',
+    '- spirolo-report: `crates/spirolo-report/src/sidebar.rs:657:21: replace > with >= in mutation` (timeout)',
     '',
   ].join('\n')), summary);
   assert.equal(status, 1);
