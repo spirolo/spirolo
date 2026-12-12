@@ -34,15 +34,15 @@ use oxc_ast::ast::{
     BindingProperty, CallExpression, Class, ComputedMemberExpression, ExportDefaultDeclaration,
     ExportDefaultDeclarationKind, ExportNamedDeclaration, Expression, Function,
     IdentifierReference, ImportDeclarationSpecifier, MethodDefinition, MethodDefinitionKind,
-    ObjectProperty, Program, PropertyDefinition, Statement, StaticMemberExpression,
-    VariableDeclarator,
+    ObjectMethodProperty, ObjectProperty, Program, PropertyDefinition, Statement,
+    StaticMemberExpression, VariableDeclarator,
 };
-use oxc_ast::StaticPropertyName;
 use oxc_ast_visit::{walk, Visit};
 use oxc_span::GetSpan;
 use oxc_syntax::scope::ScopeFlags;
 
 use crate::flake::hook_of;
+use crate::property_key::{literal_name, static_name};
 use crate::{Enclosing, Expectation, FlakeNames};
 
 /// A file's enclosing-code ranges and its names.
@@ -324,14 +324,8 @@ impl<'a> Visit<'a> for Walker<'_> {
                 Enclosing::Named(name) => Some(name),
                 _ => None,
             }
-        } else if method.computed {
-            None
         } else {
-            method
-                .key
-                .static_name()
-                .and_then(StaticPropertyName::into_cow_str)
-                .map(Cow::into_owned)
+            literal_name(&method.key).map(Cow::into_owned)
         };
         if self.pending.is_none() && method.kind == MethodDefinitionKind::Constructor {
             // An unnamed class's constructor is the class's code.
@@ -351,12 +345,8 @@ impl<'a> Visit<'a> for Walker<'_> {
             walk::walk_property_definition(self, property);
             return;
         };
-        if is_nameable(value) && !property.computed {
-            self.pending = property
-                .key
-                .static_name()
-                .and_then(StaticPropertyName::into_cow_str)
-                .map(Cow::into_owned);
+        if is_nameable(value) && !property.key.is_computed() {
+            self.pending = static_name(&property.key).map(Cow::into_owned);
             walk::walk_property_definition(self, property);
             self.pending = None;
         } else if property.r#static {
@@ -373,14 +363,18 @@ impl<'a> Visit<'a> for Walker<'_> {
     }
 
     fn visit_object_property(&mut self, property: &ObjectProperty<'a>) {
-        if is_nameable(&property.value) && !property.computed {
-            self.pending = property
-                .key
-                .static_name()
-                .and_then(StaticPropertyName::into_cow_str)
-                .map(Cow::into_owned);
+        if is_nameable(&property.value) && !property.key.is_computed() {
+            self.pending = static_name(&property.key).map(Cow::into_owned);
         }
         walk::walk_object_property(self, property);
+        self.pending = None;
+    }
+
+    fn visit_object_method_property(&mut self, method: &ObjectMethodProperty<'a>) {
+        if !method.key.is_computed() {
+            self.pending = static_name(&method.key).map(Cow::into_owned);
+        }
+        walk::walk_object_method_property(self, method);
         self.pending = None;
     }
 
@@ -467,14 +461,8 @@ impl<'a> Visit<'a> for Walker<'_> {
     }
 
     fn visit_binding_property(&mut self, property: &BindingProperty<'a>) {
-        if !property.computed {
-            if let Some(key) = property
-                .key
-                .static_name()
-                .and_then(StaticPropertyName::into_cow_str)
-            {
-                self.name(property.key.span().start, &key);
-            }
+        if let Some(key) = literal_name(&property.key) {
+            self.name(property.key.span().start, &key);
         }
         walk::walk_binding_property(self, property);
     }

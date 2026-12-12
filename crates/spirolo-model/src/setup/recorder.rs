@@ -41,7 +41,6 @@ use oxc_ast::ast::{
     StaticMemberExpression, ThrowStatement, TryStatement, VariableDeclaration,
     VariableDeclarationKind, VariableDeclarator,
 };
-use oxc_ast::StaticPropertyName;
 use oxc_ast_visit::{walk, Visit};
 use oxc_syntax::scope::ScopeFlags;
 
@@ -701,16 +700,13 @@ impl<'a> Visit<'a> for Walk {
             return;
         };
         for property in &object.properties {
-            if let ObjectPropertyKind::ObjectProperty(property) = property {
-                if !property.computed {
-                    if let Some(name) = property
-                        .key
-                        .static_name()
-                        .and_then(StaticPropertyName::into_cow_str)
-                    {
-                        let mut member_path = path.clone();
-                        member_path.push(name.into_owned());
-                        let target = (binding.clone(), member_path);
+            if let Some(name) = property.key().and_then(crate::property_key::literal_name) {
+                let mut member_path = path.clone();
+                member_path.push(name.into_owned());
+                let target = (binding.clone(), member_path);
+                match property {
+                    ObjectPropertyKind::MethodProperty(_) => self.pending_member = Some(target),
+                    ObjectPropertyKind::ObjectProperty(property) => {
                         match property.value.get_inner_expression() {
                             Expression::ArrowFunctionExpression(_)
                             | Expression::FunctionExpression(_) => {
@@ -720,6 +716,7 @@ impl<'a> Visit<'a> for Walk {
                             _ => {}
                         }
                     }
+                    ObjectPropertyKind::SpreadProperty(_) => {}
                 }
             }
             self.visit_object_property_kind(property);

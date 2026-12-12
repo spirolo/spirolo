@@ -141,6 +141,23 @@ fn an_oxc_bump_keeps_the_hashes_recorded_under_oxc_0_110() {
     }
 }
 
+/// Recorded by the recogniser on oxc 0.159 before methods and destructuring holes split out.
+#[test]
+fn object_methods_and_destructuring_holes_keep_their_body_hashes() {
+    for (source, hash) in [
+        (
+            "it('methods', () => ({ run() {}, get x() { return 1 }, set ['y'](v) {} }))",
+            "ce0d0bb1203698aa",
+        ),
+        (
+            "it('holes', () => { let [,x] = values; [,x] = [,1] })",
+            "e460692735a3f6e5",
+        ),
+    ] {
+        assert_eq!(hash_of(source), hash, "{source}");
+    }
+}
+
 /// A JSX body as the carbon `ComboBox` suite writes it (`ComboBox-test.js:587` and `:605`),
 /// rendering the component with `prop` set.
 fn combobox_body(prop: &str) -> String {

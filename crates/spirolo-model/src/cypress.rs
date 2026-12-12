@@ -14,7 +14,9 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-use crate::config_reader::{export_parts, literal_strings, object_value, prop, ConfigPart};
+use crate::config_reader::{
+    data_value, export_parts, literal_strings, named_property, object_value, ConfigPart,
+};
 
 /// Cypress's default `specPattern` for end-to-end specs.
 const E2E_DEFAULT: &str = "cypress/e2e/**/*.cy.{js,jsx,ts,tsx}";
@@ -61,13 +63,13 @@ fn spec_patterns(path: &str, source: &str) -> Option<Vec<String>> {
     let mut patterns = Vec::new();
     let mut declared = false;
     for (kind, default) in [("e2e", E2E_DEFAULT), ("component", COMPONENT_DEFAULT)] {
-        let Some(value) = prop(config, kind) else {
+        let Some(value) = named_property(config, kind) else {
             continue;
         };
         declared = true;
-        let block = object_value(value)?;
-        match prop(block, "specPattern") {
-            Some(spec) => patterns.extend(literal_strings(spec)?),
+        let block = object_value(data_value(value)?)?;
+        match named_property(block, "specPattern") {
+            Some(spec) => patterns.extend(literal_strings(data_value(spec)?)?),
             None => patterns.push(default.to_owned()),
         }
     }
@@ -75,4 +77,19 @@ fn spec_patterns(path: &str, source: &str) -> Option<Vec<String>> {
         patterns.push(E2E_DEFAULT.to_owned());
     }
     Some(patterns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spec_patterns;
+
+    #[test]
+    fn a_method_leaves_the_spec_patterns_unknown() {
+        for source in [
+            "export default { e2e() {} }",
+            "export default { e2e: { get specPattern() {} } }",
+        ] {
+            assert_eq!(spec_patterns("cypress.config.js", source), None);
+        }
+    }
 }

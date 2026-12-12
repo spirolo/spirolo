@@ -23,7 +23,7 @@ use crate::countable::{for_each_receiver, Tables};
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, BlockStatement, CallExpression, Expression, ForOfStatement,
     Function, FunctionBody, ImportDeclarationSpecifier, ModuleExportName, ObjectPropertyKind,
-    Program, PropertyKey, Statement, VariableDeclaration, VariableDeclarator,
+    Program, Statement, VariableDeclaration, VariableDeclarator,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_span::GetSpan;
@@ -554,7 +554,7 @@ fn tags_of(call: &CallExpression<'_>, title: Option<&str>) -> Vec<String> {
         if let Some(Expression::ObjectExpression(object)) = argument.as_expression() {
             for property in &object.properties {
                 if let ObjectPropertyKind::ObjectProperty(property) = property {
-                    if property_is(&property.key, "tag") {
+                    if spirolo_model::property_key::string_name(&property.key) == Some("tag") {
                         collect_tag_values(&property.value, &mut tags);
                     }
                 }
@@ -571,15 +571,6 @@ fn tags_of(call: &CallExpression<'_>, title: Option<&str>) -> Vec<String> {
     tags.sort();
     tags.dedup();
     tags
-}
-
-/// Whether an object-property key is the plain name `expected`.
-fn property_is(key: &PropertyKey<'_>, expected: &str) -> bool {
-    match key {
-        PropertyKey::StaticIdentifier(id) => id.name == expected,
-        PropertyKey::StringLiteral(literal) => literal.value == expected,
-        _ => false,
-    }
 }
 
 /// Push a `tag` value — a string, or every string in an array — onto `tags`.
@@ -638,5 +629,28 @@ fn imported_name<'a>(name: &'a ModuleExportName<'a>) -> &'a str {
         ModuleExportName::IdentifierReference(id) => id.name.as_str(),
         // oxc's parser rejects a lone surrogate in an export name (a fatal error), so this holds.
         ModuleExportName::StringLiteral(_) => name.name().as_str(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+
+    #[test]
+    fn tags_accept_quoted_and_bracketed_strings_and_skip_getters() {
+        let allocator = Allocator::default();
+        let source = r"test('t', { 'tag': '@one', ['tag']: '@two', get tag() { return '@three' } }, () => {})";
+        let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+        assert!(!parsed.diagnostics.has_errors());
+        let Statement::ExpressionStatement(statement) = &parsed.program.body[0] else {
+            panic!("test statement")
+        };
+        let Expression::CallExpression(call) = &statement.expression else {
+            panic!("test call")
+        };
+        assert_eq!(tags_of(call, None), ["@one", "@two"]);
     }
 }

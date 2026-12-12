@@ -12,7 +12,9 @@ use oxc_ast::ast::{Expression, Function, Program, Statement};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-use crate::config_reader::{export_parts, object_value, prop, read_parts};
+use crate::config_reader::{
+    data_value, export_parts, named_property, object_value, prop, read_parts,
+};
 use crate::manifest::Manifest;
 use crate::{Gate, GateTool, Model};
 
@@ -272,10 +274,12 @@ impl<'a> Reader<'a> {
                                 else {
                                     return None;
                                 };
-                                let name = property.key.static_name()?.into_cow_str()?.into_owned();
+                                let name =
+                                    crate::property_key::static_name(&property.key)?.into_owned();
                                 let option = object_value(&property.value)?;
-                                let value = if let Some(default) = prop(option, "default") {
-                                    literal(default)?
+                                let value = if let Some(default) = named_property(option, "default")
+                                {
+                                    literal(data_value(default)?)?
                                 } else if prop(option, "type").and_then(string_value).as_deref()
                                     == Some("boolean")
                                 {
@@ -449,5 +453,20 @@ fn string_value(expression: &Expression<'_>) -> Option<String> {
     match literal(expression)? {
         Literal::String(value) => Some(value),
         Literal::Bool(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_default_getter_prevents_inference_from_the_boolean_type() {
+        let allocator = Allocator::default();
+        let source =
+            "const argv = yargs.options({ ci: { type: 'boolean', get default() {} } }).argv;";
+        let parsed = Parser::new(&allocator, source, SourceType::cjs()).parse();
+        assert!(!parsed.diagnostics.has_errors());
+        assert!(Reader::new(&parsed.program).is_none());
     }
 }

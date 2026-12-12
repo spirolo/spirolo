@@ -325,3 +325,27 @@ fn a_named_function_records_the_expect_chains_it_writes() {
         ["never", "shown", "submitted"]
     );
 }
+
+#[test]
+fn object_accessor_names_follow_the_key_syntax() {
+    let names = enclosings(
+        "flake-accessor-keys",
+        r"
+        const api = {
+            get 'sample'() { return Math.random() },
+            set sample(value) { use(value, Math.random()) },
+            ['draw']() { return Math.random() },
+            1e21() { return Math.random() },
+        }
+    ",
+    );
+    assert_eq!(
+        names,
+        [
+            (3, Enclosing::Named("sample".to_owned())),
+            (4, Enclosing::Named("sample".to_owned())),
+            (5, Enclosing::Named("api".to_owned())),
+            (6, Enclosing::Named("1000000000000000000000".to_owned())),
+        ]
+    );
+}

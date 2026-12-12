@@ -48,12 +48,13 @@ use std::path::{Path, PathBuf};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrowFunctionBody, AssignmentExpression, AssignmentTarget, CallExpression,
-    Expression, Function, ObjectPropertyKind, PropertyKey, Statement, VariableDeclarator,
+    Expression, Function, ObjectPropertyKind, Statement, VariableDeclarator,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
+use crate::property_key::string_name;
 use crate::{GateTool, HandlerLibrary, Invariant, Model, SetupInvariants};
 
 mod recorder;
@@ -684,7 +685,7 @@ fn object_sets_unhandled_error(expression: &Expression<'_>) -> bool {
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             return false;
         };
-        if key_name(&property.key).as_deref() != Some("onUnhandledRequest") {
+        if string_name(&property.key) != Some("onUnhandledRequest") {
             return false;
         }
         matches!(
@@ -744,15 +745,6 @@ fn call_is_console_spy(call: &CallExpression<'_>) -> bool {
     on_console && on_error_or_warn
 }
 
-/// A property key's plain name: a static identifier or a string literal.
-fn key_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str().to_owned()),
-        PropertyKey::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::scan;
@@ -767,6 +759,13 @@ mod tests {
         let s = signals("server.listen({ onUnhandledRequest: 'error' })\n");
         assert!(s.unhandled_request_error);
         assert!(s.server_listen);
+    }
+
+    #[test]
+    fn a_listen_getter_does_not_supply_a_literal_error_policy() {
+        let s = signals("server.listen({ get onUnhandledRequest() { return 'error' } })");
+        assert!(s.server_listen);
+        assert!(!s.unhandled_request_error);
     }
 
     #[test]

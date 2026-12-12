@@ -22,10 +22,11 @@ use std::collections::{HashMap, HashSet};
 
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, BindingPattern, Declaration, Expression, ObjectPropertyKind,
-    Program, PropertyKey, Statement, VariableDeclaration, VariableDeclarationKind,
+    Program, Statement, VariableDeclaration, VariableDeclarationKind,
 };
 
 use crate::constants::FoldFacts;
+use crate::property_key::string_name;
 use crate::{Diagnostic, Each, Model, Severity, TestKind};
 
 /// A countable initializer, captured as an owned tree so it survives the arena.
@@ -184,7 +185,7 @@ fn capture_into(expr: &Expression<'_>, path: &str, sizes: &mut Vec<RawSize>) {
     if let Expression::ObjectExpression(object) = expr.get_inner_expression() {
         for property in &object.properties {
             if let ObjectPropertyKind::ObjectProperty(property) = property {
-                if let Some(key) = key_name(&property.key) {
+                if let Some(key) = string_name(&property.key) {
                     capture_into(&property.value, &format!("{path}.{key}"), sizes);
                 }
             }
@@ -226,6 +227,7 @@ pub fn capture(expr: &Expression<'_>) -> Size {
                     ObjectPropertyKind::ObjectProperty(property) => {
                         Item::One(props_of(&property.value))
                     }
+                    ObjectPropertyKind::MethodProperty(_) => Item::One(Vec::new()),
                 })
                 .collect();
             Size::Items(items, None)
@@ -275,8 +277,12 @@ fn props_of(expr: &Expression<'_>) -> Props {
         .properties
         .iter()
         .filter_map(|property| match property {
-            ObjectPropertyKind::ObjectProperty(property) => {
-                Some((key_name(&property.key)?, lit_of(&property.value)))
+            ObjectPropertyKind::ObjectProperty(property) => Some((
+                string_name(&property.key)?.to_owned(),
+                lit_of(&property.value),
+            )),
+            ObjectPropertyKind::MethodProperty(method) => {
+                Some((string_name(&method.key)?.to_owned(), Lit::Other))
             }
             ObjectPropertyKind::SpreadProperty(_) => None,
         })
@@ -413,15 +419,6 @@ pub fn dotted_path(expr: &Expression<'_>) -> Option<String> {
             let head = dotted_path(&member.object)?;
             Some(format!("{head}.{}", member.property.name))
         }
-        _ => None,
-    }
-}
-
-/// A property key's plain name: a static identifier or a string literal.
-fn key_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str().to_owned()),
-        PropertyKey::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
         _ => None,
     }
 }
@@ -664,5 +661,40 @@ fn join_path(head: &str, rest: &str) -> String {
         head.to_owned()
     } else {
         format!("{head}.{rest}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+
+    #[test]
+    fn methods_count_as_entries_and_keep_filter_values_unknown() {
+        let allocator = Allocator::default();
+        let source = r"const methods = { run() {}, get x() {}, set y(v) {} };
+                       const rows = [{ get ['enabled']() { return true } }];";
+        let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+        assert!(!parsed.diagnostics.has_errors());
+        let sizes = collect(&parsed.program);
+        let [methods, rows] = sizes.as_slice() else {
+            panic!("two tables")
+        };
+        let Size::Items(entries, _) = &methods.size else {
+            panic!("object entries")
+        };
+        assert_eq!(entries.len(), 3);
+        assert!(entries
+            .iter()
+            .all(|item| matches!(item, Item::One(props) if props.is_empty())));
+        let Size::Items(rows, _) = &rows.size else {
+            panic!("array entries")
+        };
+        let [Item::One(props)] = rows.as_slice() else {
+            panic!("one row")
+        };
+        assert_eq!(props, &[("enabled".to_owned(), Lit::Other)]);
     }
 }
