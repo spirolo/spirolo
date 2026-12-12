@@ -108,6 +108,83 @@ fn tsx_files_are_read_as_tsx_and_parse_with_their_markup() {
 // ------------------------------------------------------------------- failures
 
 #[test]
+fn a_missing_conditional_type_entry_does_not_hide_an_installed_runtime_export() {
+    let root = scratch_project("conditional-runtime-export");
+    let package = root.join("node_modules/codec");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        root.join("tsconfig.json"),
+        r#"{"compilerOptions":{"customConditions":["declarations"]}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"name":"codec","exports":{"./read":{"declarations":"./absent.d.ts","default":"./read.js"}}}"#,
+    )
+    .unwrap();
+    std::fs::write(package.join("read.js"), "export default 1").unwrap();
+    std::fs::write(
+        root.join("src/run.ts"),
+        "import 'codec/read'; import 'codec/private'",
+    )
+    .unwrap();
+
+    let model = Model::build(&root, &BuildOptions::default());
+    let imports = &model
+        .modules
+        .iter()
+        .find(|m| m.path == "src/run.ts")
+        .unwrap()
+        .imports;
+    assert_eq!(
+        imports
+            .iter()
+            .find(|i| i.specifier == "codec/read")
+            .unwrap()
+            .reason
+            .as_deref(),
+        Some("external")
+    );
+    assert_eq!(
+        imports
+            .iter()
+            .find(|i| i.specifier == "codec/private")
+            .unwrap()
+            .reason
+            .as_deref(),
+        Some("unknown_package")
+    );
+}
+
+#[test]
+fn a_broken_nearer_tsconfig_reports_its_missing_base_even_for_an_excluded_file() {
+    let root = scratch_project("excluded-file-broken-base");
+    std::fs::write(root.join("tsconfig.json"), "{}").unwrap();
+    std::fs::write(
+        root.join("src/tsconfig.json"),
+        r#"{"extends":"./missing.json","files":[]}"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("src/a.ts"), "import './b'").unwrap();
+    std::fs::write(root.join("src/b.ts"), "export {}").unwrap();
+
+    let model = Model::build(&root, &BuildOptions::default());
+    let diagnostic = model
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "tsconfig_unloadable")
+        .unwrap();
+    assert_eq!(diagnostic.file.as_deref(), Some("src/tsconfig.json"));
+    assert!(diagnostic.message.contains("missing.json"));
+    let importer = model
+        .modules
+        .iter()
+        .find(|module| module.path == "src/a.ts")
+        .unwrap();
+    assert_eq!(importer.imports[0].reason.as_deref(), Some("unknown"));
+}
+
+#[test]
 fn a_broken_file_yields_one_diagnostic_and_the_rest_parse() {
     let model = build("broken-file");
 

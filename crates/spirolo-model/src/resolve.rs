@@ -39,12 +39,13 @@
 //! so a rule can compare the factory against the real module; a relative target that
 //! resolves to nothing is an `unresolved_mock` diagnostic, like a broken import.
 
-use std::path::Path;
-
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use oxc_resolver::{
-    Alias, AliasValue, Resolution, ResolveError, ResolveOptions, Resolver, TsconfigDiscovery,
+    Alias, AliasValue, Resolution, ResolveError, ResolveOptions, Resolver, TsConfig,
+    TsconfigDiscovery,
 };
 
 use crate::manifest::Manifest;
@@ -180,6 +181,10 @@ pub struct WorkspaceResolver {
     aliased: Resolver,
     /// The same options and cache without the aliases, for the self-reference retry.
     unaliased: Resolver,
+    /// Installed package lookup with runtime export conditions.
+    runtime: Resolver,
+    /// Errors in tsconfigs between an importer and its owning project, cached by directory.
+    config_errors: RefCell<HashMap<PathBuf, Option<ResolveError>>>,
     /// Every workspace package's name and absolute directory, longest name first so a
     /// nested name wins.
     packages: Vec<(String, PathBuf)>,
@@ -190,10 +195,13 @@ impl WorkspaceResolver {
     pub fn new(root: &Path, manifests: &[Manifest]) -> Self {
         let options = options(root, manifests);
         let aliased = Resolver::new(options.clone());
-        let unaliased = aliased.clone_with_options(ResolveOptions {
-            alias: Vec::new(),
-            ..options
-        });
+        let mut package_options = options;
+        package_options.alias.clear();
+        let unaliased = aliased.clone_with_options(package_options.clone());
+        package_options
+            .condition_names
+            .retain(|name| name != "types");
+        let runtime = aliased.clone_with_options(package_options);
         let mut packages: Vec<(String, PathBuf)> = manifests
             .iter()
             .filter_map(|m| Some((m.name.clone()?, root.join(&m.dir))))
@@ -202,16 +210,26 @@ impl WorkspaceResolver {
         Self {
             aliased,
             unaliased,
+            runtime,
+            config_errors: RefCell::default(),
             packages,
         }
     }
 
     /// Resolve `specifier` as an import written in `file` would resolve.
     pub fn resolve_file(&self, file: &Path, specifier: &str) -> Result<Resolution, ResolveError> {
-        let error = match self.aliased.resolve_file(file, specifier) {
+        let result = self
+            .check_tsconfig(file)
+            .and_then(|()| self.aliased.resolve_file(file, specifier));
+        let error = match result {
             Ok(resolution) => return Ok(resolution),
             Err(error) => error,
         };
+        if matches!(error, ResolveError::NotFound(_)) && !is_relative(specifier) {
+            if let Some(found) = self.installed_runtime_export(file, specifier) {
+                return Ok(found);
+            }
+        }
         let Some((_, dir)) = self.packages.iter().find(|(name, _)| {
             specifier == name
                 || specifier
@@ -223,10 +241,71 @@ impl WorkspaceResolver {
         self.unaliased.resolve(dir, specifier).map_err(|_| error)
     }
 
+    /// A compiler condition may select a missing declaration. Check whether the
+    /// runtime can still load the installed package from this importer.
+    fn installed_runtime_export(&self, file: &Path, specifier: &str) -> Option<Resolution> {
+        let config = self.aliased.find_tsconfig(file).ok()??;
+        if config
+            .compiler_options
+            .custom_conditions
+            .as_ref()?
+            .is_empty()
+        {
+            return None;
+        }
+        // A lookup from a directory omits tsconfig aliases and custom conditions.
+        let found = self.runtime.resolve(file.parent()?, specifier).ok()?;
+        found
+            .path()
+            .components()
+            .any(|part| part.as_os_str() == "node_modules")
+            .then_some(found)
+    }
+
+    /// Resolver 11.25 records bad bases and references as diagnostics and can continue to
+    /// an ancestor project. An import under a broken config must still be left unknown,
+    /// with the nearest failure reported even when that config excludes the file.
+    fn check_tsconfig(&self, file: &Path) -> Result<(), ResolveError> {
+        let owner = self.aliased.find_tsconfig(file)?;
+        let owner_dir = owner.as_ref().map(|config| config.directory());
+        let mut errors = self.config_errors.borrow_mut();
+        for directory in file.ancestors().skip(1) {
+            let error = errors.entry(directory.to_owned()).or_insert_with(|| {
+                // Passing the directory asks oxc for its tsconfig.json using the same cache.
+                match self.aliased.resolve_tsconfig(directory) {
+                    Ok(config) => config_error(&config),
+                    Err(ResolveError::TsconfigNotFound(_)) => None,
+                    Err(ResolveError::TsconfigLoadFailed { source, .. })
+                        if matches!(*source, ResolveError::IOError(_)) =>
+                    {
+                        None
+                    }
+                    Err(error) => Some(error),
+                }
+            });
+            if let Some(error) = error {
+                return Err(error.clone());
+            }
+            if Some(directory) == owner_dir {
+                break;
+            }
+        }
+        // The owner can also be a referenced project with its own config filename.
+        owner.as_deref().and_then(config_error).map_or(Ok(()), Err)
+    }
+
     /// The underlying oxc resolver, warm with every config and package read so far.
     pub const fn oxc(&self) -> &Resolver {
         &self.aliased
     }
+}
+
+/// The first error from loading a config or extending one of its referenced projects.
+fn config_error(config: &TsConfig) -> Option<ResolveError> {
+    std::iter::once(config)
+        .chain(config.references_resolved.iter().map(AsRef::as_ref))
+        .find_map(|config| config.diagnostics().first())
+        .map(|problem| problem.error.clone())
 }
 
 /// Fill `resolved` on every module mock whose target is a specifier, resolving it from
@@ -511,9 +590,9 @@ fn is_relative(specifier: &str) -> bool {
 /// the runner would resolve it.
 pub fn options(root: &Path, manifests: &[Manifest]) -> ResolveOptions {
     let mut options = ResolveOptions {
-        // Auto discovers the nearest tsconfig/jsconfig from each importing file, so a
-        // per-package config in a monorepo applies to that package's files.
-        tsconfig: Some(TsconfigDiscovery::Auto),
+        // Discover the owning tsconfig per importer. As in 11.24, a file outside every
+        // project resolves without a tsconfig.
+        tsconfig: Some(TsconfigDiscovery::AutoStrict),
         alias: workspace_aliases(root, manifests),
         extensions: [
             ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json",
