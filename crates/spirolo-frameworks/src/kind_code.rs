@@ -22,7 +22,7 @@ pub const fn code(kind: AstType) -> u8 {
         AstType::ArrayExpression => 6,
         AstType::Elision => 7,
         AstType::ObjectExpression => 8,
-        AstType::ObjectProperty => 9,
+        AstType::ObjectProperty | AstType::ObjectMethodProperty => 9,
         AstType::TemplateLiteral => 10,
         AstType::TaggedTemplateExpression => 11,
         AstType::TemplateElement => 12,

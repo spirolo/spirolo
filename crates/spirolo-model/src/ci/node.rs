@@ -11,7 +11,7 @@ use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-use crate::config_reader::prop;
+use crate::config_reader::{data_value, named_property};
 use crate::paths::join_relative;
 
 pub(super) fn spawned(source: &str, path: &str, directory: &str) -> Vec<(String, String)> {
@@ -146,10 +146,11 @@ impl Spawns<'_> {
             return None;
         }
         let cwd = match call.arguments.get(2).and_then(|arg| arg.as_expression()) {
-            Some(Expression::ObjectExpression(options)) => prop(options, "cwd").map_or_else(
-                || Some(self.directory.to_owned()),
-                |cwd| value(cwd, &self.values),
-            )?,
+            Some(Expression::ObjectExpression(options)) => named_property(options, "cwd")
+                .map_or_else(
+                    || Some(self.directory.to_owned()),
+                    |cwd| value(data_value(cwd)?, &self.values),
+                )?,
             None => self.directory.to_owned(),
             _ => return None,
         };
@@ -160,4 +161,13 @@ impl Spawns<'_> {
 /// The directory part of a repository-relative path.
 fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_cwd_getter_leaves_the_spawn_directory_unknown() {
+        let source = "spawn('node', ['test.js'], { get cwd() { return 'nested' } })";
+        assert!(super::spawned(source, "run.js", "root").is_empty());
+    }
 }

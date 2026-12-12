@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::kind_code;
 use oxc_ast::ast::{
-    Argument, ArrowFunctionBody, BindingPattern, CallExpression, ChainElement, Expression,
-    TSInterfaceHeritage, TSTypeName, VariableDeclarator,
+    Argument, ArrayAssignmentTargetElement, ArrayPatternElement, ArrowFunctionBody, BindingPattern,
+    CallExpression, ChainElement, Expression, TSInterfaceHeritage, TSTypeName, VariableDeclarator,
 };
 use oxc_ast::{AstKind, AstType, StaticPropertyName};
 use oxc_ast_visit::{walk, Visit};
@@ -809,6 +809,23 @@ impl<'a> Visit<'a> for HashWalker<'_> {
             AstKind::ImportMeta(_) => self.meta_property("import", "meta"),
             AstKind::NewTarget(_) => self.meta_property("new", "target"),
             _ => {}
+        }
+    }
+
+    // Before oxc 0.162, holes in destructuring patterns had no node. Holes in array
+    // literals already had one and still contribute to the hash.
+    fn visit_array_pattern_element(&mut self, element: &ArrayPatternElement<'a>) {
+        if let Some(pattern) = element.as_binding_pattern() {
+            self.visit_binding_pattern(pattern);
+        }
+    }
+
+    fn visit_array_assignment_target_element(
+        &mut self,
+        element: &ArrayAssignmentTargetElement<'a>,
+    ) {
+        if let Some(target) = element.as_assignment_target_maybe_default() {
+            self.visit_assignment_target_maybe_default(target);
         }
     }
 

@@ -26,10 +26,11 @@
 
 use oxc_ast::ast::{
     Argument, BindingPattern, CallExpression, Declaration, ExportFromDeclaration, Expression,
-    ImportDeclarationSpecifier, ObjectExpression, ObjectPropertyKind, Program, PropertyKey,
-    Statement, VariableDeclaration,
+    ImportDeclarationSpecifier, ObjectExpression, ObjectPropertyKind, Program, Statement,
+    VariableDeclaration,
 };
 
+use crate::property_key::string_name;
 use crate::{Gate, GateFlag, GateTool, PresetImport, Threshold};
 
 // ------------------------------------------------------------- finding the export
@@ -501,34 +502,38 @@ fn note_spreads(object: &ObjectExpression<'_>, gate: &mut Gate) {
 
 /// Vitest keeps its runner options under a `test` key; a config without one gates nothing.
 fn read_vitest(object: &ObjectExpression<'_>, gate: &mut Gate) {
-    if prop(object, "root").is_some() {
+    if named_property(object, "root").is_some() {
         gate.selection_unapplied = true;
     }
     let Some(test) = prop(object, "test").and_then(object_value) else {
         return;
     };
     // `test.root` moves `include` exactly as a top-level `root` does.
-    if prop(test, "root").is_some() {
+    if named_property(test, "root").is_some() {
         gate.selection_unapplied = true;
     }
     note_spreads(test, gate);
     read_runner_common(test, gate);
     read_collection_projects(GateTool::Vitest, test, gate);
-    if let Some(unstub) = prop(test, "unstubGlobals") {
-        gate.unstub_globals =
-            bool_value(unstub).or_else(|| unread_scalar(gate, "unstubGlobals", "boolean"));
+    if let Some(unstub) = named_property(test, "unstubGlobals") {
+        gate.unstub_globals = data_value(unstub)
+            .and_then(bool_value)
+            .or_else(|| unread_scalar(gate, "unstubGlobals", "boolean"));
     }
-    if let Some(unstub) = prop(test, "unstubEnvs") {
-        gate.unstub_envs =
-            bool_value(unstub).or_else(|| unread_scalar(gate, "unstubEnvs", "boolean"));
+    if let Some(unstub) = named_property(test, "unstubEnvs") {
+        gate.unstub_envs = data_value(unstub)
+            .and_then(bool_value)
+            .or_else(|| unread_scalar(gate, "unstubEnvs", "boolean"));
     }
     if let Some(coverage) = prop(test, "coverage").and_then(object_value) {
         if let Some(thresholds) = prop(coverage, "thresholds").and_then(object_value) {
             gate.thresholds = numeric_thresholds(thresholds, gate);
         }
     }
-    if let Some(retry) = prop(test, "retry") {
-        gate.retries = number_value(under_ci(retry))
+    if let Some(retry) = named_property(test, "retry") {
+        gate.retries = data_value(retry)
+            .map(under_ci)
+            .and_then(number_value)
             .and_then(u32_of)
             .or_else(|| unread_scalar(gate, "retry", "number"));
     }
@@ -547,38 +552,37 @@ fn unread_scalar<T>(gate: &mut Gate, key: &str, literal: &str) -> Option<T> {
 /// its thresholds.
 fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     read_runner_common(object, gate);
-    if let Some(preset) = prop(object, "preset") {
-        gate.jest_preset = string_value(preset);
+    if let Some(preset) = named_property(object, "preset") {
+        gate.jest_preset = data_value(preset).and_then(string_value);
     }
-    if let Some(roots) = prop(object, "roots") {
+    if let Some(roots) = named_property(object, "roots") {
         gate.collection_roots = string_array(roots, "roots", gate);
     }
-    if let Some(root) = prop(object, "rootDir") {
+    if let Some(root) = named_property(object, "rootDir") {
         let dir = gate.source.rsplit_once('/').map_or("", |(dir, _)| dir);
-        gate.collection_root = match root.get_inner_expression() {
-            Expression::Identifier(id) if id.name == "__dirname" => Some(dir.to_owned()),
-            Expression::CallExpression(call) if is_process_cwd(call) => Some(String::new()),
-            _ => string_value(root).and_then(|root| crate::paths::join_relative(dir, &root)),
+        gate.collection_root = match data_value(root).map(Expression::get_inner_expression) {
+            Some(Expression::Identifier(id)) if id.name == "__dirname" => Some(dir.to_owned()),
+            Some(Expression::CallExpression(call)) if is_process_cwd(call) => Some(String::new()),
+            value => value
+                .and_then(string_value)
+                .and_then(|root| crate::paths::join_relative(dir, &root)),
         };
         if gate.collection_root.is_none() {
             gate.could_not_read("`rootDir` is not a static project-relative path".to_owned());
         }
     }
     read_collection_projects(GateTool::Jest, object, gate);
-    if let Some(pattern) = prop(object, "testRegex") {
-        gate.test_regex = string_value(pattern).map_or_else(
-            || string_array(pattern, "testRegex", gate),
-            |pattern| vec![pattern],
-        );
+    if let Some(pattern) = named_property(object, "testRegex") {
+        gate.test_regex = string_array(pattern, "testRegex", gate);
     }
-    if let Some(matches) = prop(object, "testMatch") {
+    if let Some(matches) = named_property(object, "testMatch") {
         gate.include = string_array(matches, "testMatch", gate);
     }
-    if let Some(ignored) = prop(object, "testPathIgnorePatterns") {
+    if let Some(ignored) = named_property(object, "testPathIgnorePatterns") {
         gate.exclude = string_array(ignored, "testPathIgnorePatterns", gate);
     }
     // Jest excludes these modules before it searches for tests as well.
-    if let Some(ignored) = prop(object, "modulePathIgnorePatterns") {
+    if let Some(ignored) = named_property(object, "modulePathIgnorePatterns") {
         let ignored = string_array(ignored, "modulePathIgnorePatterns", gate);
         gate.exclude.extend(ignored);
     }
@@ -590,11 +594,14 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
                 let ObjectPropertyKind::ObjectProperty(property) = property else {
                     return None;
                 };
-                Some((key_name(&property.key)?, literal_strings(&property.value)?))
+                Some((
+                    string_name(&property.key)?.to_owned(),
+                    literal_strings(&property.value)?,
+                ))
             })
             .collect();
     }
-    if let Some(after) = prop(object, "setupFilesAfterEnv") {
+    if let Some(after) = named_property(object, "setupFilesAfterEnv") {
         let extra = values_array(after, "setupFilesAfterEnv", gate, setup_path);
         gate.setup_files.extend(extra);
     }
@@ -616,10 +623,12 @@ fn is_process_cwd(call: &CallExpression<'_>) -> bool {
 }
 
 fn read_collection_projects(tool: GateTool, object: &ObjectExpression<'_>, gate: &mut Gate) {
-    let Some(projects) = prop(object, "projects").map(Expression::get_inner_expression) else {
+    let Some(projects) = named_property(object, "projects") else {
         return;
     };
-    let Expression::ArrayExpression(projects) = projects else {
+    let Some(Expression::ArrayExpression(projects)) =
+        data_value(projects).map(Expression::get_inner_expression)
+    else {
         gate.could_not_read("`projects` is not an array literal");
         return;
     };
@@ -649,35 +658,39 @@ fn read_collection_projects(tool: GateTool, object: &ObjectExpression<'_>, gate:
 
 /// The fields Vitest and Jest share: `include`/`exclude`, `setupFiles`, mock resets.
 fn read_runner_common(object: &ObjectExpression<'_>, gate: &mut Gate) {
-    if let Some(include) = prop(object, "include") {
+    if let Some(include) = named_property(object, "include") {
         gate.include = string_array(include, "include", gate);
     }
-    if let Some(exclude) = prop(object, "exclude") {
+    if let Some(exclude) = named_property(object, "exclude") {
         gate.exclude = string_array(exclude, "exclude", gate);
     }
-    if let Some(setup) = prop(object, "setupFiles") {
+    if let Some(setup) = named_property(object, "setupFiles") {
         gate.setup_files = values_array(setup, "setupFiles", gate, setup_path);
     }
-    if let Some(restore) = prop(object, "restoreMocks") {
-        gate.restore_mocks =
-            bool_value(restore).or_else(|| unread_scalar(gate, "restoreMocks", "boolean"));
+    if let Some(restore) = named_property(object, "restoreMocks") {
+        gate.restore_mocks = data_value(restore)
+            .and_then(bool_value)
+            .or_else(|| unread_scalar(gate, "restoreMocks", "boolean"));
     }
-    if let Some(clear) = prop(object, "clearMocks") {
-        gate.clear_mocks =
-            bool_value(clear).or_else(|| unread_scalar(gate, "clearMocks", "boolean"));
+    if let Some(clear) = named_property(object, "clearMocks") {
+        gate.clear_mocks = data_value(clear)
+            .and_then(bool_value)
+            .or_else(|| unread_scalar(gate, "clearMocks", "boolean"));
     }
     let reset_key = if gate.tool == GateTool::Vitest {
         "mockReset"
     } else {
         "resetMocks"
     };
-    if let Some(reset) = prop(object, reset_key) {
-        gate.reset_mocks = bool_value(reset).or_else(|| unread_scalar(gate, reset_key, "boolean"));
+    if let Some(reset) = named_property(object, reset_key) {
+        gate.reset_mocks = data_value(reset)
+            .and_then(bool_value)
+            .or_else(|| unread_scalar(gate, reset_key, "boolean"));
     }
     // A custom `resolveSnapshotPath` moves the `.snap` files off the `__snapshots__`
     // convention `stale-snapshot` follows; its mere presence, whatever it computes, makes
     // the rule defer for the whole project.
-    if prop(object, "resolveSnapshotPath").is_some() {
+    if named_property(object, "resolveSnapshotPath").is_some() {
         gate.snapshot_resolver = true;
     }
 }
@@ -685,48 +698,55 @@ fn read_runner_common(object: &ObjectExpression<'_>, gate: &mut Gate) {
 /// Playwright names its `testDir`, its `retries`, its `forbidOnly` gate, and the projects
 /// the run fans out over.
 fn read_playwright(object: &ObjectExpression<'_>, gate: &mut Gate) {
-    if let Some(dir) = prop(object, "testDir") {
-        gate.test_dir = string_value(dir)
-            .or_else(|| dirname_join(dir))
+    if let Some(dir) = named_property(object, "testDir") {
+        gate.test_dir = data_value(dir)
+            .and_then(|value| string_value(value).or_else(|| dirname_join(value)))
             .or_else(|| unread_scalar(gate, "testDir", "string"));
     }
     // `testMatch` is a glob, a RegExp, or an array of either; a RegExp is matched against
     // the file's path, like Jest's `testRegex`.
-    if let Some(matches) = prop(object, "testMatch") {
-        let items: Vec<&Expression<'_>> = match matches.get_inner_expression() {
-            Expression::ArrayExpression(array) => array
-                .elements
-                .iter()
-                .filter_map(|element| element.as_expression())
-                .collect(),
-            other => vec![other],
-        };
-        for item in items {
-            match item.get_inner_expression() {
-                Expression::RegExpLiteral(regex) => {
-                    gate.test_regex
-                        .push(regex.regex.pattern.text.as_str().to_owned());
+    if let Some(matches) = named_property(object, "testMatch") {
+        match data_value(matches).map(Expression::get_inner_expression) {
+            Some(Expression::ArrayExpression(array)) => {
+                for item in array
+                    .elements
+                    .iter()
+                    .filter_map(|element| element.as_expression())
+                {
+                    read_test_match(Some(item), gate);
                 }
-                other => match string_value(other) {
-                    Some(glob) => gate.include.push(glob),
-                    None => gate.could_not_read(
-                        "an entry of `testMatch` that is not a string or RegExp literal",
-                    ),
-                },
             }
+            value => read_test_match(value, gate),
         }
     }
-    if let Some(retries) = prop(object, "retries") {
-        gate.retries = number_value(under_ci(retries))
+    if let Some(retries) = named_property(object, "retries") {
+        gate.retries = data_value(retries)
+            .map(under_ci)
+            .and_then(number_value)
             .and_then(u32_of)
             .or_else(|| unread_scalar(gate, "retries", "number"));
     }
-    if let Some(forbid) = prop(object, "forbidOnly") {
-        gate.forbid_only =
-            flag_value(forbid).or_else(|| unread_scalar(gate, "forbidOnly", "boolean"));
+    if let Some(forbid) = named_property(object, "forbidOnly") {
+        gate.forbid_only = data_value(forbid)
+            .and_then(flag_value)
+            .or_else(|| unread_scalar(gate, "forbidOnly", "boolean"));
     }
-    if let Some(projects) = prop(object, "projects") {
+    if let Some(projects) = named_property(object, "projects") {
         gate.projects = project_names(projects, gate);
+    }
+}
+
+fn read_test_match(value: Option<&Expression<'_>>, gate: &mut Gate) {
+    match value.map(Expression::get_inner_expression) {
+        Some(Expression::RegExpLiteral(regex)) => {
+            gate.test_regex
+                .push(regex.regex.pattern.text.as_str().to_owned());
+        }
+        other => match other.and_then(string_value) {
+            Some(glob) => gate.include.push(glob),
+            None => gate
+                .could_not_read("an entry of `testMatch` that is not a string or RegExp literal"),
+        },
     }
 }
 
@@ -769,20 +789,21 @@ fn dirname_join(value: &Expression<'_>) -> Option<String> {
 /// Stryker names the files it will `mutate`, its `testRunner`, and the mutation-score
 /// `break` under `thresholds`.
 fn read_stryker(object: &ObjectExpression<'_>, gate: &mut Gate) {
-    if let Some(mutate) = prop(object, "mutate") {
+    if let Some(mutate) = named_property(object, "mutate") {
         gate.mutate = string_array(mutate, "mutate", gate);
     }
-    if let Some(runner) = prop(object, "testRunner") {
-        gate.test_runner =
-            string_value(runner).or_else(|| unread_scalar(gate, "testRunner", "string"));
+    if let Some(runner) = named_property(object, "testRunner") {
+        gate.test_runner = data_value(runner)
+            .and_then(string_value)
+            .or_else(|| unread_scalar(gate, "testRunner", "string"));
     }
     if let Some(thresholds) = prop(object, "thresholds").and_then(object_value) {
         // `break: null` is Stryker's own "no gate" and is read as unset, not unread.
-        if let Some(break_score) = prop(thresholds, "break") {
-            gate.mutation_break = number_value(break_score).or_else(|| {
+        if let Some(break_score) = named_property(thresholds, "break") {
+            gate.mutation_break = data_value(break_score).and_then(number_value).or_else(|| {
                 if matches!(
-                    break_score.get_inner_expression(),
-                    Expression::NullLiteral(_)
+                    data_value(break_score).map(Expression::get_inner_expression),
+                    Some(Expression::NullLiteral(_))
                 ) {
                     None
                 } else {
@@ -799,16 +820,19 @@ fn read_stryker(object: &ObjectExpression<'_>, gate: &mut Gate) {
 fn numeric_thresholds(object: &ObjectExpression<'_>, gate: &mut Gate) -> Vec<Threshold> {
     let mut thresholds = Vec::new();
     for property in &object.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
+        let Some(key) = property.key() else {
             gate.could_not_read("a spread (`...`) in the coverage thresholds");
             continue;
         };
-        let Some(metric) = key_name(&property.key) else {
+        let Some(metric) = string_name(key) else {
             gate.could_not_read("a coverage threshold whose key is not a plain name");
             continue;
         };
-        match number_value(&property.value) {
-            Some(value) => thresholds.push(Threshold { metric, value }),
+        match data_value(property).and_then(number_value) {
+            Some(value) => thresholds.push(Threshold {
+                metric: metric.to_owned(),
+                value,
+            }),
             None => gate.could_not_read(format!(
                 "a coverage threshold (`{metric}`) that is not a number"
             )),
@@ -820,8 +844,10 @@ fn numeric_thresholds(object: &ObjectExpression<'_>, gate: &mut Gate) -> Vec<Thr
 
 /// The `name` of each project in a `projects` array; an element that is not an object with
 /// a readable string name marks the gate opaque.
-fn project_names(value: &Expression<'_>, gate: &mut Gate) -> Vec<String> {
-    let Expression::ArrayExpression(array) = value.get_inner_expression() else {
+fn project_names(property: &ObjectPropertyKind<'_>, gate: &mut Gate) -> Vec<String> {
+    let Some(Expression::ArrayExpression(array)) =
+        data_value(property).map(Expression::get_inner_expression)
+    else {
         gate.could_not_read("`projects` is not an array literal");
         return Vec::new();
     };
@@ -845,24 +871,27 @@ fn project_names(value: &Expression<'_>, gate: &mut Gate) -> Vec<String> {
 
 // ---------------------------------------------------------------- small value readers
 
+/// The first matching property, including a method, getter or setter. Look up the key
+/// before reading its value so an unreadable method still shadows later entries.
+#[must_use]
+pub fn named_property<'a>(
+    object: &'a ObjectExpression<'a>,
+    name: &str,
+) -> Option<&'a ObjectPropertyKind<'a>> {
+    object
+        .properties
+        .iter()
+        .find(|p| p.key().and_then(string_name) == Some(name))
+}
+
+pub(crate) fn data_value<'a>(property: &'a ObjectPropertyKind<'a>) -> Option<&'a Expression<'a>> {
+    property.as_property().map(|p| &p.value)
+}
+
 /// The value of an object property named `name`, when it is a plain data property.
 #[must_use]
 pub fn prop<'a>(object: &'a ObjectExpression<'a>, name: &str) -> Option<&'a Expression<'a>> {
-    object.properties.iter().find_map(|property| {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            return None;
-        };
-        (key_name(&property.key).as_deref() == Some(name)).then_some(&property.value)
-    })
-}
-
-/// A property key's plain name: a static identifier or a string literal.
-fn key_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str().to_owned()),
-        PropertyKey::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
-        _ => None,
-    }
+    named_property(object, name).and_then(data_value)
 }
 
 /// The object literal an expression is, if it is one.
@@ -1106,19 +1135,20 @@ fn u32_of(value: f64) -> Option<u32> {
 /// element, or a value that is not an array or string, is recorded on the gate as unread
 /// (naming the `key` it sits under) and skipped, so a computed glob is "could not decide"
 /// rather than a guess.
-fn string_array(value: &Expression<'_>, key: &str, gate: &mut Gate) -> Vec<String> {
+fn string_array(value: &ObjectPropertyKind<'_>, key: &str, gate: &mut Gate) -> Vec<String> {
     values_array(value, key, gate, string_value)
 }
 
 /// An array (or lone value) of entries each read by `read`; an entry `read` cannot decide
 /// is recorded on the gate as unread.
 fn values_array(
-    value: &Expression<'_>,
+    property: &ObjectPropertyKind<'_>,
     key: &str,
     gate: &mut Gate,
     read: fn(&Expression<'_>) -> Option<String>,
 ) -> Vec<String> {
-    if let Expression::ArrayExpression(array) = value.get_inner_expression() {
+    let value = data_value(property);
+    if let Some(Expression::ArrayExpression(array)) = value.map(Expression::get_inner_expression) {
         let mut out = Vec::new();
         for element in &array.elements {
             match element.as_expression().and_then(read) {
@@ -1133,11 +1163,51 @@ fn values_array(
         return out;
     }
     // A lone string is a one-element list (Vitest allows `setupFiles: './setup.ts'`).
-    read(value).map_or_else(
+    value.and_then(read).map_or_else(
         || {
             gate.could_not_read(format!("`{key}` is not an array or a string literal"));
             Vec::new()
         },
         |text| vec![text],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+
+    #[test]
+    fn method_options_keep_their_presence_and_unread_reasons() {
+        let allocator = Allocator::default();
+        let source = r"export default { test: {
+            resolveSnapshotPath() {},
+            get ['restoreMocks']() { return true }, restoreMocks: true,
+            coverage: { thresholds: {
+                set lines(v) {}, [key]() {}, 'branches': 80, ['functions']: 90,
+            } },
+        } }";
+        let parsed = Parser::new(&allocator, source, SourceType::mjs()).parse();
+        assert!(!parsed.diagnostics.has_errors());
+        let mut gate = Gate::blank("vitest.config.js", GateTool::Vitest);
+        read_parts(GateTool::Vitest, &export_parts(&parsed.program), &mut gate);
+        assert!(gate.snapshot_resolver);
+        assert_eq!(gate.restore_mocks, None);
+        assert_eq!(
+            gate.unread,
+            [
+                "`restoreMocks` is not a boolean literal",
+                "a coverage threshold (`lines`) that is not a number",
+                "a coverage threshold whose key is not a plain name",
+            ]
+        );
+        let metrics: Vec<_> = gate
+            .thresholds
+            .iter()
+            .map(|t| (t.metric.as_str(), t.value))
+            .collect();
+        assert_eq!(metrics, [("branches", 80.0), ("functions", 90.0)]);
+    }
 }

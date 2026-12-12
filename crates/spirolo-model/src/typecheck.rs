@@ -12,7 +12,7 @@ use oxc_allocator::Allocator;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
-use crate::config_reader::{export_parts, literal_strings, prop, ConfigPart};
+use crate::config_reader::{data_value, export_parts, literal_strings, named_property, ConfigPart};
 use crate::manifest::Manifest;
 use crate::scope::invokes;
 
@@ -132,13 +132,13 @@ fn tsconfig_globs(source: &str) -> Option<(Vec<String>, Vec<String>)> {
     let [ConfigPart::Object(config)] = parts.as_slice() else {
         return None;
     };
-    let include = match prop(config, "include") {
-        Some(include) => literal_strings(include)?,
-        None if prop(config, "extends").is_some() => return None,
+    let include = match named_property(config, "include") {
+        Some(include) => literal_strings(data_value(include)?)?,
+        None if named_property(config, "extends").is_some() => return None,
         None => vec!["**/*".to_owned()],
     };
-    let exclude = match prop(config, "exclude") {
-        Some(exclude) => literal_strings(exclude)?,
+    let exclude = match named_property(config, "exclude") {
+        Some(exclude) => literal_strings(data_value(exclude)?)?,
         None => Vec::new(),
     };
     let include = include
@@ -154,4 +154,18 @@ fn tsconfig_globs(source: &str) -> Option<(Vec<String>, Vec<String>)> {
         })
         .collect();
     Some((include, exclude))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_method_cannot_supply_literal_tsconfig_globs() {
+        for source in [
+            "{ include() {} }",
+            "{ get exclude() {} }",
+            "{ extends() {} }",
+        ] {
+            assert_eq!(super::tsconfig_globs(source), None);
+        }
+    }
 }

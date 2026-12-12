@@ -61,6 +61,7 @@ mod modules;
 mod pairing;
 mod paths;
 mod presets;
+pub mod property_key;
 mod reach;
 mod recognise;
 mod resolve;
