@@ -15,8 +15,8 @@ dependencies:
     specifier: npm:@fumadocs/base-ui@16.17.5
     version: /@fumadocs/base-ui@16.17.5(@types/mdx@2.0.14)(@types/react@19.3.3)(fumadocs-core@16.20.1)(next@16.5.1)(react-dom@19.3.1)(react@19.3.1)(tailwindcss@4.3.5)
   motion:
-    specifier: ^14.14.0
-    version: 14.14.0(react-dom@19.3.1)(react@19.3.1)
+    specifier: ^15.0.2
+    version: 15.0.2(react-dom@19.3.1)(react@19.3.1)
   next:
     specifier: 16.5.1
     version: 16.5.1(@types/node@26.6.11)(react-dom@19.3.1)(react@19.3.1)
@@ -1261,26 +1261,12 @@ packages:
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
     dev: false
 
-  /acorn-jsx@5.3.2(acorn@8.19.0):
-    resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
-    peerDependencies:
-      acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
-    dependencies:
-      acorn: 8.19.0
-    dev: false
-
   /acorn-jsx@5.3.2(acorn@8.19.2):
     resolution: {integrity: sha512-rq9s+JNhf0IChjtDXxllJ7g41oZk5SlXtp0LHwyA5cejwn7vKmKp4pPri6YEePv2PU65sAsegbXtIinmDFDXgQ==}
     peerDependencies:
       acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
     dependencies:
       acorn: 8.19.2
-    dev: false
-
-  /acorn@8.19.0:
-    resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
-    engines: {node: '>=0.4.0'}
-    hasBin: true
     dev: false
 
   /acorn@8.19.2:
@@ -1524,6 +1510,26 @@ packages:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       tslib: 2.9.1
+    dev: false
+
+  /framer-motion@15.0.2(react-dom@19.3.1)(react@19.3.1):
+    resolution: {integrity: sha512-/yY8W6Fkgno4UreORp3I/DzVa2IBCjMWEZ4/c0QdYApKpsBaVY1eRRVbLMh1DviJsZvl/hCDCkrjMGXec2dgsw==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
+      remix: ^3.1.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      remix:
+        optional: true
+    dependencies:
+      motion-dom: 15.0.2
+      motion-utils: 15.0.0
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
     dev: false
 
   /fumadocs-core@16.20.1(@types/react@19.3.3)(next@16.5.1)(react-dom@19.3.1)(react@19.3.1):
@@ -2617,8 +2623,18 @@ packages:
       motion-utils: 14.7.0
     dev: false
 
+  /motion-dom@15.0.2:
+    resolution: {integrity: sha512-fFpgpfgrANJ7Xp+MY7USe//PCHPXMsWOq7udKFP0qhNLsv8+r/vTm3qTMQZL5NWKNtxBltDUNvIA2UZMFCql9g==}
+    dependencies:
+      motion-utils: 15.0.0
+    dev: false
+
   /motion-utils@14.7.0:
     resolution: {integrity: sha512-woO0/Nb7ys75f94fjvQi/6leiHGvZUYkeHUPEZ3vxsV+9OpEVhkxp01x8MlRwX0zt31EqgXsKDAoBoJLC148Tw==}
+    dev: false
+
+  /motion-utils@15.0.0:
+    resolution: {integrity: sha512-n1UOgSR8ec3XouH9/QG9JCPYgnzzETEAYtbb1CzMHgm2n2hz+udAY30PzyecDOsSBd8Mh7ZdOq3VwyqQieAnFg==}
     dev: false
 
   /motion@14.14.0(react-dom@19.3.1)(react@19.3.1):
@@ -2639,6 +2655,25 @@ packages:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
       tslib: 2.9.1
+    dev: false
+
+  /motion@15.0.2(react-dom@19.3.1)(react@19.3.1):
+    resolution: {integrity: sha512-rMvRwalAK0f36b/6QJKeGQIPTJrkqt54+Nf2bXsxouavWMt7T+bRvWe7k43do1S+GXYWINNHkOuAUGRNXF5fhg==}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
+      remix: ^3.1.0
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      remix:
+        optional: true
+    dependencies:
+      framer-motion: 15.0.2(react-dom@19.3.1)(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
     dev: false
 
   /ms@2.1.3:
