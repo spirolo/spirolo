@@ -120,5 +120,10 @@
   "scripts": {
     "package": "vsce package --out ../../target/rc/spirolo.vsix",
     "test:electron": "node test/electron.mjs"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.11"
+    }
   }
 }
