@@ -263,7 +263,8 @@ pub(crate) fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)>
 
 /// The warning a check-family human report prints under its health line when some files
 /// could not be read: how many of how many, then the first [`UNREAD_SHOWN`] with the line and
-/// the reason, then a count of the rest. Nothing when every file was read.
+/// the reason (the reason alone when it opens with the path), then a count of the rest.
+/// Nothing when every file was read.
 pub(crate) fn write_unread_warning(out: &mut String, model: &Model) {
     let unread = unread_files(model);
     if unread.is_empty() {
@@ -279,14 +280,27 @@ pub(crate) fn write_unread_warning(out: &mut String, model: &Model) {
         let line = why
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
-        let reason = why.map_or_else(String::new, |diagnostic| {
-            format!(" {}", crate::terminal::escape_controls(&diagnostic.message))
-        });
-        let _ = writeln!(
-            out,
-            "  {}{line}{reason}",
-            crate::terminal::escape_controls(&module.path)
-        );
+        // A reason that opens with the path (a file above the size limit, a file nested too
+        // deep) already names the file: the row is the reason alone, not the path twice.
+        match why {
+            Some(diagnostic) if diagnostic.message.starts_with(module.path.as_str()) => {
+                let _ = writeln!(
+                    out,
+                    "  {}",
+                    crate::terminal::escape_controls(&diagnostic.message)
+                );
+            }
+            _ => {
+                let reason = why.map_or_else(String::new, |diagnostic| {
+                    format!(" {}", crate::terminal::escape_controls(&diagnostic.message))
+                });
+                let _ = writeln!(
+                    out,
+                    "  {}{line}{reason}",
+                    crate::terminal::escape_controls(&module.path)
+                );
+            }
+        }
     }
     let more = unread.len().saturating_sub(UNREAD_SHOWN);
     if more > 0 {

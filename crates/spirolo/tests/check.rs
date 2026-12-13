@@ -798,7 +798,7 @@ fn a_file_nested_past_the_limit_is_one_diagnostic_and_other_findings_hold() {
 }
 
 #[test]
-fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
+fn a_file_nested_past_the_limit_is_named_once_among_the_unread_files_of_the_human_view() {
     let root = weak_and_strong("nested-past-the-limit-human");
     write(
         &root,
@@ -812,13 +812,13 @@ fn a_file_nested_past_the_limit_is_a_note_in_the_human_view() {
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
-    let notes: Vec<&str> = stdout
+    let rows: Vec<&str> = stdout
         .lines()
         .filter(|line| line.contains("src/deep/over.ts"))
         .collect();
     assert_eq!(
-        notes,
-        [" note   src/deep/over.ts: brackets nest deeper than 1000; the file was not parsed"],
+        rows,
+        ["  src/deep/over.ts: brackets nest deeper than 1000; the file was not parsed"],
         "{stdout}"
     );
 }
