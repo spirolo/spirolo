@@ -1,5 +1,5 @@
 //! The partners a `duplicate-test` row names in the human `check` view: up to three by
-//! location, then a count of the rest.
+//! location, then a count of the rest; none for a row without partners or of another rule.
 //!
 //! The report crate on hand-built findings, the shape the rule gives a group's first test:
 //! one related location per other test of the group.
@@ -48,7 +48,7 @@ fn duplicate(partners: u32) -> Finding {
 
 /// The row of the human view for `finding`, the one line that starts at its location.
 fn row(finding: Finding) -> String {
-    let ran: Vec<Box<dyn Rule>> = rule_named("duplicate-test").into_iter().collect();
+    let ran: Vec<Box<dyn Rule>> = rule_named(finding.rule).into_iter().collect();
     let view = spirolo_report::render_check_human(
         &Model::default(),
         Duration::from_millis(1),
@@ -76,5 +76,25 @@ fn a_fourth_partner_is_counted_not_named() {
     assert_eq!(
         row(duplicate(4)),
         "  src/a.test.ts:3 adds duplicates 4 other tests, at :10, :20, src/b.test.ts:30 and 1 more"
+    );
+}
+
+#[test]
+fn a_duplicate_row_with_no_partner_recorded_names_none() {
+    assert_eq!(
+        row(duplicate(0)),
+        "  src/a.test.ts:3 adds duplicates 0 other tests"
+    );
+}
+
+#[test]
+fn the_related_locations_of_another_rule_are_not_named_as_partners() {
+    let drift = Finding {
+        rule: "handler-drift",
+        ..duplicate(2)
+    };
+    assert_eq!(
+        row(drift),
+        "  src/a.test.ts:3 adds duplicates 2 other tests"
     );
 }
