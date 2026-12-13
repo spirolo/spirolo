@@ -12,9 +12,24 @@ the packages that inherit them.
 Recognized console guards throw on console errors or warnings, use a fail-on-console
 package, or record console calls and throw from a hook. Mock restoration can come
 from `restoreMocks: true` or `restoreAllMocks()` in `afterEach`. Restoring only in
-`afterAll` does not count. A configuration the reader cannot resolve produces an
-undecided result instead of a list of missing safeguards. Configurations that
+`afterAll` does not count. A configuration the reader cannot resolve, or one that
+lists a setup file by a relative or `<rootDir>` path the reader does not read,
+produces an undecided result instead of a list of missing safeguards. Configurations that
 collect no tests are skipped.
+
+Setup files are read from the paths the configuration lists, exactly as written. A
+relative path is read from the directory of the configuration, also when a Jest
+configuration sets `rootDir` to another directory. In a Jest path, `<rootDir>` is the
+`rootDir` the configuration sets, or the directory of the configuration when it sets
+none. A shared configuration that a package configuration `require`s and that sets
+`rootDir: __dirname` sets the directory of the shared file, where Node evaluates
+`__dirname`. When that directory is outside the analysed one, a `<rootDir>` setup file
+is not read and the configuration is undecided on it. A path written without its
+extension (`./jest.setup`) and a file outside the analysed directory are not read. A
+setup file named as a package, or as a module inside one (`jest-extended/all`), is not
+opened, and the configuration is judged on the files that are. So is a path through
+`node_modules` (`<rootDir>/node_modules/regenerator-runtime/runtime`) that is not there:
+it is read when it is installed under that name, and otherwise passed over.
 
 ## What to do
 

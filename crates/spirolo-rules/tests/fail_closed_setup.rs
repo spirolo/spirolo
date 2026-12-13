@@ -32,6 +32,7 @@ fn all_present(setup_file: &str) -> SetupInvariants {
         msw_present: true,
         msw_inherited: false,
         setup_file: Some(setup_file.to_owned()),
+        unopened: Vec::new(),
     }
 }
 
@@ -116,6 +117,7 @@ fn all_four_removed_reports_four_findings() {
         msw_present: true,
         msw_inherited: false,
         setup_file: Some("src/setup.ts".to_owned()),
+        unopened: Vec::new(),
     };
     let found = run(&model(vec![gate("vitest.config.ts", setup)]));
     assert_eq!(
@@ -137,6 +139,7 @@ fn without_msw_only_the_two_runner_invariants_are_judged() {
         msw_present: false,
         msw_inherited: false,
         setup_file: Some("src/setup.ts".to_owned()),
+        unopened: Vec::new(),
     };
     let found = run(&model(vec![gate("vitest.config.ts", setup)]));
     assert_eq!(
@@ -310,6 +313,7 @@ fn a_gate_with_no_setup_file_locates_the_finding_at_the_config() {
         msw_present: false,
         msw_inherited: false,
         setup_file: None,
+        unopened: Vec::new(),
     };
     let found = run(&model(vec![gate("vitest.config.ts", setup)]));
     assert_eq!(found.len(), 1);

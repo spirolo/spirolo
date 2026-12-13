@@ -17,9 +17,9 @@ use oxc_ast::ast::{
     Expression, FormalParameters, Function, IdentifierReference, ImportDeclarationSpecifier,
     ImportExpression, Statement, VariableDeclaration, VariableDeclarator,
 };
-use oxc_ast::StaticPropertyName;
 use oxc_ast_visit::{walk, Visit};
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
+use spirolo_model::property_key::literal_name;
 use spirolo_model::{ContextRef, LineIndex};
 
 use crate::vitest::claimed_framework;
@@ -202,16 +202,8 @@ impl Declarations<'_> {
             }
             BindingPattern::ObjectPattern(object) => {
                 for property in &object.properties {
-                    match (
-                        property
-                            .key
-                            .static_name()
-                            .and_then(StaticPropertyName::into_cow_str),
-                        &property.value,
-                    ) {
-                        (Some(export), BindingPattern::BindingIdentifier(id))
-                            if !property.computed =>
-                        {
+                    match (literal_name(&property.key), &property.value) {
+                        (Some(export), BindingPattern::BindingIdentifier(id)) => {
                             self.frame
                                 .0
                                 .push((id.name.as_str().to_owned(), import(&export)));

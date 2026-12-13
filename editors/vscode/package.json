@@ -2,7 +2,7 @@
   "name": "spirolo",
   "displayName": "Spirolo",
   "description": "Spirolo's findings as diagnostics, with one view per rule family, a provisional Health score and a panel for the open file, over `spirolo lsp`",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "private": true,
   "license": "Apache-2.0",
   "engines": {
@@ -103,7 +103,7 @@
     }
   },
   "dependencies": {
-    "vscode-languageclient": "11.0.0"
+    "vscode-languageclient": "12.0.0"
   },
   "publisher": "spirolo",
   "repository": {
@@ -120,5 +120,10 @@
   "scripts": {
     "package": "vsce package --out ../../target/rc/spirolo.vsix",
     "test:electron": "node test/electron.mjs"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.11"
+    }
   }
 }

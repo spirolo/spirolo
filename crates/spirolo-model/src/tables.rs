@@ -316,7 +316,8 @@ pub struct Skip {
     pub reason: Option<String>,
     /// The comment text written beside a definition-level skip: up to three comment lines
     /// (`//`, `/*` or ` *`) directly above the definition, in source order, stopping at the
-    /// first blank or code line, then a trailing `//` comment on the title's line; then the same
+    /// first blank or code line, then the comments between the opening parenthesis and the
+    /// title, then a trailing `//` comment on the title's line; then the same
     /// reading of the `describe` directly around the definition (Vitest and Jest). A rule that looks for an
     /// issue reference reads them beside the title and the reason. Empty for an in-body
     /// annotation and when no comment sits there.
@@ -1190,6 +1191,16 @@ pub struct SetupInvariants {
     /// The setup file the invariants were read from, when the gate has one — the file a
     /// finding points at. `None` when the gate declares no setup file.
     pub setup_file: Option<String>,
+    /// The setup files the config itself names by path (`./a.ts`, `../a.ts`, Jest's
+    /// `<rootDir>/a.js`) that the reader did not read, each as the config spells it, in the
+    /// order listed: the file is not there under that name, cannot be read, or is outside
+    /// the root. What such a file guards is not known, so a rule reads the invariants as
+    /// undecided while this is not empty, whatever they say. Never listed: a spelling that
+    /// may name a package (`jest-canvas-mock`, `jest-extended/all`), a plain or absolute
+    /// path, a setup file a preset lists, and anything on a gate that is already
+    /// [`Gate::opaque`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unopened: Vec<String>,
 }
 
 impl SetupInvariants {
@@ -1205,6 +1216,7 @@ impl SetupInvariants {
             msw_present: false,
             msw_inherited: false,
             setup_file: None,
+            unopened: Vec::new(),
         }
     }
 }
@@ -1352,6 +1364,12 @@ pub struct Gate {
     /// in-memory fact.
     #[serde(skip)]
     pub selection_unapplied: bool,
+    /// True when Jest's rootDir is a directory outside the analysis root: a shared config
+    /// above the analysed directory sets `rootDir: __dirname`. [`Gate::collection_root`] is
+    /// then `None`, and the setup reader reads no `<rootDir>` setup file in its place. A
+    /// rootDir set later, by the gate's own config, clears it. An in-memory fact.
+    #[serde(skip)]
+    pub root_dir_outside: bool,
     /// The string entries of a Vitest/Jest `projects` list, as written (`packages/*`,
     /// `<rootDir>/packages/*/jest.config.js`): the directories or configs this run loads as
     /// its projects. An in-memory fact for [`crate::scope`].
@@ -1410,6 +1428,7 @@ impl Gate {
             jest_preset: None,
             collects_no_tests: false,
             selection_unapplied: false,
+            root_dir_outside: false,
             project_globs: Vec::new(),
         }
     }

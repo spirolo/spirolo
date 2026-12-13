@@ -24,7 +24,7 @@
 
 use oxc_ast::ast::Statement;
 use spirolo_model::config_reader::{
-    export_parts, object_value, prop, read_config, read_parts, ConfigPart,
+    export_parts, named_property, object_value, prop, read_config, read_parts, ConfigPart,
 };
 use spirolo_model::{FileContext, Gate, GateTool, Language, Recogniser};
 
@@ -103,7 +103,7 @@ fn is_vite_config(path: &str) -> bool {
 /// statically and is left out rather than guessed at.
 fn configures_vitest(parts: &[ConfigPart<'_>], program: &oxc_ast::ast::Program<'_>) -> bool {
     let has_test_key = parts.iter().any(|part| match part {
-        ConfigPart::Object(object) => prop(object, "test").is_some(),
+        ConfigPart::Object(object) => named_property(object, "test").is_some(),
         ConfigPart::Import(_) | ConfigPart::Unreadable(_) => false,
     });
     has_test_key || imports_vitest_config(program)
@@ -117,4 +117,28 @@ fn imports_vitest_config(program: &oxc_ast::ast::Program<'_>) -> bool {
             Statement::ImportDeclaration(import) if import.source.value == "vitest/config"
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxc_allocator::Allocator;
+    use oxc_parser::Parser;
+    use oxc_span::SourceType;
+
+    #[test]
+    fn a_test_getter_marks_a_vite_config_as_configuring_vitest() {
+        let allocator = Allocator::default();
+        let parsed = Parser::new(
+            &allocator,
+            "export default { get test() {} }",
+            SourceType::mjs(),
+        )
+        .parse();
+        assert!(!parsed.diagnostics.has_errors());
+        assert!(configures_vitest(
+            &export_parts(&parsed.program),
+            &parsed.program
+        ));
+    }
 }
