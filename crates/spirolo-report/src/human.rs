@@ -240,7 +240,7 @@ const UNREAD_SHOWN: usize = 3;
 /// an error its first diagnostic. No rule saw anything in them, so a run that lists some has
 /// not checked the whole project.
 #[must_use]
-pub fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
+pub(crate) fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
     let mut why: BTreeMap<&str, &Diagnostic> = BTreeMap::new();
     for diagnostic in &model.diagnostics {
         let Some(file) = diagnostic.file.as_deref() else {
@@ -264,7 +264,7 @@ pub fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
 /// The warning a check-family human report prints under its health line when some files
 /// could not be read: how many of how many, then the first [`UNREAD_SHOWN`] with the line and
 /// the reason, then a count of the rest. Nothing when every file was read.
-pub fn write_unread_warning(out: &mut String, model: &Model) {
+pub(crate) fn write_unread_warning(out: &mut String, model: &Model) {
     let unread = unread_files(model);
     if unread.is_empty() {
         return;
@@ -300,7 +300,7 @@ pub fn write_unread_warning(out: &mut String, model: &Model) {
 /// model gives no reason for is an `error` `parse_failed` row that says only that. Empty
 /// when every file was read.
 #[must_use]
-pub fn agent_unread_rows(model: &Model) -> String {
+pub(crate) fn agent_unread_rows(model: &Model) -> String {
     let mut out = String::new();
     for (module, why) in unread_files(model) {
         let _ = match why {
