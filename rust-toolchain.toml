@@ -2,5 +2,5 @@
 # installs it on first use. Dependabot raises it by pull request, so a new Rust release
 # (and its new clippy lints) reaches the required check only when that pull request is merged.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]

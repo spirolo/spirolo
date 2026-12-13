@@ -1571,7 +1571,7 @@ fn is_built(value: &Expression<'_>) -> bool {
             .iter()
             .all(|element| element.as_expression().is_some_and(is_built)),
         Expression::ObjectExpression(object) => object.properties.iter().all(|property| {
-            matches!(property, ObjectPropertyKind::ObjectProperty(p) if !p.computed && is_built(&p.value))
+            matches!(property, ObjectPropertyKind::ObjectProperty(p) if !p.key.is_computed() && is_built(&p.value))
         }),
         _ => false,
     }
@@ -2233,9 +2233,24 @@ mod tests {
     }
 
     #[test]
+    fn a_returned_object_with_methods_or_computed_keys_keeps_the_wait() {
+        let source = r"
+            const sleep = ms => new Promise(done => setTimeout(done, ms));
+            async function a() { await sleep(10); return { value: 1 } }
+            async function b() { await sleep(20); return { get value() { return 1 } } }
+            async function c() { await sleep(30); return { ['value']: 1 } }
+        ";
+        assert_eq!(
+            of_kind(source, FlakeKind::FixedTimeout),
+            ["sleep(20)", "sleep(30)"]
+        );
+    }
+
+    #[test]
     fn a_networkidle_wait_is_a_site_and_a_web_first_wait_is_not() {
         let source = "await page.waitForLoadState('networkidle')\n\
                       await page.goto('/', { waitUntil: 'networkidle' })\n\
+                      await page.goto('/', { get waitUntil() { return 'networkidle' } })\n\
                       await page.waitForLoadState('domcontentloaded')\n\
                       await expect(page.getByRole('heading')).toBeVisible()\n";
         assert_eq!(

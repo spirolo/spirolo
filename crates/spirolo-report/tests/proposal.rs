@@ -180,14 +180,14 @@ fn the_agent_view_prints_the_proposal_as_a_tab_line() {
         "unused-mock",
         Some(Proposal::Delete { what: None }),
     )];
-    let agent = spirolo_report::render_check_agent(&with);
+    let agent = spirolo_report::render_check_agent(&Model::default(), &with);
     assert!(
         agent.contains("\tproposal\tdelete"),
         "the agent view carries the proposal on its own tab line: {agent:?}"
     );
     let without = [finding("unused-mock", None)];
     assert!(
-        !spirolo_report::render_check_agent(&without).contains("proposal"),
+        !spirolo_report::render_check_agent(&Model::default(), &without).contains("proposal"),
         "no proposal line without the flag"
     );
 }
@@ -217,7 +217,7 @@ fn a_proposal_naming_a_title_with_control_characters_prints_them_as_visible_esca
         &ran(),
         &findings,
     );
-    let agent = spirolo_report::render_check_agent(&findings);
+    let agent = spirolo_report::render_check_agent(&Model::default(), &findings);
     for view in [human, agent] {
         assert!(
             view.contains("merge a\\u{1b}[31m\\u{9}\\u{202e} (src/a.test.ts:4) into b"),

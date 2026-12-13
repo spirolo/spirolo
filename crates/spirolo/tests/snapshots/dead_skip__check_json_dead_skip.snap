@@ -60,7 +60,7 @@ expression: "status_support::redact_status(&json[\"findings\"])"
         "value": "none"
       }
     ],
-    "explain": "The skip on \"is dead with no ticket\" is unconditional and names no issue (no `#123`, issue or pull-request URL or `KEY-123` ticket in its title, its reason, a trailing comment or the comment lines just above it), so nothing tracks when it should come back. Link the ticket that justifies the skip there, or fix the test and remove the skip (delete it if it is dead) — do not leave it unexplained.",
+    "explain": "The skip on \"is dead with no ticket\" is unconditional and names no issue (no `#123`, issue or pull-request URL or `KEY-123` ticket in its title, its reason, a trailing comment, a comment before its title or the comment lines just above it), so nothing tracks when it should come back. Link the ticket that justifies the skip there, or fix the test and remove the skip (delete it if it is dead) — do not leave it unexplained.",
     "file": "src/widget.test.ts",
     "id": "dead-skip src/widget.test.ts widget › is dead with no ticket#0",
     "line": 3,

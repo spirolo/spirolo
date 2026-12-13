@@ -48,12 +48,13 @@ use std::path::{Path, PathBuf};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrowFunctionBody, AssignmentExpression, AssignmentTarget, CallExpression,
-    Expression, Function, ObjectPropertyKind, PropertyKey, Statement, VariableDeclarator,
+    Expression, Function, ObjectPropertyKind, Statement, VariableDeclarator,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
+use crate::property_key::string_name;
 use crate::{GateTool, HandlerLibrary, Invariant, Model, SetupInvariants};
 
 mod recorder;
@@ -87,15 +88,33 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
         let mut own_file: Option<String> = None;
         let mut inherited_file: Option<String> = None;
         for spelling in &gate.setup_files {
-            let Some(resolved) = resolve_setup(&root, &gate.source, spelling) else {
+            let Some(named) = SetupPath::of(&root, gate, spelling) else {
                 continue;
             };
-            let Some(relative) = crate::relative_slash(&root, &resolved) else {
+            // A `<rootDir>` file under a rootDir outside the root is not read, and no file
+            // inside it is read in its place. It is undecided even when a preset lists it,
+            // since the reader knows exactly which file it cannot see.
+            if named.root_dir_outside {
+                if named.by_path && !gate.opaque {
+                    invariants.unopened.push(spelling.clone());
+                }
+                continue;
+            }
+            // Only files under the root are read.
+            let read = crate::relative_slash(&root, &named.file).and_then(|relative| {
+                let source = std::fs::read_to_string(&named.file).ok()?;
+                Some((relative, source))
+            });
+            let Some((relative, source)) = read else {
+                // A file the config itself names by path and the reader does not read guards
+                // an unknown amount: the gate is undecided on it, never judged as if the file
+                // were empty. A gate already opaque says so through its own causes.
+                if named.by_path && !gate.opaque && !gate.inherited_setup_files.contains(spelling) {
+                    invariants.unopened.push(spelling.clone());
+                }
                 continue;
             };
-            let Ok(source) = std::fs::read_to_string(&resolved) else {
-                continue;
-            };
+            let resolved = named.file;
             let file_signals =
                 scan_with_imports(&source, &resolved, Some((&root, module_resolver)));
             let inherited = gate.inherited_setup_files.contains(spelling);
@@ -159,27 +178,82 @@ const fn present(seen: bool) -> Invariant {
     }
 }
 
-/// Resolve a setup-file spelling from the config against the config's directory: a relative
-/// path joins the config's directory; an absolute one is taken as is. A bare package specifier
-/// (no `.`/`/` lead) is not a file the model reads, so it is skipped.
-fn resolve_setup(root: &Path, config_source: &str, spelling: &str) -> Option<PathBuf> {
-    if spelling.starts_with('.') {
-        let config_dir = Path::new(config_source).parent();
-        let joined = match config_dir {
-            Some(dir) if !dir.as_os_str().is_empty() => root.join(dir).join(spelling),
-            _ => root.join(spelling),
-        };
-        return Some(normalise(&joined));
+/// The file a setup-file spelling names.
+struct SetupPath {
+    /// Where the file is, when it is there.
+    file: PathBuf,
+    /// Whether the spelling can only be a path the config itself wrote: `./a.ts`, or Jest's
+    /// `<rootDir>/a.js`. A plain `a/b.ts` may be a path, a module of a package
+    /// (`@testing-library/jest-dom/vitest`, `jest-extended/all`) or a preset's setup file
+    /// spelled from the root, so not finding it says nothing. Nor does not finding a path
+    /// through `node_modules` (`<rootDir>/node_modules/regenerator-runtime/runtime`): that
+    /// is a module of a dependency, which Jest completes and which may not be installed.
+    by_path: bool,
+    /// Whether the spelling is a `<rootDir>` path and the gate's rootDir is outside the
+    /// root ([`crate::Gate::root_dir_outside`]): `file` is then no file to open.
+    root_dir_outside: bool,
+}
+
+impl SetupPath {
+    /// Read one spelling of `gate`'s `setup_files`. `None` for a bare package name, which is
+    /// not a file the model reads.
+    ///
+    /// - A relative path joins the config's directory.
+    /// - An absolute path is taken as is.
+    /// - On a Jest gate, `<rootDir>` is the `rootDir` the config sets or, without one, the
+    ///   config's directory.
+    /// - A plain path with a directory in it resolves from the root, which is how a preset's
+    ///   setup files are spelled.
+    fn of(root: &Path, gate: &crate::Gate, spelling: &str) -> Option<Self> {
+        let config_dir = Path::new(&gate.source)
+            .parent()
+            .map_or_else(|| root.to_path_buf(), |dir| root.join(dir));
+        if spelling.starts_with('.') {
+            return Some(Self {
+                file: normalise(&config_dir.join(spelling)),
+                // `.config/setup.ts` starts with a dot and is a plain path.
+                by_path: (spelling.starts_with("./") || spelling.starts_with("../"))
+                    && !through_node_modules(spelling),
+                root_dir_outside: false,
+            });
+        }
+        if spelling.starts_with('/') {
+            return Some(Self {
+                file: PathBuf::from(spelling),
+                by_path: false,
+                root_dir_outside: false,
+            });
+        }
+        if gate.tool == GateTool::Jest {
+            if let Some(rest) = spelling.strip_prefix("<rootDir>") {
+                let base = gate
+                    .collection_root
+                    .as_deref()
+                    .map_or(config_dir, |dir| root.join(dir));
+                return Some(Self {
+                    file: normalise(&base.join(rest.trim_start_matches('/'))),
+                    by_path: !through_node_modules(rest),
+                    root_dir_outside: gate.root_dir_outside,
+                });
+            }
+        }
+        // A plain path. `<rootDir>/` means nothing on a gate that is not Jest's, and is
+        // dropped there.
+        let plain = spelling.trim_start_matches("<rootDir>/");
+        plain.contains('/').then(|| Self {
+            file: normalise(&root.join(plain)),
+            by_path: false,
+            root_dir_outside: false,
+        })
     }
-    if spelling.starts_with('/') {
-        return Some(PathBuf::from(spelling));
-    }
-    // `<rootDir>/…` (Jest) and a plain project-relative path both resolve from the root.
-    let trimmed = spelling.trim_start_matches("<rootDir>/");
-    if trimmed.contains('/') {
-        return Some(normalise(&root.join(trimmed)));
-    }
-    None
+}
+
+/// Whether `spelling` goes through a `node_modules` directory once its `.` and `..`
+/// segments are collapsed: `node_modules/../jest.setup` is the project's own file.
+fn through_node_modules(spelling: &str) -> bool {
+    normalise(Path::new(spelling))
+        .components()
+        .any(|component| component.as_os_str() == "node_modules")
 }
 
 /// Collapse `.` and `..` segments so a joined path names one file the reader can open.
@@ -614,7 +688,7 @@ fn object_sets_unhandled_error(expression: &Expression<'_>) -> bool {
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             return false;
         };
-        if key_name(&property.key).as_deref() != Some("onUnhandledRequest") {
+        if string_name(&property.key) != Some("onUnhandledRequest") {
             return false;
         }
         matches!(
@@ -674,15 +748,6 @@ fn call_is_console_spy(call: &CallExpression<'_>) -> bool {
     on_console && on_error_or_warn
 }
 
-/// A property key's plain name: a static identifier or a string literal.
-fn key_name(key: &PropertyKey<'_>) -> Option<String> {
-    match key {
-        PropertyKey::StaticIdentifier(id) => Some(id.name.as_str().to_owned()),
-        PropertyKey::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::scan;
@@ -697,6 +762,13 @@ mod tests {
         let s = signals("server.listen({ onUnhandledRequest: 'error' })\n");
         assert!(s.unhandled_request_error);
         assert!(s.server_listen);
+    }
+
+    #[test]
+    fn a_listen_getter_does_not_supply_a_literal_error_policy() {
+        let s = signals("server.listen({ get onUnhandledRequest() { return 'error' } })");
+        assert!(s.server_listen);
+        assert!(!s.unhandled_request_error);
     }
 
     #[test]

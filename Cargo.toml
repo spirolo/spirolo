@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 edition = "2021"
 # The oldest Rust that builds the locked dependencies: the oxc crates need 1.98. The platforms
 # workflow (.github/workflows/platforms.yml) builds with the version written here.
@@ -28,13 +28,13 @@ roxmltree = "0.21"
 insta = { version = "1", features = ["json"] }
 jsonc-parser = "0.34"
 lsp-server = "0.10"
-oxc_allocator = "0.159"
-oxc_ast = "0.159"
-oxc_ast_visit = "0.159"
-oxc_parser = "0.159"
+oxc_allocator = "0.162"
+oxc_ast = "0.162"
+oxc_ast_visit = "0.162"
+oxc_parser = "0.162"
 oxc_resolver = { version = "11", features = ["yarn_pnp"] }
-oxc_span = "0.159"
-oxc_syntax = "0.159"
+oxc_span = "0.162"
+oxc_syntax = "0.162"
 predicates = "3"
 # Property tests only, with `std` alone: no test runs its cases in a child process (`fork`,
 # `timeout`) or draws bit sets (`bit-set`).

@@ -43,6 +43,32 @@ Both formats use the same baseline-filtered findings and exit code as the other 
 formats. Choosing an output format does not change which rules run or gate the command.
 `spirolo list` retains its graph formats: human, JSON, SARIF and agent.
 
+## When files cannot be read
+
+A file Spirolo cannot read is left out of every rule: one the parser stops on, one written
+in a dialect or language it does not read (Flow, CoffeeScript), one that is not UTF-8 or
+cannot be opened. A file with an error the parser reads past keeps its facts and is not
+one of these. So that such a run is not taken for a clean one, the human report says so
+under its health line: how many files of how many, the first three with the reason and,
+when the parser gave one, the line, then a count of the rest.
+
+```
+! 2 of 40 files could not be read: nothing in them was checked
+  src/add.js:1 Flow is not supported
+  src/legacy/menu.js:14 Unexpected token
+```
+
+The agent view prints one row per such file before its findings, in the shape
+`spirolo list --agent` gives a diagnostic: `diagnostic`, severity, code, file, message.
+`--format json` carries the same facts in `diagnostics`.
+
+The warning is all that changes. The health score and the rule sections are computed
+from the files that were read, so they can move either way: the findings of an unread
+file are gone, and the files it tested can look untested. The exit code does not change:
+a run where no file could be read still exits 0. The markdown, SARIF and annotation
+formats do not carry the warning. A configuration or data file that cannot be read
+(`package.json`, `jest.config.json`) is not one of these files and is not listed.
+
 ## When module resolution cannot load
 
 A checkout before its install often has a `tsconfig.json` whose `extends` names a package

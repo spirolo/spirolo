@@ -128,6 +128,7 @@ pub fn render_check_human_with_options(
     let mut out = summary_line(model, elapsed);
     out.push('\n');
     write_health(&mut out, model, ran, findings, options);
+    crate::human::write_unread_warning(&mut out, model);
     crate::human::write_resolution_warning(&mut out, model);
 
     write_ordered_findings(&mut out, ran, findings, options);
@@ -241,16 +242,14 @@ fn write_hidden(out: &mut String, ran: &[Box<dyn Rule>], options: HumanOptions) 
 /// A config entry the run ignored is here because nothing else in the view says the run
 /// did not do what the config asked; a mutation record the reader skipped, because nothing
 /// else says the mutation rules saw less than the report holds; a mutant location out of
-/// range, because nothing else says the row is not where the report put it; a file above
-/// the size limit, because nothing else says the rules never saw its contents; a file nested
-/// too deep to parse, because nothing else says its tests and imports are missing.
-const RUN_NOTES: [&str; 6] = [
+/// range, because nothing else says the row is not where the report put it. A file above the
+/// size limit or nested too deep to parse is not here: it is a file the run could not read,
+/// and the warning under the health line ([`crate::human::write_unread_warning`]) names it.
+const RUN_NOTES: [&str; 4] = [
     "untested_hotspot_no_churn",
     "spirolorc_ignored",
     "mutation_record_unreadable",
     "mutation_location_out_of_range",
-    "file_too_large",
-    "nesting_too_deep",
 ];
 
 /// The [`RUN_NOTES`] lines and a module-resolution failure confined to nested configs
@@ -659,6 +658,7 @@ pub fn render_check_human_baselined_with_options(
     let mut out = summary_line(model, elapsed);
     out.push('\n');
     write_health(&mut out, model, ran, &diff.surfaced, options);
+    crate::human::write_unread_warning(&mut out, model);
     crate::human::write_resolution_warning(&mut out, model);
 
     write_ordered_findings(&mut out, ran, &diff.surfaced, options);
@@ -721,10 +721,12 @@ pub fn baselined_exit_code(diff: &Diff, fail_on_stale: bool) -> u8 {
 /// The agent `check` view: each finding as one tab-separated row, its explain under it.
 ///
 /// The row is the rule, its [rule status](rule_status), severity, location and message; the
-/// explain is indented on the next line. No summary, no `ok` rows, no decoration. An empty
-/// run renders empty.
-pub fn render_check_agent(findings: &[Finding]) -> String {
-    let mut out = String::new();
+/// explain is indented on the next line. No summary, no `ok` rows, no decoration. Before the
+/// findings comes one `diagnostic` row per file the run could not read
+/// ([`crate::human::agent_unread_rows`]), so a project that was not checked does not read as
+/// a clean one. A run that read every file and found nothing renders empty.
+pub fn render_check_agent(model: &Model, findings: &[Finding]) -> String {
+    let mut out = crate::human::agent_unread_rows(model);
     for finding in findings {
         let _ = writeln!(
             out,

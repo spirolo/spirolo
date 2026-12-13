@@ -300,7 +300,7 @@
       }
     },
     "oxcFiles": {
-      "count": 18,
+      "count": 19,
       "by": {
         "crates/spirolo-model/src/ci/node.rs": 1,
         "crates/spirolo-model/src/commands.rs": 1,
@@ -312,6 +312,7 @@
         "crates/spirolo-model/src/holders.rs": 1,
         "crates/spirolo-model/src/modules.rs": 1,
         "crates/spirolo-model/src/presets.rs": 1,
+        "crates/spirolo-model/src/property_key.rs": 1,
         "crates/spirolo-model/src/recognise.rs": 1,
         "crates/spirolo-model/src/resolve.rs": 1,
         "crates/spirolo-model/src/setup.rs": 1,
@@ -323,14 +324,15 @@
       }
     },
     "publicItems": {
-      "count": 119,
+      "count": 123,
       "by": {
         "crates/spirolo-model/src/ci.rs": 1,
         "crates/spirolo-model/src/ci/commands.rs": 1,
-        "crates/spirolo-model/src/config_reader.rs": 9,
+        "crates/spirolo-model/src/config_reader.rs": 10,
         "crates/spirolo-model/src/diagnostic.rs": 2,
-        "crates/spirolo-model/src/lib.rs": 16,
+        "crates/spirolo-model/src/lib.rs": 17,
         "crates/spirolo-model/src/paths.rs": 1,
+        "crates/spirolo-model/src/property_key.rs": 2,
         "crates/spirolo-model/src/reach.rs": 7,
         "crates/spirolo-model/src/recognise.rs": 2,
         "crates/spirolo-model/src/resolve.rs": 1,
@@ -340,12 +342,13 @@
       }
     },
     "restrictedItems": {
-      "count": 80,
+      "count": 82,
       "by": {
         "crates/spirolo-model/src/ci.rs": 2,
         "crates/spirolo-model/src/ci/commands.rs": 1,
         "crates/spirolo-model/src/ci/node.rs": 1,
         "crates/spirolo-model/src/commands.rs": 2,
+        "crates/spirolo-model/src/config_reader.rs": 1,
         "crates/spirolo-model/src/constants.rs": 5,
         "crates/spirolo-model/src/cypress.rs": 3,
         "crates/spirolo-model/src/extract.rs": 6,
@@ -357,6 +360,7 @@
         "crates/spirolo-model/src/pairing.rs": 1,
         "crates/spirolo-model/src/paths.rs": 1,
         "crates/spirolo-model/src/presets.rs": 1,
+        "crates/spirolo-model/src/property_key.rs": 1,
         "crates/spirolo-model/src/resolve.rs": 7,
         "crates/spirolo-model/src/scope.rs": 10,
         "crates/spirolo-model/src/setup.rs": 1,
@@ -437,10 +441,10 @@
       }
     },
     "restrictedItems": {
-      "count": 12,
+      "count": 15,
       "by": {
         "crates/spirolo-report/src/findings.rs": 7,
-        "crates/spirolo-report/src/human.rs": 2,
+        "crates/spirolo-report/src/human.rs": 5,
         "crates/spirolo-report/src/lib.rs": 1,
         "crates/spirolo-report/src/proposal.rs": 2
       }
