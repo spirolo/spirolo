@@ -52,6 +52,7 @@ const GATED = {
   'spirolo-inputs': ['crates/spirolo-inputs/'],
   'spirolo-model': ['crates/spirolo-model/src/config_reader.rs'],
   'spirolo-report': [
+    'crates/spirolo-report/src/findings.rs',
     'crates/spirolo-report/src/impact.rs',
     'crates/spirolo-report/src/sidebar.rs',
   ],
