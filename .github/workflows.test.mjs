@@ -281,6 +281,9 @@ test('the weekly mutation run measures every mutated crate, and fails when it me
   const excluded = readFileSync(new URL('../.cargo/mutants.toml', import.meta.url), 'utf8');
   const crates = readdirSync(new URL('../crates/', import.meta.url)).filter(crate => !excluded.includes(`crates/${crate}/**`));
   assert.deepEqual([...new Set(shardPlan().map(row => row.crate))], crates.sort());
+  // The binary's command bodies live in its library and are mutated; only the entry point is not.
+  assert.ok(excluded.includes('"crates/spirolo/src/main.rs"'));
+  assert.ok(!excluded.includes('"crates/spirolo/src/lib.rs"'));
   assert.ok(shardPlan('spirolo-model').length > 1, 'the largest crate is split');
 
   const baseline = mutants.steps.findIndex(step => step.run === 'cargo nextest run --workspace');

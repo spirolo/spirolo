@@ -1,8 +1,7 @@
-# cargo-mutants: skip the binary entry point, the library holding its command bodies, and
-# the bench harness.
+# cargo-mutants: skip the binary's entry point, which only calls `spirolo::run`, and the
+# bench harness. The command bodies, in the binary's library, are mutated.
 exclude_globs = [
     "crates/spirolo/src/main.rs",
-    "crates/spirolo/src/lib.rs",
     "crates/spirolo-bench/**",
 ]
 # Applies only to a run that measures a baseline, such as a local `cargo mutants`: each
