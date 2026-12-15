@@ -26,11 +26,12 @@ pub struct ChurnTable {
 /// `added<TAB>deleted<TAB>path`, or whose path git quoted and that does not decode, is a
 /// `churn_line_unreadable` diagnostic, and the lines around it still count.
 ///
-/// A log has no end marker, so a log cut short reads as a shorter log, with no diagnostic: a
-/// limit of the format. A cut at a line boundary leaves a valid log. A cut inside a line leaves
-/// a last line with no newline, which is read as it stands: `4<TAB>2<TAB>src/pr` counts toward
-/// the path `src/pr`. A missing final newline is not reported, since an editor may leave one
-/// off a file written by hand.
+/// A log has no end marker, so a log cut short reads as a shorter log and nothing says it was
+/// cut: a limit of the format. A cut at a line boundary leaves a valid log. A cut inside a line
+/// leaves a last line with no newline, which is read as it stands: `4<TAB>2<TAB>src/pr` counts
+/// toward the path `src/pr`, and `4<TAB>2` is a `churn_line_unreadable` diagnostic like any
+/// other line that is not a numstat line. A missing final newline is not reported, since an
+/// editor may leave one off a file written by hand.
 #[must_use]
 pub fn read_numstat(path: &str, bytes: &[u8]) -> ChurnTable {
     let text = String::from_utf8_lossy(bytes);
