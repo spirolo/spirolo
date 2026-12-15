@@ -95,6 +95,17 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             ));
             continue;
         };
+        if !matches!(file_result.status.as_str(), "passed" | "failed") {
+            diagnostics.push(record_unreadable(
+                context,
+                &format!(
+                    "file result {index} ({file}) has the status `{}`, neither `passed` nor \
+                     `failed`: whether it failed outside its tests is unknown, and its results \
+                     are recorded as written",
+                    file_result.status
+                ),
+            ));
+        }
         let failed_outside_tests = file_result.failed_outside_tests();
         if failed_outside_tests {
             // The file itself failed: one row with an empty title path records it, so a
