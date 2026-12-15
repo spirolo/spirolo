@@ -379,6 +379,34 @@ fn tighten_lowers_a_duplicate_test_count_to_the_current_run() {
     );
 }
 
+#[test]
+fn tighten_alone_edits_the_existing_baseline_and_never_raises_a_count() {
+    let root = three_findings("ratchet-tighten-rise");
+    spirolo().arg("ratchet").arg(&root).assert().success();
+
+    // A third weak test in `src/a.test.ts`: the file's count rises from 2 to 3.
+    write(
+        &root,
+        "src/a.test.ts",
+        "import { it, expect } from 'vitest'\n\
+         it('a one', () => { expect(widget()).toBeTruthy() })\n\
+         it('a two', () => { expect(widget()).toBeDefined() })\n\
+         it('a three', () => { expect(gadget()).toBeTruthy() })\n",
+    );
+    spirolo()
+        .args(["ratchet", "--tighten"])
+        .arg(&root)
+        .assert()
+        .success();
+
+    // `--tighten` lowers what the baseline holds; a fresh recording would hold 3.
+    let tightened: serde_json::Value = serde_json::from_str(&baseline_of(&root)).unwrap();
+    assert_eq!(
+        tightened["files"]["src/a.test.ts"]["weak-assertion"], 2,
+        "the risen count keeps its recorded value: {tightened}"
+    );
+}
+
 // -------------------------------------------------------------------------- byte-stable json
 
 #[test]
