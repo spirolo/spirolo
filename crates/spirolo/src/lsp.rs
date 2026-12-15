@@ -710,7 +710,8 @@ mod tests {
             }
         };
         assert_eq!(published.len(), 1, "{published:?}");
-        assert_eq!(published[0]["uri"], format!("{uri}/src/a.test.ts"));
+        let file = root.join("src/a.test.ts");
+        assert_eq!(published[0]["uri"], format!("file://{}", file.display()));
         let diagnostics = published[0]["diagnostics"].as_array().unwrap().len();
         assert!(diagnostics > 0, "{published:?}");
         assert_eq!(
