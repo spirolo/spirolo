@@ -220,21 +220,101 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{self, BufReader, ErrorKind, Read, Write};
+
+    use serde_json::{json, Value};
+
     use super::serve;
 
-    const INITIALIZE: &[u8] = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    const INITIALIZE: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n";
+
+    /// Serve `input` in process; return the exit code and every line written, parsed.
+    fn run(input: &[u8]) -> (u8, Vec<Value>) {
+        let mut output = Vec::new();
+        let code = serve(input, &mut output);
+        let lines = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        (code, lines)
+    }
+
+    /// A reader or a writer whose every call fails with this kind of error.
+    struct Fails(ErrorKind);
+
+    impl Read for Fails {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(self.0.into())
+        }
+    }
+
+    impl Write for Fails {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(self.0.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(self.0.into())
+        }
+    }
 
     #[test]
     fn initialize_is_answered_on_one_line() {
-        let mut input = INITIALIZE.to_vec();
-        input.push(b'\n');
         let mut output = Vec::new();
-        serve(&input[..], &mut output);
+        serve(INITIALIZE, &mut output);
         let text = String::from_utf8(output).unwrap();
         assert!(text.ends_with('\n'), "{text}");
         assert_eq!(text.matches('\n').count(), 1, "{text}");
-        let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let response: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(response["id"], 1);
         assert_eq!(response["result"]["serverInfo"]["name"], "spirolo");
+    }
+
+    #[test]
+    fn a_blank_line_is_ignored_and_the_next_request_answered() {
+        let (_, lines) = run(b" \t\r\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n");
+        assert_eq!(lines, [json!({"jsonrpc":"2.0", "id":2, "result":{}})]);
+    }
+
+    #[test]
+    fn a_line_that_is_not_utf8_gets_a_parse_error_and_the_next_request_answered() {
+        let (_, lines) =
+            run(b"{\"id\":\"\xff\"}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n");
+        assert_eq!(
+            lines,
+            [
+                json!({"jsonrpc":"2.0", "id":null, "error":{"code":-32700, "message":"Parse error"}}),
+                json!({"jsonrpc":"2.0", "id":3, "result":{}}),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_request_with_a_null_id_is_answered() {
+        let (_, lines) = run(b"{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}\n");
+        assert_eq!(lines, [json!({"jsonrpc":"2.0", "id":null, "result":{}})]);
+    }
+
+    #[test]
+    fn serve_returns_0_when_its_input_ends() {
+        let (code, lines) = run(b"{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"ping\"}\n");
+        assert_eq!((code, lines.len()), (0, 1));
+    }
+
+    #[test]
+    fn a_reader_that_fails_makes_serve_return_2() {
+        let code = serve(BufReader::new(Fails(ErrorKind::Other)), Vec::new());
+        assert_eq!(code, 2);
+    }
+
+    #[test]
+    fn a_writer_with_a_broken_pipe_makes_serve_return_0() {
+        assert_eq!(serve(INITIALIZE, Fails(ErrorKind::BrokenPipe)), 0);
+    }
+
+    #[test]
+    fn a_writer_that_fails_otherwise_makes_serve_return_2() {
+        assert_eq!(serve(INITIALIZE, Fails(ErrorKind::Other)), 2);
     }
 }
