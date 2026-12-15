@@ -192,7 +192,7 @@ test('a crate with a shard that did not finish measuring is shown incomplete, an
   const shards = (crate, count) => Object.fromEntries(
     Array.from({ length: count }, (_, shard) => [`mutants-${crate}-${shard}-of-${count}`, full]));
   const { status, stderr, summary } = totals('', {
-    ...shards('spirolo', 3), ...shards('spirolo-frameworks', 5), ...shards('spirolo-inputs', 2),
+    ...shards('spirolo', 4), ...shards('spirolo-frameworks', 5), ...shards('spirolo-inputs', 2),
     ...shards('spirolo-model', 19), ...shards('spirolo-report', 5), ...shards('spirolo-rules', 10),
     // Killed by the step timeout: cargo-mutants never wrote an end time, so its counts are partial.
     'mutants-spirolo-model-3-of-19': { ...full, end_time: null },
@@ -204,11 +204,11 @@ test('a crate with a shard that did not finish measuring is shown incomplete, an
     'mutants-spirolo-inputs-0-of-40': full,
   });
   const rows = summary.split('\n');
-  assert.ok(rows.includes('| spirolo | 3/3 | 300 | 120 | 150 | 30 | 0 |'), summary);
+  assert.ok(rows.includes('| spirolo | 4/4 | 400 | 160 | 200 | 40 | 0 |'), summary);
   assert.ok(rows.includes('| spirolo-model | 17/19 (incomplete) | 1700 | 680 | 850 | 170 | 0 |'), summary);
   assert.ok(rows.includes('| spirolo-rules | 9/10 (incomplete) | 900 | 360 | 450 | 90 | 0 |'), summary);
-  assert.ok(rows.includes('| **Total** | 41/44 (incomplete) | 4100 | 1640 | 2050 | 410 | 0 |'), summary);
-  const reason = 'Incomplete: 3 of 44 shards did not finish measuring, and their mutants are not counted.';
+  assert.ok(rows.includes('| **Total** | 42/45 (incomplete) | 4200 | 1680 | 2100 | 420 | 0 |'), summary);
+  const reason = 'Incomplete: 3 of 45 shards did not finish measuring, and their mutants are not counted.';
   assert.ok(summary.endsWith(`|\n\n${reason}\n`), summary);
   assert.equal(status, 1);
   assert.ok(stderr.includes(reason));
@@ -271,12 +271,12 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   const { status, summary } = totals('', Object.fromEntries(shardPlan().map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, full])), {
     survivors: {
       // In the binary crate lsp.rs is not gated.
-      'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
+      'mutants-spirolo-0-of-4': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
       'mutants-spirolo-model-0-of-19': { missed: ['crates/spirolo-model/src/lib.rs:12:5: delete ! in visible'] },
       'mutants-spirolo-rules-9-of-10': { timeout: ['crates/spirolo-rules/src/lib.rs:7:9: replace < with <= in limit'] },
     },
   });
-  assert.ok(summary.endsWith('| **Total** | 44/44 | 4400 | 3960 | 132 | 308 | 0 |\n'), summary);
+  assert.ok(summary.endsWith('| **Total** | 45/45 | 4500 | 4050 | 135 | 315 | 0 |\n'), summary);
   assert.equal(status, 0);
 });
 
@@ -284,9 +284,9 @@ test('in spirolo a survivor in the run ledger or the input readers fails the tot
   const binary = Object.fromEntries(shardPlan('spirolo').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
   const { status, summary } = totals('spirolo', binary, {
     survivors: {
-      'mutants-spirolo-0-of-3': { missed: ['crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching'] },
-      'mutants-spirolo-1-of-3': { missed: ['crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest'] },
-      'mutants-spirolo-2-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
+      'mutants-spirolo-0-of-4': { missed: ['crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching'] },
+      'mutants-spirolo-1-of-4': { missed: ['crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest'] },
+      'mutants-spirolo-2-of-4': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
     },
   });
   assert.ok(summary.endsWith([
@@ -391,7 +391,8 @@ test('a line of a list that gives no reason fails the totals, even when it match
 
 test('a list is read whole, so a line without a reason fails the totals with no survivor in the run', () => {
   const { status, summary } = totals('spirolo', {
-    'mutants-spirolo-0-of-3': finished, 'mutants-spirolo-1-of-3': finished, 'mutants-spirolo-2-of-3': finished,
+    'mutants-spirolo-0-of-4': finished, 'mutants-spirolo-1-of-4': finished, 'mutants-spirolo-2-of-4': finished,
+    'mutants-spirolo-3-of-4': finished,
   }, { accepted: { spirolo: 'crates/spirolo/src/mcp.rs: replace serve -> u8 with 0\n' } });
   assert.ok(summary.includes('\n- mutants/accepted/spirolo.txt line 1 gives no reason: `crates/spirolo/src/mcp.rs: replace serve -> u8 with 0`\n'), summary);
   assert.equal(status, 1);
@@ -399,9 +400,10 @@ test('a list is read whole, so a line without a reason fails the totals with no 
 
 test('an accepted survivor outside the gated scope, which a pull request may list, is not called stale', () => {
   const { status, summary } = totals('spirolo', {
-    'mutants-spirolo-0-of-3': finished, 'mutants-spirolo-1-of-3': finished, 'mutants-spirolo-2-of-3': finished,
+    'mutants-spirolo-0-of-4': finished, 'mutants-spirolo-1-of-4': finished, 'mutants-spirolo-2-of-4': finished,
+    'mutants-spirolo-3-of-4': finished,
   }, {
-    survivors: { 'mutants-spirolo-1-of-3': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] } },
+    survivors: { 'mutants-spirolo-1-of-4': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] } },
     accepted: { spirolo: 'crates/spirolo/src/lsp.rs: replace publish -> bool with true # equivalent: the client ignores the reply\n' },
   });
   assert.ok(!summary.includes('Stale'), summary);
@@ -501,8 +503,9 @@ test('each gated crate has a committed list, and every line of it gives a reason
 
 test('one survivor that is not accepted is named in the singular', () => {
   const { status, summary } = totals('spirolo', {
-    'mutants-spirolo-0-of-3': finished, 'mutants-spirolo-1-of-3': finished, 'mutants-spirolo-2-of-3': finished,
-  }, { survivors: { 'mutants-spirolo-2-of-3': { missed: ['crates/spirolo/src/mcp.rs:310:9: delete ! in serve'] } } });
+    'mutants-spirolo-0-of-4': finished, 'mutants-spirolo-1-of-4': finished, 'mutants-spirolo-2-of-4': finished,
+    'mutants-spirolo-3-of-4': finished,
+  }, { survivors: { 'mutants-spirolo-2-of-4': { missed: ['crates/spirolo/src/mcp.rs:310:9: delete ! in serve'] } } });
   assert.ok(summary.endsWith([
     '',
     'Not accepted: 1 survivor in the gated scope is not on its crate\'s list in mutants/accepted.',

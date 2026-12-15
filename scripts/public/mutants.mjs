@@ -28,8 +28,10 @@ import { fileURLToPath } from 'node:url';
 // minutes or 2.4% of the run in all, so fewer, larger shards would save almost nothing; what keeps the run out of the way of other jobs
 // is `max-parallel` in the workflow, not this table. Recount with
 // `cargo mutants --list --package <crate> | wc -l` (2026-11: 323, 558, 223, 2215, 569, 1201).
+// The binary was recounted on 2026-12-15, when its command bodies (src/lib.rs) stopped being
+// excluded from mutation: 440 mutants, so 4 shards.
 const SHARDS = {
-  spirolo: 3,
+  spirolo: 4,
   'spirolo-frameworks': 5,
   'spirolo-inputs': 2,
   'spirolo-model': 19,
