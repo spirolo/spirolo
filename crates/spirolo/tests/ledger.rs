@@ -669,12 +669,13 @@ fn check_reads_the_json_run_files_and_skips_other_files_beside_them() {
 }
 
 /// A run file cut short is one diagnostic naming it, and the run files beside it are still
-/// read. The cut file is written for this test.
+/// read. The cut file is written for this test. Its name sorts before every run id (32
+/// lowercase hex digits), so the good run file is read after it, not before.
 #[test]
 fn a_run_file_that_does_not_parse_is_a_diagnostic_and_the_others_are_read() {
     let root = project("read-back-unreadable");
     ingest_runs(&root, &[("aaa111", 1_790_848_800_000, "passed")]);
-    write(&root, ".spirolo/runs/cut.json", "{\n  \"version\": 1,\n");
+    write(&root, ".spirolo/runs/0-cut.json", "{\n  \"version\": 1,\n");
 
     let output = spirolo()
         .args(["flake", "--format", "json"])
@@ -694,7 +695,7 @@ fn a_run_file_that_does_not_parse_is_a_diagnostic_and_the_others_are_read() {
         diagnostics,
         [(
             &Value::from("run_file_unreadable"),
-            &Value::from(".spirolo/runs/cut.json")
+            &Value::from(".spirolo/runs/0-cut.json")
         )]
     );
     assert_eq!(view["runs"].as_array().unwrap().len(), 1);
