@@ -53,7 +53,10 @@ pub struct RunTables {
 /// `run_report_unreadable` diagnostic and no rows.
 /// Below that, each file result and each of its results is read on its own: one that does
 /// not fit the schema is not recorded, with one `run_record_unreadable` warning naming its
-/// index (and a result's file), and the rest is kept. A negative `duration` or `startTime`
+/// index (and a result's file), and the rest is kept. A file result without the `status`
+/// (`passed` or `failed`) or the `message` vitest writes on every file is one
+/// `run_record_unreadable` warning naming it: its results are kept as written, with no
+/// file-level row. A negative `duration` or `startTime`
 /// is one `run_time_unreadable` warning: the row is kept with no duration, or every row with
 /// no start, never 0.
 #[must_use]
@@ -95,6 +98,7 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             ));
             continue;
         };
+        // What the file result lacks of the shape vitest writes on every file: one warning.
         let mut unread = Vec::new();
         match file_result.status.as_deref() {
             Some("passed" | "failed") => {}
@@ -742,7 +746,10 @@ impl FileResult {
     /// failed only through its tests carries an empty message.
     fn failed_outside_tests(&self) -> bool {
         self.status.as_deref() == Some("failed")
-            && self.message.as_deref().is_some_and(|m| !m.is_empty())
+            && self
+                .message
+                .as_deref()
+                .is_some_and(|message| !message.is_empty())
     }
 }
 
