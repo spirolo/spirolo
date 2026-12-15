@@ -438,9 +438,14 @@ fn has_issue_url(text: &str) -> bool {
     })
 }
 
+/// The letters before the hyphen of words that have the shape of a ticket key but name a
+/// standard, an encoding, a hash, a language version or a compiler code (`UTF-8`), matched
+/// exactly: `UTFX-8` is still a ticket.
+const NOT_TICKETS: &[&str] = &["UTF", "TS", "ISO", "SHA", "ES", "RFC"];
+
 /// A ticket key: an upper-case tracker prefix, a hyphen, and a number (`JIRA-42`,
 /// `PROJ-1234`), the Jira/Linear convention. At least two upper-case letters so a lone word
-/// is not mistaken for a key.
+/// is not mistaken for a key, and a prefix in [`NOT_TICKETS`] is not one.
 fn has_ticket(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -454,7 +459,7 @@ fn has_ticket(text: &str) -> bool {
                 j += 1;
             }
             let letters = j - i;
-            if letters >= 2 && bytes.get(j) == Some(&b'-') {
+            if letters >= 2 && bytes.get(j) == Some(&b'-') && !NOT_TICKETS.contains(&&text[i..j]) {
                 let mut k = j + 1;
                 let digit_start = k;
                 while k < bytes.len() && bytes[k].is_ascii_digit() {
