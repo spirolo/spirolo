@@ -8,8 +8,8 @@
         "crates/spirolo/src/init.rs": 2,
         "crates/spirolo/src/inputs.rs": 7,
         "crates/spirolo/src/ledger.rs": 9,
+        "crates/spirolo/src/lib.rs": 3,
         "crates/spirolo/src/lsp.rs": 1,
-        "crates/spirolo/src/main.rs": 3,
         "crates/spirolo/src/rc.rs": 3,
         "crates/spirolo/src/resolution.rs": 2
       }
@@ -19,8 +19,10 @@
       "by": {}
     },
     "publicItems": {
-      "count": 0,
-      "by": {}
+      "count": 1,
+      "by": {
+        "crates/spirolo/src/lib.rs": 1
+      }
     },
     "restrictedItems": {
       "count": 37,
@@ -50,7 +52,7 @@
     "ruleNameLiterals": {
       "count": 6,
       "by": {
-        "crates/spirolo/src/main.rs": 2,
+        "crates/spirolo/src/lib.rs": 2,
         "crates/spirolo/src/resolution.rs": 4
       }
     },
@@ -67,9 +69,9 @@
       }
     },
     "mainLines": {
-      "count": 1127,
+      "count": 5,
       "by": {
-        "crates/spirolo/src/main.rs": 1127
+        "crates/spirolo/src/main.rs": 5
       }
     }
   },
