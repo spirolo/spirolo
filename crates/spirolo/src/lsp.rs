@@ -28,8 +28,8 @@ pub(crate) fn serve(all: bool) -> u8 {
     finish(connection, io_threads)
 }
 
-/// Serve one client over `connection` until `exit`: 0, or 2 when `initialize` fails or names
-/// no root.
+/// Serve one client over `connection` until `exit`: 0, or 2 when `initialize` fails or its root
+/// cannot be read.
 fn serve_over(connection: &Connection, all: bool) -> u8 {
     let capabilities = json!({
         "textDocumentSync": {"openClose": true, "change": 0, "save": {"includeText": false}},
