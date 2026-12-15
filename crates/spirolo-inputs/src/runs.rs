@@ -95,14 +95,19 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             ));
             continue;
         };
-        if !matches!(file_result.status.as_str(), "passed" | "failed") {
+        let status = match file_result.status.as_deref() {
+            Some("passed" | "failed") => None,
+            Some(status) => Some(format!(
+                "has the status `{status}`, neither `passed` nor `failed`"
+            )),
+            None => Some("has no `status`".to_owned()),
+        };
+        if let Some(status) = status {
             diagnostics.push(record_unreadable(
                 context,
                 &format!(
-                    "file result {index} ({file}) has the status `{}`, neither `passed` nor \
-                     `failed`: whether it failed outside its tests is unknown, and its results \
-                     are recorded as written",
-                    file_result.status
+                    "file result {index} ({file}) {status}: whether it failed outside its tests \
+                     is unknown, and its results are recorded as written"
                 ),
             ));
         }
@@ -720,7 +725,7 @@ struct VitestRoot {
 struct FileResult {
     name: String,
     #[serde(default)]
-    status: String,
+    status: Option<String>,
     #[serde(default)]
     message: String,
     assertion_results: Vec<Record<AssertionResult>>,
@@ -731,7 +736,7 @@ impl FileResult {
     /// gives it its own message when a hook threw or the module failed to load. A file that
     /// failed only through its tests carries an empty message.
     fn failed_outside_tests(&self) -> bool {
-        self.status == "failed" && !self.message.is_empty()
+        self.status.as_deref() == Some("failed") && !self.message.is_empty()
     }
 }
 
