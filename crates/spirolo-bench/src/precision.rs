@@ -318,7 +318,7 @@ pub fn wilson_interval(successes: u64, total: u64) -> Interval {
 /// reports at least 50, else 30, else all — the PRD's rule. The corpus adjudicators'
 /// `lib.mjs::sample` applies the same arithmetic, so the two sample the same set.
 #[must_use]
-pub fn sample(mut findings: Vec<ReportedFinding>) -> Vec<ReportedFinding> {
+pub(crate) fn sample(mut findings: Vec<ReportedFinding>) -> Vec<ReportedFinding> {
     findings.sort_by(|a, b| a.id.cmp(&b.id));
     let n = findings.len();
     let target = target_for(n);
@@ -495,7 +495,7 @@ fn count_in_stratum(
 /// A finding's place in a seeded draw: the 32-bit FNV-1a hash of `"<seed>:<id>"` in UTF-8.
 /// The adjudicators' `lib.mjs::seededRank` computes the same number, so both sides draw the
 /// same rows.
-pub fn seeded_rank(seed: u64, id: &str) -> u32 {
+pub(crate) fn seeded_rank(seed: u64, id: &str) -> u32 {
     format!("{seed}:{id}")
         .bytes()
         .fold(0x811c_9dc5_u32, |hash, byte| {
@@ -854,7 +854,7 @@ pub fn evaluate_entry_with_incident(
 }
 
 /// Join precision using an optional corpus-wide draw instead of the legacy entry sample.
-pub fn evaluate_with_draw(
+pub(crate) fn evaluate_with_draw(
     name: String,
     rules: &[String],
     reported: &[ReportedFinding],
@@ -1749,7 +1749,7 @@ fn format_ratio(value: Option<f64>) -> String {
 }
 
 /// A Wilson interval as `[0.744, 0.965]`, or `—` when there is no adjudicated proportion.
-pub fn format_interval(interval: Interval, has_data: bool) -> String {
+pub(crate) fn format_interval(interval: Interval, has_data: bool) -> String {
     if has_data {
         format!("[{:.3}, {:.3}]", interval.low, interval.high)
     } else {

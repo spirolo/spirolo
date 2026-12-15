@@ -66,7 +66,10 @@ pub const SCHEMA_VERSION: u32 = 2;
 /// `serde_json` fails on one is a `Serialize` implementation that errors, which none of
 /// the model's types has.
 pub fn to_json(model: &Model) -> String {
+    // Why neither can fail: the `# Panics` section above.
+    #[allow(clippy::expect_used)]
     let mut document = serde_json::to_value(model).expect("the model serializes infallibly");
+    #[allow(clippy::expect_used)]
     document
         .as_object_mut()
         .expect("a model serializes to a JSON object")
@@ -76,9 +79,7 @@ pub fn to_json(model: &Model) -> String {
         );
     canonicalise(&mut document);
 
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value re-serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// Sort every object's keys, at every depth, so the document is byte-identical whatever

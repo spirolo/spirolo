@@ -16,6 +16,7 @@ use spirolo_rules::{status, Family, Finding, Outcome, Rule, Severity, TestPath};
 
 use crate::baseline::Diff;
 use crate::human::summary_line;
+use crate::terminal::escape_controls;
 
 /// A tally of a run's findings for the closing line and the exit code.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -238,7 +239,18 @@ fn write_hidden(out: &mut String, ran: &[Box<dyn Rule>], options: HumanOptions) 
 /// The diagnostics that change how a reader should take the findings above, one ` note`
 /// line each after the closing line. Only these few: the model's other diagnostics are
 /// parse and config facts `list` already shows, and a run of thousands would bury the tally.
-const RUN_NOTES: [&str; 1] = ["untested_hotspot_no_churn"];
+/// A config entry the run ignored is here because nothing else in the view says the run
+/// did not do what the config asked; a mutation record the reader skipped, because nothing
+/// else says the mutation rules saw less than the report holds; a mutant location out of
+/// range, because nothing else says the row is not where the report put it. A file above the
+/// size limit or nested too deep to parse is not here: it is a file the run could not read,
+/// and the warning under the health line ([`crate::human::write_unread_warning`]) names it.
+const RUN_NOTES: [&str; 4] = [
+    "untested_hotspot_no_churn",
+    "spirolorc_ignored",
+    "mutation_record_unreadable",
+    "mutation_location_out_of_range",
+];
 
 /// The [`RUN_NOTES`] lines and a module-resolution failure confined to nested configs
 /// ([`crate::human::is_resolution_note`]), then one ` note` line per config severity override the run did
@@ -248,7 +260,7 @@ fn write_run_notes(out: &mut String, model: &Model, options: HumanOptions) {
         if RUN_NOTES.contains(&diagnostic.code.as_str())
             || crate::human::is_resolution_note(diagnostic)
         {
-            let _ = writeln!(out, " note   {}", diagnostic.message);
+            let _ = writeln!(out, " note   {}", escape_controls(&diagnostic.message));
         }
     }
     for rule in options.not_applied {
@@ -329,7 +341,7 @@ fn write_ordered_findings(
 
 /// The shared human/sidebar tier rank, from [`status::tier`]: proven, advisory, experimental,
 /// then the DROPPED and FAIL rules only `--all` shows.
-pub fn tier(rule: &str) -> u8 {
+pub(crate) fn tier(rule: &str) -> u8 {
     match status::tier(rule) {
         status::Tier::Proven => 0,
         status::Tier::Advisory => 1,
@@ -412,7 +424,7 @@ fn files_word(count: usize) -> String {
 
 /// The rule's status line without its `measured on` list: a header naming thirty corpus
 /// repositories buries the rows under it, and `spirolo explain <rule>` still prints the list.
-pub fn header_status(name: &str) -> String {
+pub(crate) fn header_status(name: &str) -> String {
     let mut status = status::status(name).clone();
     status.measured_on.clear();
     status.line()
@@ -435,7 +447,7 @@ fn write_actions(out: &mut String, name: &str, rows: &[&Finding]) {
 }
 
 /// Group findings by file, sharing the human view's score and path order with the sidebar.
-pub fn ordered_files<'a>(
+pub(crate) fn ordered_files<'a>(
     block: &[&'a Finding],
     ranked: bool,
 ) -> Vec<(&'a String, Vec<&'a Finding>)> {
@@ -474,7 +486,7 @@ fn write_files(out: &mut String, block: &[&Finding], options: HumanOptions) {
             } else {
                 file.as_str()
             };
-            let _ = writeln!(out, "  {path} ({})", rows.len());
+            let _ = writeln!(out, "  {} ({})", escape_controls(path), rows.len());
             for finding in rows.iter().take(row_limit) {
                 write_finding_human(out, finding, true);
             }
@@ -503,23 +515,25 @@ fn write_finding_human(out: &mut String, finding: &Finding, nested: bool) {
     let (indent, location) = if nested {
         ("    ", format!(":{}", finding.location.line))
     } else {
-        ("  ", location(finding))
+        ("  ", escape_controls(&location(finding)).into_owned())
     };
     let _ = writeln!(
         out,
         "{indent}{location} {}{}{}",
-        finding
-            .message
-            .strip_prefix(&format!("{} ", finding.location.file))
-            .unwrap_or(&finding.message),
-        duplicate_locations(finding),
+        escape_controls(
+            finding
+                .message
+                .strip_prefix(&format!("{} ", finding.location.file))
+                .unwrap_or(&finding.message)
+        ),
+        escape_controls(&duplicate_locations(finding)),
         undecided_mark(finding)
     );
     if let Some(proposal) = &finding.proposal {
         let _ = writeln!(
             out,
             "{indent}  → {}",
-            crate::proposal::proposal_line(proposal)
+            escape_controls(&crate::proposal::proposal_line(proposal))
         );
     }
 }
@@ -669,7 +683,10 @@ pub fn render_check_human_baselined_with_options(
         let _ = writeln!(
             out,
             " prune  {} {} fell {}→{}; run `spirolo ratchet --prune` to drop it",
-            fallen.file, fallen.rule, fallen.was, fallen.now
+            escape_controls(&fallen.file),
+            escape_controls(&fallen.rule),
+            fallen.was,
+            fallen.now
         );
     }
     if diff.is_stale() {
@@ -717,15 +734,15 @@ pub fn render_check_agent(model: &Model, findings: &[Finding]) -> String {
             finding.rule,
             rule_status(finding.rule),
             finding.severity.name(),
-            location(finding),
-            finding.message,
+            escape_controls(&location(finding)),
+            escape_controls(&finding.message),
         );
-        let _ = writeln!(out, "\texplain\t{}", finding.explain);
+        let _ = writeln!(out, "\texplain\t{}", escape_controls(&finding.explain));
         if let Some(proposal) = &finding.proposal {
             let _ = writeln!(
                 out,
                 "\tproposal\t{}",
-                crate::proposal::proposal_line(proposal)
+                escape_controls(&crate::proposal::proposal_line(proposal))
             );
         }
     }
@@ -738,7 +755,10 @@ pub fn render_check_agent(model: &Model, findings: &[Finding]) -> String {
 /// sorted at every depth like the base document, so two runs over the same tree are
 /// byte-equal.
 pub fn to_check_json(model: &Model, findings: &[Finding]) -> String {
+    // Why neither can fail: the `# Panics` section of `crate::to_json`, which reads the same model.
+    #[allow(clippy::expect_used)]
     let mut document = serde_json::to_value(model).expect("the model serializes infallibly");
+    #[allow(clippy::expect_used)]
     let object = document
         .as_object_mut()
         .expect("a model serializes to a JSON object");
@@ -746,15 +766,13 @@ pub fn to_check_json(model: &Model, findings: &[Finding]) -> String {
     object.insert("findings".to_owned(), json!(findings_json(findings)));
     crate::canonicalise(&mut document);
 
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value re-serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// A finding's title path as `{suite_path, title}`, the two fields `spirolo list` gives the
 /// test case, so a consumer joins the two on the same names. The SARIF surface puts the
 /// same object in the result's properties.
-pub fn test_json(test: &TestPath) -> serde_json::Value {
+pub(crate) fn test_json(test: &TestPath) -> serde_json::Value {
     json!({ "suite_path": test.suite_path, "title": test.title })
 }
 
@@ -764,7 +782,7 @@ fn findings_json(findings: &[Finding]) -> Vec<serde_json::Value> {
 }
 
 /// One finding's object in the `findings` array; `explain` prints the same object.
-pub fn finding_json(finding: &Finding) -> serde_json::Value {
+pub(crate) fn finding_json(finding: &Finding) -> serde_json::Value {
     let mut object = json!({
         "rule": finding.rule,
         "rule_status": rule_status(finding.rule),
@@ -789,6 +807,8 @@ pub fn finding_json(finding: &Finding) -> serde_json::Value {
     });
     // Only on a finding anchored at a test: the key is absent, not null, elsewhere.
     if let Some(test) = &finding.test {
+        // `object` is the object literal above.
+        #[allow(clippy::expect_used)]
         object
             .as_object_mut()
             .expect("a finding serializes to a JSON object")
@@ -797,6 +817,8 @@ pub fn finding_json(finding: &Finding) -> serde_json::Value {
     // Only under `--propose`: the field is absent when the finding carries none, so a
     // consumer that did not ask for proposals never sees the key.
     if let Some(proposal) = &finding.proposal {
+        // `object` is the object literal above.
+        #[allow(clippy::expect_used)]
         object
             .as_object_mut()
             .expect("a finding serializes to a JSON object")
@@ -810,7 +832,7 @@ pub fn finding_json(finding: &Finding) -> serde_json::Value {
 
 /// The rule's verdict token in the status table (`PASS`, `UNADJUDICATED`, … `DROPPED`), the
 /// `rule_status` every machine format carries beside a finding's rule.
-pub fn rule_status(rule: &str) -> &'static str {
+pub(crate) fn rule_status(rule: &str) -> &'static str {
     status::status(rule).verdict.name()
 }
 
@@ -825,7 +847,7 @@ fn location(finding: &Finding) -> String {
 }
 
 /// The JSON token for an outcome.
-pub const fn outcome_token(outcome: Outcome) -> &'static str {
+pub(crate) const fn outcome_token(outcome: Outcome) -> &'static str {
     match outcome {
         Outcome::Finding => "finding",
         Outcome::CouldNotDecide => "could_not_decide",

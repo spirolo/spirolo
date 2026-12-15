@@ -1,13 +1,16 @@
 //! `spirolo list` end to end: what a user (and an agent) gets from the binary itself.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::PathBuf;
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 // Config and two unmodified tests from the dev corpus's NextChat pin (truth.json).
 // Jest injects their globals; neither test imports @jest/globals.

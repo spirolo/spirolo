@@ -12,6 +12,9 @@
 // `criterion_group!`/`criterion_main!` expand to undocumented public items; a bench target
 // has no public API to document, so silence `missing_docs` for this file alone.
 #![allow(missing_docs)]
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
 

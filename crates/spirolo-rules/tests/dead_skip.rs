@@ -107,6 +107,18 @@ fn evidence<'a>(finding: &'a Finding, key: &str) -> &'a str {
         .map_or("", |e| e.value.as_str())
 }
 
+/// An unconditional `skip` whose only text beside it is `comment`, the comment line just
+/// above the definition.
+fn skipped_beside(comment: &str) -> Model {
+    let mut skip = skip(SkipKind::Skip, None);
+    skip.comments = vec![comment.to_owned()];
+    model(vec![test_case(
+        "a.test.ts",
+        Some("reads the file"),
+        Some(skip),
+    )])
+}
+
 #[test]
 fn an_unconditional_skip_with_no_issue_is_a_finding() {
     let m = model(vec![test_case(
@@ -180,6 +192,82 @@ fn a_bare_word_that_is_not_a_ticket_does_not_count_as_a_reference() {
         Some(skip(SkipKind::Skip, None)),
     )]);
     assert_eq!(findings(&m).len(), 1, "no #123, no KEY-123, no URL");
+}
+
+#[test]
+fn one_capital_letter_and_a_number_is_not_a_ticket() {
+    // A key needs two letters before the hyphen, wherever it sits in the text.
+    let m = skipped_beside("fails on step X-2");
+    assert_eq!(findings(&m).len(), 1, "X-2 is not a ticket");
+}
+
+#[test]
+fn an_encoding_name_in_a_comment_is_not_a_ticket() {
+    // `UTF-8` has the shape of a ticket key, but it names an encoding.
+    let m = skipped_beside("eslint-disable-next-line jest/no-disabled-tests -- UTF-8 only");
+    assert_eq!(findings(&m).len(), 1, "UTF-8 is not a ticket");
+    assert_eq!(evidence(&listed(&m)[0], "tracked"), "no");
+}
+
+#[test]
+fn a_compiler_code_in_a_comment_is_not_a_ticket() {
+    let m = skipped_beside("@ts-expect-error TS-2345 wrong argument");
+    assert_eq!(findings(&m).len(), 1, "TS-2345 is a TypeScript error code");
+}
+
+#[test]
+fn a_standard_number_in_a_comment_is_not_a_ticket() {
+    let m = skipped_beside("dates as ISO-8601 strings");
+    assert_eq!(findings(&m).len(), 1, "ISO-8601 is a standard");
+}
+
+#[test]
+fn a_hash_name_in_a_comment_is_not_a_ticket() {
+    let m = skipped_beside("digest differs from SHA-256 on this platform");
+    assert_eq!(findings(&m).len(), 1, "SHA-256 is a hash");
+}
+
+#[test]
+fn a_language_version_in_a_comment_is_not_a_ticket() {
+    let m = skipped_beside("needs ES-2022 class fields");
+    assert_eq!(findings(&m).len(), 1, "ES-2022 is a language version");
+}
+
+#[test]
+fn a_request_for_comments_in_a_comment_is_not_a_ticket() {
+    let m = skipped_beside("MUST as in RFC-2119 is not enforced yet");
+    assert_eq!(findings(&m).len(), 1, "RFC-2119 is a standard");
+}
+
+#[test]
+fn a_ticket_after_a_word_that_is_not_one_still_links_the_skip() {
+    let m = skipped_beside("UTF-8 only, see PROJ-12");
+    assert!(findings(&m).is_empty(), "PROJ-12 links the skip");
+}
+
+#[test]
+fn a_tracker_prefix_that_only_starts_like_a_standard_is_a_ticket() {
+    // The list is matched on the whole prefix: `TSK` is not `TS`, `ESD` is not `ES`.
+    for key in ["TSK-7", "ESD-31"] {
+        let m = skipped_beside(&format!("blocked by {key}"));
+        assert!(findings(&m).is_empty(), "{key} links the skip");
+    }
+}
+
+#[test]
+fn a_two_letter_tracker_prefix_is_a_ticket() {
+    // Two letters are enough: only the listed ones (`TS`, `ES`) are not a tracker.
+    let m = skipped_beside("blocked by QA-12");
+    assert!(findings(&m).is_empty(), "QA-12 links the skip");
+}
+
+#[test]
+fn a_tracker_prefix_that_only_ends_like_a_standard_is_a_ticket() {
+    // `SALES` is not `ES`, `OPTS` is not `TS`.
+    for key in ["SALES-12", "OPTS-9"] {
+        let m = skipped_beside(&format!("blocked by {key}"));
+        assert!(findings(&m).is_empty(), "{key} links the skip");
+    }
 }
 
 #[test]

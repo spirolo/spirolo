@@ -17,7 +17,7 @@ use oxc_ast::ast::{
 use spirolo_model::Each;
 
 /// A table whose size could not be read and that names no binding.
-pub const EMPTY_EACH: Each = Each {
+pub(crate) const EMPTY_EACH: Each = Each {
     cases: None,
     params: None,
     source: None,
@@ -30,7 +30,7 @@ pub const EMPTY_EACH: Each = Each {
 /// case per property (`Object.keys` / `values` / `entries` of it enumerate the same);
 /// `.map(…)` keeps a length. A spread inside a literal, a `.filter`, or any other call
 /// leaves the size open.
-pub fn table_of(expr: &Expression<'_>) -> Each {
+pub(crate) fn table_of(expr: &Expression<'_>) -> Each {
     match expr.get_inner_expression() {
         Expression::ArrayExpression(array) => {
             if array
@@ -104,7 +104,7 @@ fn enumerated_by<'a>(call: &'a CallExpression<'a>) -> Option<&'a Expression<'a>>
 }
 
 /// The table a `.each` / `.for` argument denotes.
-pub fn each_from_argument(argument: &Argument<'_>) -> Each {
+pub(crate) fn each_from_argument(argument: &Argument<'_>) -> Each {
     argument.as_expression().map_or(EMPTY_EACH, table_of)
 }
 
@@ -124,7 +124,7 @@ fn dotted_path(expr: &Expression<'_>) -> Option<String> {
 /// from a local name is counted on the spot and a definition inside a loop knows how many
 /// times it runs.
 #[derive(Default)]
-pub struct Tables {
+pub(crate) struct Tables {
     /// Local `const NAME = <table>` bindings, by name, with their size or source.
     bindings: HashMap<String, Each>,
     /// The enclosing `for…of` / `forEach` loops, outermost first.
@@ -137,7 +137,7 @@ pub struct Tables {
 
 impl Tables {
     /// Remember `const NAME = …` when its initializer is a table or names one.
-    pub fn register(&mut self, declarator: &VariableDeclarator<'_>) {
+    pub(crate) fn register(&mut self, declarator: &VariableDeclarator<'_>) {
         let (Some(init), BindingPattern::BindingIdentifier(binding)) =
             (&declarator.init, &declarator.id)
         else {
@@ -151,7 +151,7 @@ impl Tables {
     }
 
     /// Replace a table that names a binding this walk has seen with that binding's table.
-    pub fn localise(&self, table: Each) -> Each {
+    pub(crate) fn localise(&self, table: Each) -> Each {
         if table.cases.is_some() {
             return table;
         }
@@ -164,35 +164,35 @@ impl Tables {
     }
 
     /// Enter a loop over `iterable` (`for (const x of iterable)`, `iterable.forEach(…)`).
-    pub fn enter_loop(&mut self, iterable: &Expression<'_>) {
+    pub(crate) fn enter_loop(&mut self, iterable: &Expression<'_>) {
         let table = self.localise(table_of(iterable));
         self.loops.push(table);
     }
 
     /// Leave the innermost loop.
-    pub fn leave_loop(&mut self) {
+    pub(crate) fn leave_loop(&mut self) {
         self.loops.pop();
     }
 
     /// The loops opened since the enclosing suite, outermost first, for a row defined here.
-    pub fn loops(&self) -> Vec<Each> {
+    pub(crate) fn loops(&self) -> Vec<Each> {
         let since = self.marks.last().copied().unwrap_or(0);
         self.loops[since..].to_vec()
     }
 
     /// Enter a suite: the loops open now belong to it, not to the rows inside it.
-    pub fn enter_suite(&mut self) {
+    pub(crate) fn enter_suite(&mut self) {
         self.marks.push(self.loops.len());
     }
 
     /// Leave the innermost suite.
-    pub fn leave_suite(&mut self) {
+    pub(crate) fn leave_suite(&mut self) {
         self.marks.pop();
     }
 }
 
 /// The receiver of an `xs.forEach(fn)` call, when the call is one.
-pub fn for_each_receiver<'a>(call: &'a CallExpression<'a>) -> Option<&'a Expression<'a>> {
+pub(crate) fn for_each_receiver<'a>(call: &'a CallExpression<'a>) -> Option<&'a Expression<'a>> {
     let Expression::StaticMemberExpression(member) = call.callee.get_inner_expression() else {
         return None;
     };

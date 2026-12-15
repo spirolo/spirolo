@@ -6,6 +6,10 @@
 //! The report crate on hand-built findings, the seam closest to the writer, so the shape is
 //! proven without a whole binary run. The binary fixtures (seam 2) prove the same end to end.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::time::Duration;
 
 use spirolo_model::Model;
@@ -196,4 +200,28 @@ fn without_a_proposal_the_json_finding_has_no_proposal_key() {
         "the field is absent when the finding carries no proposal: {}",
         doc["findings"][0]
     );
+}
+
+#[test]
+fn a_proposal_naming_a_title_with_control_characters_prints_them_as_visible_escapes() {
+    let findings = [finding(
+        "duplicate-test",
+        Some(Proposal::Merge {
+            from: "a\u{1b}[31m\t\u{202e} (src/a.test.ts:4)".to_owned(),
+            into: "b (src/a.test.ts:9)".to_owned(),
+        }),
+    )];
+    let human = spirolo_report::render_check_human(
+        &Model::default(),
+        Duration::from_millis(1),
+        &ran(),
+        &findings,
+    );
+    let agent = spirolo_report::render_check_agent(&Model::default(), &findings);
+    for view in [human, agent] {
+        assert!(
+            view.contains("merge a\\u{1b}[31m\\u{9}\\u{202e} (src/a.test.ts:4) into b"),
+            "no escaped proposal in:\n{view}"
+        );
+    }
 }

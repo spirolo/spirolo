@@ -93,7 +93,7 @@ use crate::{
 
 /// The flake mechanisms and guards one file writes, in span order.
 #[derive(Debug, Default)]
-pub struct FlakeFacts {
+pub(crate) struct FlakeFacts {
     /// Every mechanism written in the file.
     pub sites: Vec<FlakeSite>,
     /// Every call that neutralises one where it is in scope.
@@ -105,7 +105,7 @@ pub struct FlakeFacts {
 }
 
 /// Walk `program` and collect its flake sites and guards.
-pub fn collect(path: &str, source: &str, program: &Program<'_>) -> FlakeFacts {
+pub(crate) fn collect(path: &str, source: &str, program: &Program<'_>) -> FlakeFacts {
     let mut collector = Collector {
         path,
         source,
@@ -1621,7 +1621,7 @@ fn fs_function<'e>(callee: &'e Expression<'_>) -> &'e str {
 }
 
 /// The hook `callee` registers, bare or as a member (`test.beforeEach`).
-pub fn hook_of(callee: &Expression<'_>) -> Option<Hook> {
+pub(crate) fn hook_of(callee: &Expression<'_>) -> Option<Hook> {
     let name = match callee.get_inner_expression() {
         Expression::Identifier(id) => id.name.as_str(),
         Expression::StaticMemberExpression(member) => member.property.name.as_str(),
@@ -1878,7 +1878,7 @@ fn is_calendar_field(call: &CallExpression<'_>) -> bool {
 }
 
 /// The source between `start` and `end`, cut at the first line break and at 60 characters.
-pub fn shorten(source: &str, start: u32, end: u32) -> String {
+pub(crate) fn shorten(source: &str, start: u32, end: u32) -> String {
     let text = source.get(start as usize..end as usize).unwrap_or_default();
     let line = text.lines().next().unwrap_or_default();
     let mut short: String = line.chars().take(60).collect();

@@ -6,6 +6,10 @@
 //! `orphan-test` is INSUFFICIENT at 2/0 (experimental). [`advisory`] lifts `fail-closed-setup`
 //! to 19/0, its advisory-tier numbers in the dogfood table, in a table built here.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 #[path = "../../spirolo-rules/tests/support/status.rs"]
 mod status_fixture;
 

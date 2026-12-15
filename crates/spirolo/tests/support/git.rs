@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const REPOSITORY_ENV: &[&str] = &[
+pub(crate) const REPOSITORY_ENV: &[&str] = &[
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -26,14 +26,14 @@ pub const REPOSITORY_ENV: &[&str] = &[
     "GIT_QUARANTINE_PATH",
 ];
 
-pub fn command(root: &Path) -> Command {
+pub(crate) fn command(root: &Path) -> Command {
     let mut command = Command::new("git");
     command.current_dir(root);
     remove_repository_env(&mut command);
     command
 }
 
-pub fn remove_repository_env(command: &mut Command) {
+pub(crate) fn remove_repository_env(command: &mut Command) {
     // Hooks export repository overrides; current_dir (or git -C) does not defeat them.
     for name in REPOSITORY_ENV {
         command.env_remove(name);
@@ -64,7 +64,7 @@ fn repository_bytes(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// Run an actual fixture test with each hook override and with all of them together.
-pub fn assert_hook_safe(test_name: &str) {
+pub(crate) fn assert_hook_safe(test_name: &str) {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sentinel-{test_name}"));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();

@@ -42,6 +42,9 @@ borrows a pass or failure from an unlabelled one.
 Infrastructure failures can also look like test failures. The rule establishes
 what the supplied reports say, not the cause of the change. No history means no
 finding, not evidence that the suite is stable.
+In a JUnit report, the tests a `describe`'s `beforeAll` stopped count as failed. A
+Vitest JSON report records them exactly like a test skipped on purpose, so there they
+stay skipped and are not evidence.
 
 ## Status and evidence
 

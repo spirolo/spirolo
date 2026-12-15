@@ -58,6 +58,21 @@ test('every crate carries the minimum Rust version the workspace states', () => 
   }
 });
 
+test('the shipped binaries unwind a panic, so a server fails one request and lives on', () => {
+  // Under `panic = "abort"`, `catch_unwind` in `spirolo mcp` and `spirolo lsp` catches nothing:
+  // every test still passes (tests build the dev profile, which unwinds) while a released
+  // server dies on the first panic. The release workflow builds the archives with
+  // `cargo build --release` (.github/workflows.test.mjs pins it); `dist` inherits release.
+  const sections = Object.fromEntries(
+    readFileSync('Cargo.toml', 'utf8')
+      .split(/^(?=\[)/m)
+      .map((section) => [section.slice(0, section.indexOf(']') + 1), section]),
+  );
+  assert.match(sections['[profile.release]'], /^panic = "unwind"$/m);
+  assert.match(sections['[profile.dist]'], /^inherits = "release"$/m);
+  assert.doesNotMatch(sections['[profile.dist]'], /^panic\b/m);
+});
+
 test('a version bump without cargo update --workspace is named crate by crate', () => {
   const lock = readFileSync('Cargo.lock', 'utf8');
   const version = workspaceVersion('.');

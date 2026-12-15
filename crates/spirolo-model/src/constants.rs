@@ -59,7 +59,7 @@ struct RawConstant {
 }
 
 /// A `import { imported as local } from "specifier"` binding.
-pub struct Binding {
+pub(crate) struct Binding {
     /// The name the importing module uses.
     pub local: String,
     /// The name in the exporting module (`default` for a default import).
@@ -69,7 +69,7 @@ pub struct Binding {
 }
 
 /// A `export { imported as exported } from "specifier"` re-export.
-pub struct Reexport {
+pub(crate) struct Reexport {
     /// The name this module re-exports under.
     pub exported: String,
     /// The name in the module the specifier names.
@@ -81,7 +81,7 @@ pub struct Reexport {
 /// Everything one file contributes to the whole-project fold: its constants and the
 /// binding maps a reference might resolve through.
 #[derive(Default)]
-pub struct FoldFacts {
+pub(crate) struct FoldFacts {
     /// Module-level string `const` bindings.
     constants: Vec<RawConstant>,
     /// Module-level countable `const` bindings (arrays, objects), for the tables a
@@ -100,7 +100,7 @@ pub struct FoldFacts {
 /// `source` is used only to turn byte offsets into line and column, matching the
 /// coordinates the parser's other rows carry. Only the top level is scanned: a `const`
 /// inside a function is not a module constant.
-pub fn collect(source: &str, program: &Program<'_>) -> FoldFacts {
+pub(crate) fn collect(source: &str, program: &Program<'_>) -> FoldFacts {
     let mut facts = FoldFacts {
         sizes: crate::sizes::collect(program),
         ..FoldFacts::default()
@@ -283,7 +283,7 @@ fn env_read(expr: &Expression<'_>) -> Option<String> {
 /// Runs after resolution, so a module's `specifier → resolved path` map is available to
 /// turn an import into the file that exports the name. `facts` is keyed by the same
 /// repo-relative path the modules carry.
-pub fn fold(model: &mut Model, facts: &HashMap<String, FoldFacts>) {
+pub(crate) fn fold(model: &mut Model, facts: &HashMap<String, FoldFacts>) {
     // A module's specifier → resolved-path map, read once so the fold below borrows only
     // owned data and can write module.constants without aliasing the model.
     let specifiers: HashMap<&str, HashMap<&str, &str>> = model

@@ -7,6 +7,10 @@
 //! the `Module` imports by hand and read the findings out. The binary fixture (Seam 2) proves
 //! the same rule end to end through `spirolo hygiene --rule orphan-test`.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use spirolo_model::{Import, ImportKind, Model, Module, Span, TestCase, TestKind, Uncollected};
 use spirolo_rules::{Config, Finding, OrphanTest, Outcome, Proposal, Rule, Severity};
 

@@ -29,6 +29,34 @@ wildcards = "deny"
 # Unpublished path dependencies inside this workspace carry no version; that is a
 # wildcard by cargo-deny's reckoning and harmless here, since publish = false.
 allow-wildcard-paths = true
+# Spirolo reads a project on disk and makes no network request. A crate that opens sockets,
+# speaks TLS or runs an async runtime has no use here, and its arrival, even as a
+# transitive dependency, would mean a code path that reaches the network: fail the build
+# and decide it in review rather than find it later.
+deny = [
+  # async runtimes and their reactors
+  { crate = "tokio", reason = "async runtime: Spirolo makes no network request" },
+  { crate = "async-std", reason = "async runtime: Spirolo makes no network request" },
+  { crate = "smol", reason = "async runtime: Spirolo makes no network request" },
+  { crate = "async-io", reason = "async reactor: Spirolo makes no network request" },
+  { crate = "mio", reason = "non-blocking socket I/O: Spirolo makes no network request" },
+  { crate = "socket2", reason = "socket API: Spirolo makes no network request" },
+  # HTTP and WebSocket clients and servers
+  { crate = "hyper", reason = "HTTP: Spirolo makes no network request" },
+  { crate = "h2", reason = "HTTP/2: Spirolo makes no network request" },
+  { crate = "reqwest", reason = "HTTP client: Spirolo makes no network request" },
+  { crate = "ureq", reason = "HTTP client: Spirolo makes no network request" },
+  { crate = "isahc", reason = "HTTP client: Spirolo makes no network request" },
+  { crate = "attohttpc", reason = "HTTP client: Spirolo makes no network request" },
+  { crate = "curl", reason = "HTTP client: Spirolo makes no network request" },
+  { crate = "surf", reason = "HTTP client: Spirolo makes no network request" },
+  { crate = "tungstenite", reason = "WebSocket: Spirolo makes no network request" },
+  # TLS
+  { crate = "rustls", reason = "TLS: Spirolo makes no network request" },
+  { crate = "native-tls", reason = "TLS: Spirolo makes no network request" },
+  { crate = "openssl", reason = "TLS: Spirolo makes no network request" },
+  { crate = "openssl-sys", reason = "TLS: Spirolo makes no network request" },
+]
 
 [sources]
 unknown-registry = "deny"

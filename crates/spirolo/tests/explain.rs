@@ -6,9 +6,12 @@
 //! rule's status and the finding's editor severity, looked up before the baseline filter.
 //! An unknown id is exit 2 with a message on stderr.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use spirolo_rules::status::{RuleStatus, Verdict};
 
 #[allow(dead_code)]
@@ -18,9 +21,9 @@ mod status_support;
 #[path = "support/policy.rs"]
 mod policy_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// Run `spirolo explain` with `args`; return its stdout, asserting the exit code, and that a
 /// second run is byte-equal to the first.

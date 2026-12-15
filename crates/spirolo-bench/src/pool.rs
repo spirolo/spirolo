@@ -93,6 +93,8 @@ fn pooled_flakes(entries: &[&PoolEntry]) -> Vec<(String, ReportedFinding)> {
         let pools: Vec<_> = order
             .into_iter()
             .map(|name| {
+                // `order` holds each key of `members` once: `first`, then every name not in it.
+                #[allow(clippy::expect_used)]
                 let mut pool = members.remove(&name).expect("kind member");
                 pool.sort_by(|a, b| {
                     crate::precision::seeded_rank(203, &a.id)

@@ -11,7 +11,7 @@ use oxc_ast::AstType;
 
 /// The frozen code for one node kind.
 #[allow(clippy::too_many_lines)]
-pub const fn code(kind: AstType) -> u8 {
+pub(crate) const fn code(kind: AstType) -> u8 {
     match kind {
         AstType::Program => 0,
         AstType::IdentifierName => 1,

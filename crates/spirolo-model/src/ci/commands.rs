@@ -6,7 +6,7 @@ use crate::manifest::Manifest;
 use crate::{Gate, GateTool};
 
 /// Keep the original CI commands and append commands reached through package scripts.
-pub fn expand_steps(root: &std::path::Path, manifests: &[Manifest], gates: &mut [Gate]) {
+pub(crate) fn expand_steps(root: &std::path::Path, manifests: &[Manifest], gates: &mut [Gate]) {
     let Some(manifest) = manifests.iter().find(|m| m.dir.is_empty()) else {
         return;
     };

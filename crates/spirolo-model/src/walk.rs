@@ -17,12 +17,12 @@ use crate::Language;
 /// `node_modules`, `dist` and `coverage` are other people's output; `.git` is not
 /// source at all. A project that genuinely keeps sources in `dist/` is a config knob
 /// for a later milestone, not a default.
-pub const SKIPPED_DIRECTORIES: [&str; 4] = [".git", "node_modules", "dist", "coverage"];
+pub(crate) const SKIPPED_DIRECTORIES: [&str; 4] = [".git", "node_modules", "dist", "coverage"];
 
 /// Files read as data rather than parsed as modules: each carries facts the model needs
 /// — a package's name and directory, or a runner/mutation config written as JSON — but
 /// is never a `Module` row.
-pub const DATA_FILES: [&str; 4] = [
+pub(crate) const DATA_FILES: [&str; 4] = [
     "package.json",
     "jest.config.json",
     "stryker.conf.json",
@@ -35,7 +35,7 @@ pub const DATA_FILES: [&str; 4] = [
 /// Sorting happens here rather than after extraction so the parallel phase cannot make
 /// the output depend on thread scheduling. Unreadable directories are skipped silently:
 /// a walk error is not a fact about the project's tests.
-pub fn discover(root: &Path, respect_gitignore: bool) -> Vec<(PathBuf, Language)> {
+pub(crate) fn discover(root: &Path, respect_gitignore: bool) -> Vec<(PathBuf, Language)> {
     let mut builder = WalkBuilder::new(root);
     builder
         // Hidden files are walked: `.github/workflows` is a gate source.
@@ -76,7 +76,7 @@ pub fn discover(root: &Path, respect_gitignore: bool) -> Vec<(PathBuf, Language)
 ///
 /// The same skip list and ignore settings as [`discover`] apply, so a workflow under
 /// `node_modules` (a vendored action's fixtures) is not read.
-pub fn discover_workflows(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
+pub(crate) fn discover_workflows(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
     let mut builder = WalkBuilder::new(root);
     builder
         .hidden(false)

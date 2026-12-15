@@ -298,19 +298,13 @@ fn write_status(
         &spirolo_commit,
         &entries,
     );
-    let text = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&file).expect("a JSON value serialises")
-    );
+    let text = format!("{file:#}\n");
     if !write {
         print!("{text}");
         return ExitCode::SUCCESS;
     }
     let private_path = corpus_dir.join("private-rule-status.json");
-    let private_text = format!(
-        "{}\n",
-        serde_json::to_string_pretty(&private).expect("a JSON value serialises")
-    );
+    let private_text = format!("{private:#}\n");
     if let Err(error) = std::fs::write(&private_path, private_text) {
         eprintln!(
             "spirolo-bench: cannot write {}: {error}",

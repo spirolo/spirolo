@@ -76,6 +76,8 @@ jobs:
           path: mutants.out
   # One row per crate, summed over its shards. It runs when a shard failed too, and then
   # shows that crate as incomplete instead of summing fewer shards as if they were all.
+  # It fails on a survivor in the gated scope (GATED in the script) that its crate's list
+  # in mutants/accepted does not accept.
   totals:
     needs: mutants
     if: ${{ !cancelled() }}

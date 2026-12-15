@@ -3,6 +3,10 @@
 //! `spirolo list --format json` of the onboarding recipe's pnpm fixture
 //! (`corpus/onboard/fixtures/pnpm-vitest`).
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use serde_json::{json, Value};
 
 fn fixture() -> Value {

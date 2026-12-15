@@ -17,21 +17,21 @@ use crate::precision::format_interval;
 use crate::{wilson_interval, ReportedFinding, RuleVerdict, Wallclock, IDLE_BUSY_CEILING};
 
 /// Safety and ranking judge a sample of at least this many mutants (PRD 0005, Bench).
-pub const IMPACT_MIN_N: u64 = 100;
+pub(crate) const IMPACT_MIN_N: u64 = 100;
 /// Safety passes at this share of mutants with a killer selected.
-pub const SAFETY_PASS_AT: f64 = 0.95;
+pub(crate) const SAFETY_PASS_AT: f64 = 0.95;
 /// Ranking passes at this share of mutants with a killer ranked first (and not below the
 /// baseline's share).
-pub const RANKING_PASS_AT: f64 = 0.70;
+pub(crate) const RANKING_PASS_AT: f64 = 0.70;
 
 /// The hotspot row reads this many of the rule's top files within the set.
-pub const HOTSPOT_TOP: usize = 20;
+pub(crate) const HOTSPOT_TOP: usize = 20;
 /// The hotspot row passes when the Wilson 95 % lower bound of the share below the median is
 /// above this.
-pub const HOTSPOT_LOWER_ABOVE: f64 = 0.5;
+pub(crate) const HOTSPOT_LOWER_ABOVE: f64 = 0.5;
 
 /// The subset safety is also printed on: packages with at least this many test files.
-pub const SUBSET_MIN_TEST_FILES: u64 = 3;
+pub(crate) const SUBSET_MIN_TEST_FILES: u64 = 3;
 
 /// The frozen impact oracle: `truth.json` under an entry's `impact/` directory.
 #[derive(Debug, Clone, Deserialize)]

@@ -5,6 +5,10 @@
 //! project written for these tests: one source module and one test file holding a sound
 //! test, a weak one and a skipped one.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
@@ -57,6 +61,26 @@ fn cli(args: &[&str], root: &Path) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+/// The message a command prints on stderr after `spirolo <command>: ` when it fails in
+/// `root`.
+fn cli_error(args: &[&str], root: &Path) -> String {
+    let output = Command::cargo_bin("spirolo")
+        .unwrap()
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    let prefix = format!("spirolo {}: ", args[0]);
+    stderr
+        .strip_prefix(&prefix)
+        .and_then(|message| message.strip_suffix('\n'))
+        .filter(|message| !message.is_empty())
+        .unwrap_or_else(|| panic!("stderr is not one `{prefix}` line with a message: {stderr:?}"))
+        .to_owned()
+}
+
 fn ratchet(root: &Path) {
     Command::cargo_bin("spirolo")
         .unwrap()
@@ -88,6 +112,11 @@ fn exchange(messages: &[Value]) -> Vec<Value> {
 }
 
 fn exchange_raw(input: &str) -> Vec<Value> {
+    exchange_bytes(input.as_bytes())
+}
+
+/// Send bytes that need not be UTF-8, close stdin, and return every response line.
+fn exchange_bytes(input: &[u8]) -> Vec<Value> {
     let output = Command::cargo_bin("spirolo")
         .unwrap()
         .arg("mcp")
@@ -466,6 +495,41 @@ fn malformed_json_is_a_parse_error_and_the_next_request_still_succeeds() {
 }
 
 #[test]
+fn a_line_that_is_not_utf8_is_a_parse_error_and_the_next_request_still_succeeds() {
+    // Invalid bytes outside any string, then inside the method name of a request.
+    let mut input = b"\xff\xfe{\"jsonrpc\":\"2.0\"}\xc3\n".to_vec();
+    input.extend(b"{\"jsonrpc\":\"2.0\", \"id\":2, \"method\":\"ping\xff\"}\n");
+    input.extend(format!("{}\n", initialize()).bytes());
+    let responses = exchange_bytes(&input);
+    let parse_error =
+        json!({"jsonrpc":"2.0", "id":null, "error":{"code":-32700, "message":"Parse error"}});
+    assert_eq!(responses.len(), 3);
+    assert_eq!(responses[0], parse_error);
+    assert_eq!(responses[1], parse_error);
+    assert_eq!(responses[2]["id"], 1);
+    assert_eq!(responses[2]["result"]["serverInfo"]["name"], "spirolo");
+}
+
+#[test]
+fn blank_lines_get_no_response_and_the_next_request_still_succeeds() {
+    let ping = json!({"jsonrpc":"2.0", "id":2, "method":"ping"});
+    let responses = exchange_raw(&format!("{}\n\n   \n\r\n\t\n{ping}\n", initialize()));
+    assert_eq!(responses.len(), 2, "{responses:?}");
+    assert_eq!(responses[0]["id"], 1);
+    assert_eq!(responses[0]["result"]["serverInfo"]["name"], "spirolo");
+    assert_eq!(responses[1], json!({"jsonrpc":"2.0", "id":2, "result":{}}));
+}
+
+#[test]
+fn a_request_whose_id_is_null_is_answered_as_a_request() {
+    let responses = exchange(&[json!({"jsonrpc":"2.0", "id":null, "method":"ping"})]);
+    assert_eq!(
+        responses,
+        [json!({"jsonrpc":"2.0", "id":null, "result":{}})]
+    );
+}
+
+#[test]
 fn requests_that_are_not_json_rpc_are_invalid_and_the_next_request_still_succeeds() {
     let invalid = |id: Value| json!({"jsonrpc":"2.0", "id":id, "error":{"code":-32600, "message":"Invalid Request"}});
     let responses = exchange(&[
@@ -514,6 +578,47 @@ fn an_unknown_method_is_not_found_and_the_next_request_still_succeeds() {
 }
 
 #[test]
+fn a_request_that_panics_is_an_internal_error_and_the_next_request_still_succeeds() {
+    // A debug build panics in the analysis while the file `SPIROLO_TEST_PANIC` names exists.
+    let root = fixture("panic");
+    let trigger = root.join("panic");
+    std::fs::write(&trigger, "").unwrap();
+    let input = format!(
+        "{}\n{}\n",
+        tools_call(2, "check", &json!({"root":root})),
+        json!({"jsonrpc":"2.0", "id":3, "method":"tools/list"}),
+    );
+    let output = Command::cargo_bin("spirolo")
+        .unwrap()
+        .arg("mcp")
+        .env("SPIROLO_TEST_PANIC", &trigger)
+        .timeout(std::time::Duration::from_secs(30))
+        .write_stdin(input)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        output.status.success(),
+        "stdout: {stdout}\nstderr: {stderr}"
+    );
+    let responses: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(responses.len(), 2, "{stdout}");
+    assert_eq!(
+        responses[0],
+        json!({"jsonrpc":"2.0", "id":2, "error":{"code":-32603, "message":"Internal error: spirolo failed on this request"}})
+    );
+    assert_eq!(responses[1]["id"], 3);
+    assert_eq!(responses[1]["result"]["tools"].as_array().unwrap().len(), 5);
+    // The panic's own message goes to stderr, never to the client.
+    assert!(stderr.contains("SPIROLO_TEST_PANIC"), "{stderr}");
+    assert!(!stdout.contains("SPIROLO_TEST_PANIC"), "{stdout}");
+}
+
+#[test]
 fn analysis_errors_are_tool_errors_carrying_the_commands_message() {
     let root = fixture("errors");
     let missing = root.join("missing");
@@ -540,14 +645,23 @@ fn analysis_errors_are_tool_errors_carrying_the_commands_message() {
             .unwrap()
             .to_owned()
     };
-    let not_a_directory = format!("{} is not a directory", missing.display());
-    assert_eq!(tool_error(&responses[1]), not_a_directory);
+    let missing_arg = missing.to_str().unwrap();
+    assert_eq!(
+        tool_error(&responses[1]),
+        cli_error(&["check", missing_arg], &root)
+    );
     assert_eq!(
         tool_error(&responses[2]),
-        "no finding with id 'no-such-finding'"
+        cli_error(&["explain", "no-such-finding"], &root)
     );
-    assert_eq!(tool_error(&responses[3]), not_a_directory);
-    assert_eq!(tool_error(&responses[4]), not_a_directory);
+    assert_eq!(
+        tool_error(&responses[3]),
+        cli_error(&["list", missing_arg], &root)
+    );
+    assert_eq!(
+        tool_error(&responses[4]),
+        cli_error(&["impact", SOURCE, "--root", missing_arg], &root)
+    );
     assert_eq!(responses[5]["result"]["tools"].as_array().unwrap().len(), 5);
 }
 
@@ -596,7 +710,7 @@ impl Client {
         self.send(message);
         let response = self
             .responses
-            .recv_timeout(std::time::Duration::from_secs(60))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the server answers a request before stdin closes");
         serde_json::from_str(&response).unwrap()
     }
@@ -665,4 +779,23 @@ fn a_client_that_stops_reading_ends_the_session_quietly() {
         .unwrap();
     assert_eq!(child.wait().unwrap().code(), Some(0), "{stderr}");
     assert_eq!(stderr, "");
+}
+
+/// Unlike a line the server cannot parse, a stdin that cannot be read ends the session.
+/// Reading a directory fails with an error on every read.
+#[cfg(unix)]
+#[test]
+fn a_stdin_that_cannot_be_read_ends_the_session_with_exit_2() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_spirolo"))
+        .arg("mcp")
+        .stdin(std::fs::File::open(env!("CARGO_MANIFEST_DIR")).unwrap())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(output.stdout.is_empty());
+    assert!(
+        stderr.starts_with("spirolo mcp: cannot read stdin: "),
+        "{stderr}"
+    );
 }

@@ -232,7 +232,7 @@ impl Finding {
 ///
 /// A rule builds its findings with `ordinal: 0`, sorts them, then calls this once so the
 /// ordinal reflects the sorted order and is stable across runs.
-pub fn number_collisions(findings: &mut [Finding]) {
+pub(crate) fn number_collisions(findings: &mut [Finding]) {
     use std::collections::HashMap;
     let mut seen: HashMap<(String, String), u32> = HashMap::new();
     for finding in findings.iter_mut() {
@@ -245,7 +245,7 @@ pub fn number_collisions(findings: &mut [Finding]) {
 
 /// Sort findings by the crate's key — file, then line, then column, then anchor — so a
 /// rule's output is deterministic before ordinals are assigned.
-pub fn sort(findings: &mut [Finding]) {
+pub(crate) fn sort(findings: &mut [Finding]) {
     findings.sort_by(|a, b| {
         a.location
             .file

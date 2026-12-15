@@ -2,77 +2,77 @@
 source: crates/spirolo/src/display_tests.rs
 expression: "human_view(&root, Some(spirolo_rules::Family::Hygiene))"
 ---
-38 files · 24 test files · 768 tests (768 vitest) · 1584 expects · 0 handlers · 0 configs · 0ms
+38 files · 24 test files · 204 tests (204 vitest) · 252 expects · 0 handlers · 0 configs · 0ms
 Unused tests −10.0 / 10
 
 ── Unused tests (hygiene) ────────────────────────────────────────
 
 ● orphan-test (12 files, 48 findings) · experimental: 2/2 (INSUFFICIENT)
   00/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   01/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   02/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   03/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   04/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   05/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   06/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   07/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   08/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   09/engine.test.ts (4)
-    :2 the test imports ../../templates/engine, which no longer resolves
+    :2 the test imports ../../templates/loader, which no longer resolves
     :3 the test imports ../../templates/registry, which no longer resolves
-    :4 the test imports ../../types/template, which no longer resolves
-    :5 the test imports ../../types/email, which no longer resolves
+    :4 the test imports ../../i18n/locale, which no longer resolves
+    :5 the test imports ../../fixtures/recipients, which no longer resolves
   … and 2 more files (spirolo hygiene --rule orphan-test --all)
   A test file disagrees with the suite that runs it: no runner gate collects it, or a project import it reads no longer resolves. · spirolo explain orphan-test
   To gate it: .spirolorc.jsonc { "rules": { "orphan-test": { "severity": "warn" } } } · to accept today's rows: spirolo ratchet
 
-● duplicate-test (1 file, 24 findings) · rule: FAIL
-  clones/00/payment-analytics.test.ts (24)
-    :287 Payment Analytics › C.17.4: Payment Form Validation › should validate correct payment form duplicates 11 other tests, at clones/01/payment-analytics.test.ts:287, clones/02/payment-analytics.test.ts:287, clones/03/payment-analytics.test.ts:287 and 8 more
-    :299 Payment Analytics › C.17.4: Payment Form Validation › should reject amount <= 0 duplicates 11 other tests, at clones/01/payment-analytics.test.ts:299, clones/02/payment-analytics.test.ts:299, clones/03/payment-analytics.test.ts:299 and 8 more
-    :311 Payment Analytics › C.17.4: Payment Form Validation › should reject invalid email format duplicates 11 other tests, at clones/01/payment-analytics.test.ts:311, clones/02/payment-analytics.test.ts:311, clones/03/payment-analytics.test.ts:311 and 8 more
-    :324 Payment Analytics › C.17.4: Payment Form Validation › should reject unsupported currency duplicates 11 other tests, at clones/01/payment-analytics.test.ts:324, clones/02/payment-analytics.test.ts:324, clones/03/payment-analytics.test.ts:324 and 8 more
-    :338 Payment Analytics › C.17.5: Status Transitions › should validate allowed payment status transitions duplicates 11 other tests, at clones/01/payment-analytics.test.ts:338, clones/02/payment-analytics.test.ts:338, clones/03/payment-analytics.test.ts:338 and 8 more
-    … and 19 more
+● duplicate-test (1 file, 8 findings) · rule: FAIL
+  clones/00/totals.test.ts (8)
+    :10 totals › adds price times quantity over every line duplicates 11 other tests, at clones/01/totals.test.ts:10, clones/02/totals.test.ts:10, clones/03/totals.test.ts:10 and 8 more
+    :18 totals › is zero for no lines duplicates 11 other tests, at clones/01/totals.test.ts:18, clones/02/totals.test.ts:18, clones/03/totals.test.ts:18 and 8 more
+    :22 totals › rejects a line with no quantity duplicates 11 other tests, at clones/01/totals.test.ts:22, clones/02/totals.test.ts:22, clones/03/totals.test.ts:22 and 8 more
+    :26 totals › takes a percentage off duplicates 11 other tests, at clones/01/totals.test.ts:26, clones/02/totals.test.ts:26, clones/03/totals.test.ts:26 and 8 more
+    :30 totals › rejects a discount above 100 percent duplicates 11 other tests, at clones/01/totals.test.ts:30, clones/02/totals.test.ts:30, clones/03/totals.test.ts:30 and 8 more
+    … and 3 more
   Two tests with different names have bodies that normalise to the same code, so one of them adds nothing. · spirolo explain duplicate-test
   To accept today's rows: spirolo ratchet
 
 ✓ 3 rules found nothing: redundant-test, unused-mock, stale-snapshot
 
-72 findings in 2 of 5 rules · 0 warn · 0 error · 72 info · exit 0
+56 findings in 2 of 5 rules · 0 warn · 0 error · 56 info · exit 0

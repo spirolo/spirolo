@@ -141,7 +141,11 @@ pub fn explain_round_trip(
             .collect();
         handles
             .into_iter()
-            .flat_map(|handle| handle.join().expect("an explain worker panicked"))
+            .flat_map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
             .collect()
     });
     misses.sort();

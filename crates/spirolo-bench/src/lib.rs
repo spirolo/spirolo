@@ -426,6 +426,8 @@ fn apply_pool(
             &entry.truth,
             Some(draws.get(&entry.name).unwrap_or(&empty)),
         );
+        // `run_precision` pushes a report for every entry it adds to the pool, in the same pass.
+        #[allow(clippy::expect_used)]
         let report = reports
             .iter_mut()
             .find(|r| r.name == entry.name)

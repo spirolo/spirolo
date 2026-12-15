@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseDocument } from 'yaml';
 
@@ -27,7 +30,7 @@ test('every workflow pins actions, limits token permissions and discards checkou
       }
       const permissions = job.permissions ?? workflow.permissions;
       const expected = name === 'release.yml' && jobName === 'publish'
-        ? { contents: 'write', 'id-token': 'write' }
+        ? { contents: 'write', 'id-token': 'write', attestations: 'write' }
         : name === 'release.yml' && ['registry', 'latest'].includes(jobName) ? { contents: 'read', 'id-token': 'write' }
         : name === 'codeql.yml' ? { contents: 'read', 'security-events': 'write' } : { contents: 'read' };
       assert.deepEqual(permissions, expected, `${name}/${jobName}: token permissions`);
@@ -49,7 +52,7 @@ test('a v tag builds all npm platforms and rehearses before explicitly enabled p
   const publish = release.jobs.publish;
   assert.equal(publish.needs, 'package');
   assert.equal(publish.if, "vars.RELEASE_PUBLISH == 'true' && github.event.repository.private == false");
-  assert.deepEqual(publish.permissions, { contents: 'write', 'id-token': 'write' });
+  assert.deepEqual(publish.permissions, { contents: 'write', 'id-token': 'write', attestations: 'write' });
   assert.equal(publish.env.PUBLISH_NPM, 'true');
   assert.equal(publish.env.REPOSITORY_PRIVATE, '${{ github.event.repository.private }}');
   assert.ok(publish.steps.some(step => step.run === 'node npm/publish.mjs target/rc'));
@@ -59,6 +62,24 @@ test('a v tag builds all npm platforms and rehearses before explicitly enabled p
   assert.ok(!publish.steps.some(step => step.run?.includes('--generate-notes')));
   assert.ok(release.jobs.package.steps.some(step =>
     step.uses?.startsWith('actions/upload-artifact@') && step.with.path === 'target/rc/*'));
+});
+
+test('every file attached to the GitHub release is attested before the upload', () => {
+  const { publish } = documents.find(({ name }) => name === 'release.yml').workflow.jobs;
+  const attest = publish.steps.findIndex(step => step.uses?.startsWith('actions/attest-build-provenance@'));
+  const npm = publish.steps.findIndex(step => step.run === 'node npm/publish.mjs target/rc');
+  const upload = publish.steps.findIndex(step => step.run?.includes('gh release create'));
+  assert.ok(attest >= 0, 'an attest step');
+  assert.ok(upload >= 0, 'a release upload step');
+  // npm versions cannot be republished, so a failed attestation must come before them.
+  assert.ok(attest < npm, 'the attest step runs before the npm publication');
+  assert.ok(attest < upload, 'the attest step runs before the release upload');
+  // A skipped or tolerated failure would upload the files unattested.
+  assert.equal(publish.steps[attest].if, undefined, 'the attest step always runs');
+  assert.equal(publish.steps[attest]['continue-on-error'], undefined, 'a failed attestation stops the job');
+  // The same glob the upload attaches, so no archive or checksum file goes out unattested.
+  assert.equal(publish.steps[attest].with['subject-path'], 'target/rc/*');
+  assert.ok(publish.steps[upload].run.trimEnd().endsWith(' target/rc/*'));
 });
 
 test('latest is moved only after an enabled publication, by a pinned npm and the workflow identity', () => {
@@ -163,8 +184,14 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
   let installs = 0;
   for (const { name, source, workflow } of documents) {
     // Nothing in a workflow may choose a compiler: the file is the only place a version is written.
-    assert.doesNotMatch(source, /rust-toolchain@|rustup (?:default|override|run|update)|RUSTUP_TOOLCHAIN|\bRUSTC\b|cargo \+|toolchain:/, name);
+    // One job is the exception, and is checked on its own below: it builds with the minimum
+    // version Cargo.toml declares.
+    const scanned = parseDocument(source);
+    if (name === 'platforms.yml') scanned.deleteIn(['jobs', 'minimum']);
+    assert.doesNotMatch(scanned.toString({ lineWidth: 0 }),
+      /rust-toolchain@|rustup (?:default|override|run|update)|rustup (?:toolchain )?install +[^\s#]|RUSTUP_TOOLCHAIN|\bRUSTC\b|\b(?:cargo|rustc) ["']?\+|toolchain:/, name);
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
+      if (name === 'platforms.yml' && jobName === 'minimum') continue;
       const steps = job.steps ?? [];
       const rust = steps.findIndex(step =>
         /\b(?:cargo|just)\b/.test(step.run ?? '') || step.uses?.startsWith('Swatinem/rust-cache@'));
@@ -175,25 +202,41 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
       installs += 1;
     }
   }
-  assert.equal(installs, 3, 'the required check, the mutation shards and the release build');
+  assert.equal(installs, 5,
+    'the required check, the tests on macOS and Windows, the mutation shards, the mutation run on a diff and the release build');
+  // And the one job that installs the minimum version instead.
+  assert.ok(documents.find(({ name }) => name === 'platforms.yml').workflow.jobs.minimum);
 });
 
-test('the required check formats, lints, spell-checks and audits dependencies, with its tools installed', () => {
-  // `just ci` is the whole required check, so a gate missing from the recipe is a gate nobody runs.
+// Each recipe of the justfile: the recipes it needs, and its command lines. A recipe's
+// parameters, between its name and the colon, are skipped.
+function justfile() {
   const recipes = new Map();
   let body;
   for (const line of readFileSync(new URL('../justfile', import.meta.url), 'utf8').split('\n')) {
-    const head = line.match(/^([a-z][\w-]*):(.*)$/);
+    const head = line.match(/^([a-z][\w-]*)(?: +[a-z][\w-]*)*:(.*)$/);
     if (head) recipes.set(head[1], { needs: head[2].trim().split(/\s+/).filter(Boolean), runs: body = [] });
     else if (/^\s+\S/.test(line)) body?.push(line.trim());
   }
+  return recipes;
+}
+
+test('the required check formats, lints, spell-checks, finds unused dependencies and audits them, with its tools installed', () => {
+  // `just ci` is the whole required check, so a gate missing from the recipe is a gate nobody runs.
+  const recipes = justfile();
   const runs = recipes.get('ci').needs.flatMap(name => recipes.get(name).runs);
   for (const gate of [
     'cargo fmt --all --check',
     'cargo clippy --locked --workspace --all-targets --all-features -- -D warnings',
     'typos',
+    'cargo machete --with-metadata',
     'cargo deny check',
   ]) assert.ok(runs.includes(gate), `just ci runs: ${gate}`);
+  // `cargo machete --with-metadata` runs a plain `cargo metadata`, which rewrites a stale
+  // Cargo.lock: run before the first `--locked` command, it would let that command pass.
+  const needs = recipes.get('ci').needs;
+  const locked = needs.findIndex(name => recipes.get(name).runs.some(line => line.includes('--locked')));
+  assert.ok(locked >= 0 && locked < needs.indexOf('machete'), 'just ci checks the lockfile before cargo machete');
 
   const { steps } = documents.find(({ name }) => name === 'ci.yml').workflow.jobs.snapshot;
   assert.equal(steps.at(-1).run, 'just ci');
@@ -203,12 +246,20 @@ test('the required check formats, lints, spell-checks and audits dependencies, w
   for (const component of ['clippy', 'rustfmt']) {
     assert.ok(components.includes(component), `toolchain component: ${component}`);
   }
-  for (const tool of ['cargo-deny', 'cargo-nextest', 'just', 'typos']) {
+  for (const tool of ['cargo-deny', 'cargo-machete', 'cargo-nextest', 'just', 'typos']) {
     assert.ok(listed('taiki-e/install-action', 'tool').includes(tool), `runner tool: ${tool}`);
   }
 });
 
-test('the weekly mutation run measures every mutated crate and fails only when it measured nothing', async () => {
+test('`just identity <base>` runs the identity script, and the required check does not run it', () => {
+  // Building a second binary at another ref is for a refactor's evidence, not for every pull request.
+  const recipes = justfile();
+  assert.deepEqual(recipes.get('identity')?.runs, ['node scripts/public/identity.mjs "{{base}}"']);
+  assert.ok(!recipes.get('ci').needs.includes('identity'), 'just ci does not need identity');
+  assert.ok(!recipes.get('website').runs.some(line => line.includes('identity')), 'the website recipe is read alone');
+});
+
+test('the weekly mutation run measures every mutated crate, and fails when it measured nothing or a gated survivor is not accepted', async () => {
   const { source, workflow } = documents.find(({ name }) => name === 'mutants.yml');
   assert.equal(workflow.on.schedule.length, 1);
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ['crate']);
@@ -230,6 +281,9 @@ test('the weekly mutation run measures every mutated crate and fails only when i
   const excluded = readFileSync(new URL('../.cargo/mutants.toml', import.meta.url), 'utf8');
   const crates = readdirSync(new URL('../crates/', import.meta.url)).filter(crate => !excluded.includes(`crates/${crate}/**`));
   assert.deepEqual([...new Set(shardPlan().map(row => row.crate))], crates.sort());
+  // The binary's command bodies live in its library and are mutated; only the entry point is not.
+  assert.ok(excluded.includes('"crates/spirolo/src/main.rs"'));
+  assert.ok(!excluded.includes('"crates/spirolo/src/lib.rs"'));
   assert.ok(shardPlan('spirolo-model').length > 1, 'the largest crate is split');
 
   const baseline = mutants.steps.findIndex(step => step.run === 'cargo nextest run --workspace');
@@ -258,9 +312,11 @@ test('the weekly mutation run measures every mutated crate and fails only when i
   const upload = mutants.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.equal(upload.if, '${{ !cancelled() }}', 'a run that measured nothing still uploads its logs');
   assert.equal(upload.with.name, 'mutants-${{ matrix.crate }}-${{ matrix.shard }}-of-${{ matrix.shards }}');
+  // The whole folder: outcomes.json for the counts, missed.txt and timeout.txt for the survivors.
   assert.equal(upload.with.path, 'mutants.out');
 
-  // One table for the run: a row per crate summed over its shards, written even when a shard failed.
+  // One table for the run: a row per crate summed over its shards, written even when a shard
+  // failed, then each survivor of the gated scope that its crate's list does not accept.
   assert.equal(totals.needs, 'mutants');
   assert.equal(totals.if, '${{ !cancelled() }}');
   const download = totals.steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
@@ -268,6 +324,8 @@ test('the weekly mutation run measures every mutated crate and fails only when i
   assert.ok(download >= 0 && sum > download, 'the shard artifacts are downloaded before they are summed');
   assert.deepEqual(totals.steps[download].with, { pattern: 'mutants-*', path: 'shards' });
   assert.equal(totals.steps[sum].run, 'node scripts/public/mutants.mjs totals shards');
+  const checkout = totals.steps.findIndex(step => step.uses?.startsWith('actions/checkout@'));
+  assert.ok(checkout >= 0 && checkout < sum, 'the lists in mutants/accepted are read from the commit that was mutated');
   assert.equal(totals.steps[sum].env.CRATE, planned.env.CRATE, 'the totals expect the shards that were planned');
 });
 
@@ -286,5 +344,93 @@ test('the mutation run leaves half the job slots free, and two mutation runs nev
   assert.deepEqual(workflow.concurrency, { group: 'mutants', 'cancel-in-progress': false, queue: 'max' });
   for (const [jobName, job] of Object.entries(workflow.jobs)) {
     assert.equal(job.concurrency, undefined, `${jobName}: the run's group is the only one`);
+  }
+});
+
+test('a pull request mutates the lines it changes, in one run at a time, outside the required check', () => {
+  const { source, workflow } = documents.find(({ name }) => name === 'mutants-diff.yml');
+  assert.deepEqual(Object.keys(workflow.on), ['pull_request']);
+  // A new push cancels the run still measuring the commit before it.
+  assert.deepEqual(workflow.concurrency, { group: 'mutants-diff-${{ github.event.pull_request.number }}', 'cancel-in-progress': true });
+  assert.doesNotMatch(source, /\|\||continue-on-error|set \+e/);
+  const [[jobName, job], ...others] = Object.entries(workflow.jobs);
+  assert.deepEqual(others, [], 'one job');
+  // The required check is the job named `build and test` (ci.yml); this one must never take its name.
+  assert.equal(documents.find(({ name }) => name === 'ci.yml').workflow.jobs.snapshot.name, 'build and test');
+  assert.notEqual(job.name ?? jobName, 'build and test');
+  assert.ok(Number.isInteger(job['timeout-minutes']) && job['timeout-minutes'] <= 90, 'the run stops within 90 minutes');
+  assert.equal(job.if, undefined, 'no condition can skip the run and leave it green');
+
+  const { steps } = job;
+  const checkout = steps.find(step => step.uses?.startsWith('actions/checkout@'));
+  // The base branch and the merge base must be there to diff against.
+  assert.equal(checkout.with['fetch-depth'], 0);
+  const index = (predicate) => steps.findIndex(step => predicate(step.run ?? ''));
+  const baseline = index(run => run === 'cargo nextest run --workspace');
+  const diff = index(run => run.includes('git diff'));
+  const measure = index(run => run.includes('cargo mutants'));
+  const judge = index(run => run.startsWith('node scripts/public/mutants.mjs survivors '));
+  assert.ok(baseline >= 0 && baseline < measure, 'the whole suite passes unmutated before any mutant is judged by it');
+  assert.ok(diff >= 0 && diff < measure && measure < judge, 'diff, then mutate, then judge');
+  // The base branch reaches the shell as data, never as shell text.
+  assert.deepEqual(steps[diff].env, { BASE_REF: '${{ github.base_ref }}' });
+  assert.equal(steps[diff].run, 'git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/pull-request.diff"');
+  for (const step of steps) assert.ok(!step.run?.includes('${{'), `no expression in a shell line: ${step.run}`);
+
+  const { run } = steps[measure];
+  assert.match(run, /^node scripts\/public\/mutants\.mjs run \S.* -- cargo mutants /);
+  for (const argument of [
+    '--in-diff "$RUNNER_TEMP/pull-request.diff"', '--in-place', '--baseline=skip', '--timeout 120 ',
+    '--test-tool nextest', '--test-workspace=true', '--cargo-test-arg=--fail-fast',
+  ]) assert.ok(run.includes(argument), `cargo mutants runs with ${argument}`);
+  assert.doesNotMatch(run, /--package|--shard/, 'every crate the diff touches, in one run');
+  assert.equal(steps[judge].run, 'node scripts/public/mutants.mjs survivors mutants.out');
+});
+
+test('macOS and Windows run the tests of the required check, with the pinned toolchain, outside it', () => {
+  const platforms = documents.find(({ name }) => name === 'platforms.yml')?.workflow;
+  assert.ok(platforms, 'platforms.yml');
+  const ci = documents.find(({ name }) => name === 'ci.yml').workflow;
+  assert.deepEqual(platforms.on, ci.on, 'the events the required check runs on');
+  // The required check is the job named `build and test`; a matrix job is named `<name> (<os>)`.
+  for (const [jobName, job] of Object.entries(platforms.jobs)) {
+    assert.ok(!(job.name ?? jobName).startsWith(ci.jobs.snapshot.name), `${jobName}: not the required check`);
+  }
+  const { test: job } = platforms.jobs;
+  assert.equal(job['runs-on'], '${{ matrix.os }}');
+  assert.deepEqual(job.strategy.matrix.os, ['macos-latest', 'windows-latest']);
+  // A failure on one system must not cancel the run that measures the other.
+  assert.equal(job.strategy['fail-fast'], false);
+  // The nextest run and the doctests, as `just test` writes them.
+  const runs = job.steps.filter(step => /^cargo /.test(step.run ?? '')).map(step => step.run);
+  assert.deepEqual(runs, justfile().get('test').runs);
+  assert.ok(job.steps.some(step => step.uses?.startsWith('taiki-e/install-action@') && step.with.tool === 'cargo-nextest'));
+});
+
+test('one job builds with the minimum Rust version, read from Cargo.toml', () => {
+  const { source, workflow } = documents.find(({ name }) => name === 'platforms.yml');
+  const { minimum } = workflow.jobs;
+  assert.ok(minimum, 'platforms.yml/minimum');
+  assert.equal(minimum['runs-on'], 'ubuntu-latest');
+  const manifest = readFileSync(new URL('../Cargo.toml', import.meta.url), 'utf8');
+  const declared = manifest.match(/^rust-version = "(.+)"$/m)[1];
+  // The version is written once, in Cargo.toml.
+  assert.ok(!source.includes(declared), `platforms.yml does not write ${declared}`);
+  const [read, ...rest] = minimum.steps.filter(step => step.run).map(step => step.run);
+  assert.deepEqual(rest, [
+    'rustup toolchain install "$RUST_VERSION" --profile minimal',
+    'cargo "+$RUST_VERSION" check --locked --workspace --all-targets',
+  ]);
+  // The first step, run on this Cargo.toml and on one that names another version: the job follows the file.
+  for (const version of [declared, '1.23']) {
+    const directory = mkdtempSync(join(tmpdir(), 'rust-version-'));
+    try {
+      writeFileSync(join(directory, 'Cargo.toml'), manifest.replace(`rust-version = "${declared}"`, `rust-version = "${version}"`));
+      const environment = join(directory, 'environment');
+      execFileSync('bash', ['-e', '-c', read], { cwd: directory, env: { ...process.env, GITHUB_ENV: environment } });
+      assert.equal(readFileSync(environment, 'utf8'), `RUST_VERSION=${version}\n`);
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
   }
 });

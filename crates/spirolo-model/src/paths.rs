@@ -4,7 +4,7 @@ use std::path::{Component, Path};
 
 /// Join slash-separated relative paths without requiring the target to exist.
 /// Reject absolute paths and traversals outside the project.
-pub fn join_relative(base: &str, path: &str) -> Option<String> {
+pub(crate) fn join_relative(base: &str, path: &str) -> Option<String> {
     if path.starts_with('/') {
         return None;
     }

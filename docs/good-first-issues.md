@@ -51,7 +51,7 @@ and links to the existing module-resolution troubleshooting section.
 how to create and maintain the baseline.
 
 **Start:** [baseline.rs](../crates/spirolo/src/baseline.rs), `RatchetArgs` in
-[main.rs](../crates/spirolo/src/main.rs), and
+[lib.rs](../crates/spirolo/src/lib.rs), and
 [ratchet tests](../crates/spirolo/tests/ratchet.rs).
 
 **Task:** Add a recipe to [CI reports](ci-reports.md) for `spirolo ratchet`,
@@ -67,7 +67,7 @@ findings does not fix them or prove their rules correct.
 **Gap:** The CLI accepts changed paths on stdin, but there is no user guide for
 this workflow and its unresolved results.
 
-**Start:** `ImpactArgs` in [main.rs](../crates/spirolo/src/main.rs), and the
+**Start:** `ImpactArgs` in [lib.rs](../crates/spirolo/src/lib.rs), and the
 `--changed -` branch that reads paths from stdin.
 
 **Task:** Add `docs/impact.md` showing `spirolo impact --changed - --root <project>`
@@ -84,7 +84,7 @@ the guide from the README.
 **Gap:** The README introduces rule explanations, but lacks a worked path from
 a JSON finding to an explanation of that specific finding.
 
-**Start:** `render_explain` in [main.rs](../crates/spirolo/src/main.rs) and
+**Start:** `render_explain` in [lib.rs](../crates/spirolo/src/lib.rs) and
 [explain tests](../crates/spirolo/tests/explain.rs).
 
 **Task:** Add a short investigation recipe to [CI reports](ci-reports.md): take

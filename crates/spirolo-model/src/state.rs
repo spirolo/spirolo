@@ -53,7 +53,7 @@ const MUTATORS: [&str; 13] = [
 const COLLECTIONS: [&str; 6] = ["Map", "Set", "WeakMap", "WeakSet", "Array", "Object"];
 
 /// Walk `program` and collect every access to its module-scope state, in span order.
-pub fn collect(path: &str, source: &str, program: &Program<'_>) -> Vec<StateAccess> {
+pub(crate) fn collect(path: &str, source: &str, program: &Program<'_>) -> Vec<StateAccess> {
     let state = module_state(program);
     if state.is_empty() {
         return Vec::new();

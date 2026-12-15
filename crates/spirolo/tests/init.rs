@@ -4,18 +4,21 @@
 //! overwrite, list the detected stack, honour a `handlers` glob, survive malformed JSONC —
 //! are asserted against the binary a user actually runs.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[allow(dead_code)]
 #[path = "support/status.rs"]
 mod status_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// Assert generated severities against the actual public status, then redact only those
 /// measured defaults so later adjudications cannot invalidate the config layout snapshots.
@@ -246,14 +249,26 @@ fn the_written_file_round_trips_through_the_config_reader_with_no_diagnostics() 
 
     spirolo().arg("init").arg(&root).assert().success();
 
-    // `check` reads the config `init` just wrote; a malformed or bad-glob config would print
-    // an `spirolorc_` diagnostic. None must appear: every commented candidate is inert, the
-    // live `handlers` glob compiles, and the file parses.
-    spirolo()
-        .args(["check", "--all"])
+    // `check` reads the config `init` just wrote; a malformed, bad-glob or partly ignored
+    // config would carry a `spirolorc_` or `glob_invalid` diagnostic. None must appear: every
+    // commented candidate is inert, the live `handlers` glob compiles, the file parses, and
+    // every key and value it writes is one the reader takes.
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
         .arg(&root)
-        .assert()
-        .stdout(predicate::str::contains("spirolorc_").not());
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let config: Vec<&serde_json::Value> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| {
+            let code = d["code"].as_str().unwrap();
+            code.starts_with("spirolorc_") || code == "glob_invalid"
+        })
+        .collect();
+    assert!(config.is_empty(), "{config:#?}");
 }
 
 #[test]

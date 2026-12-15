@@ -20,7 +20,7 @@ const IDLE_WAIT: Duration = Duration::from_secs(300);
 const EXPLAIN_WORKERS: usize = 4;
 
 /// An entry's M5 plan, from `corpus/<entry>/lsp/bench.json`.
-pub struct Plan {
+pub(crate) struct Plan {
     /// The entry directory.
     dir: PathBuf,
     /// The session's scratch copy of the clone, or `None` to run in the clone itself.
@@ -58,7 +58,7 @@ impl Plan {
 }
 
 /// The entry's plan, `None` when it has no `lsp/bench.json`.
-pub fn plan(dir: &Path) -> Option<Result<Plan, String>> {
+pub(crate) fn plan(dir: &Path) -> Option<Result<Plan, String>> {
     let path = dir.join("lsp").join("bench.json");
     if !path.is_file() {
         return None;
@@ -148,7 +148,7 @@ fn median_ms(mut samples: Vec<Duration>) -> u64 {
 /// The entry's session: `check`'s timed runs when the budget reads them, then
 /// `corpus/lsp/m5.mjs` on the tree, each after waiting for an idle box. The clone's inputs
 /// must be staged. Returns the summary and the save budget.
-pub fn session(
+pub(crate) fn session(
     spirolo: &Path,
     corpus_dir: &Path,
     name: &str,
@@ -225,7 +225,7 @@ pub fn session(
 
 /// `spirolo explain` on every finding id of a fresh `check` of the clone (the entry config, its
 /// inputs staged) and on the unknown id, [`EXPLAIN_WORKERS`] at a time.
-pub fn explain(spirolo: &Path, plan: &Plan, status: &Value) -> Result<ExplainScore, String> {
+pub(crate) fn explain(spirolo: &Path, plan: &Plan, status: &Value) -> Result<ExplainScore, String> {
     let check: Value = serde_json::from_slice(&check_once(spirolo, plan)?)
         .map_err(|error| format!("check stdout was not JSON: {error}"))?;
     let (config, repo) = (plan.config(), plan.repo());

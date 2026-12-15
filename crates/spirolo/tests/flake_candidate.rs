@@ -11,17 +11,19 @@
 //! `spirolo-rules`; here we prove the wiring — extraction, model, rule, report, family and
 //! command — is whole.
 
-use std::path::{Path, PathBuf};
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use assert_cmd::Command;
+use std::path::{Path, PathBuf};
 
 #[allow(dead_code)]
 #[path = "support/status.rs"]
 mod status_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 /// The `flake-candidate-` prefix keeps these dirs distinct from the other integration test
