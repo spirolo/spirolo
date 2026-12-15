@@ -21,6 +21,16 @@ use crate::{EXIT_ERROR, EXIT_OK};
 /// Serve one client over stdio until `exit`.
 pub(crate) fn serve(all: bool) -> u8 {
     let (connection, io_threads) = Connection::stdio();
+    let code = serve_over(&connection, all);
+    if code != EXIT_OK {
+        return code;
+    }
+    finish(connection, io_threads)
+}
+
+/// Serve one client over `connection` until `exit`: 0, or 2 when `initialize` fails or its root
+/// cannot be read.
+fn serve_over(connection: &Connection, all: bool) -> u8 {
     let capabilities = json!({
         "textDocumentSync": {"openClose": true, "change": 0, "save": {"includeText": false}},
         "hoverProvider": true,
@@ -56,26 +66,26 @@ pub(crate) fn serve(all: bool) -> u8 {
     let mut trigger = true;
     loop {
         if trigger {
-            server.pass(&connection);
+            server.pass(connection);
             // Triggers that arrived during the pass fold into exactly one more.
             trigger = false;
             for message in incoming.try_iter() {
-                match server.handle(&connection, message) {
+                match server.handle(connection, message) {
                     Handled::Trigger => trigger = true,
-                    Handled::Exit => return finish(connection, io_threads),
+                    Handled::Exit => return EXIT_OK,
                     Handled::Done => {}
                 }
             }
             continue;
         }
         let Ok(message) = incoming.recv() else { break };
-        match server.handle(&connection, message) {
+        match server.handle(connection, message) {
             Handled::Trigger => trigger = true,
             Handled::Exit => break,
             Handled::Done => {}
         }
     }
-    finish(connection, io_threads)
+    EXIT_OK
 }
 
 /// Close the connection and wait for the transport threads.
@@ -618,4 +628,154 @@ struct Checked {
     files: usize,
     findings: i64,
     elapsed_ms: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use lsp_server::{Connection, Message, Notification, Request};
+    use serde_json::{json, Value};
+
+    use super::serve_over;
+
+    /// How long the client waits for any one message before it calls the server stuck.
+    const PATIENCE: Duration = Duration::from_secs(20);
+
+    /// A fresh project under the OS temp dir with one test file whose two tests share a title,
+    /// every rule at `info` so the pass publishes what it finds.
+    fn project(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("spirolo-lsp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let rules: serde_json::Map<String, Value> = spirolo_rules::registry()
+            .iter()
+            .map(|rule| (rule.name().into(), Value::from("info")))
+            .collect();
+        std::fs::write(
+            root.join(".spirolorc.jsonc"),
+            json!({"rules": rules}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/a.test.ts"),
+            "import { describe, it, expect } from 'vitest'\n\
+             describe('widget panel', () => {\n\
+             \x20 it('renders the widget', () => { expect(widget()).toBeTruthy() })\n\
+             \x20 it('renders the widget', () => { expect(widget()).toBeDefined() })\n\
+             })\n",
+        )
+        .unwrap();
+        root
+    }
+
+    /// The next message the server sends; a panic when none comes in time.
+    fn next(client: &Connection) -> Message {
+        client
+            .receiver
+            .recv_timeout(PATIENCE)
+            .expect("the server sent nothing in time")
+    }
+
+    /// Run `serve_over` on a thread with `root` and answer its `initialize`: the client end, and
+    /// where the server's exit code arrives. The first pass starts once this returns.
+    fn start(root: &std::path::Path) -> (Connection, mpsc::Receiver<u8>) {
+        let (server, client) = Connection::memory();
+        let (done, code) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done.send(serve_over(&server, true));
+        });
+
+        let uri = format!("file://{}", root.display());
+        let params = json!({"processId": null, "rootUri": uri, "capabilities": {}});
+        let initialize = Request::new(1.into(), "initialize".into(), params);
+        client.sender.send(initialize.into()).unwrap();
+        let Message::Response(response) = next(&client) else {
+            panic!("initialize was not answered first");
+        };
+        assert_eq!(response.id, 1.into());
+        let initialized = Notification::new("initialized".into(), json!({}));
+        client.sender.send(initialized.into()).unwrap();
+        (client, code)
+    }
+
+    #[test]
+    fn a_client_over_a_connection_in_memory_gets_a_pass_and_a_clean_exit() {
+        let root = project("memory");
+        let (client, code) = start(&root);
+
+        let mut published = Vec::new();
+        let checked = loop {
+            match next(&client) {
+                Message::Notification(n) if n.method == "textDocument/publishDiagnostics" => {
+                    published.push(n.params);
+                }
+                Message::Notification(n) if n.method == "spirolo/checked" => break n.params,
+                message => panic!("unexpected during the first pass: {message:?}"),
+            }
+        };
+        assert_eq!(published.len(), 1, "{published:?}");
+        let file = root.join("src/a.test.ts");
+        assert_eq!(published[0]["uri"], format!("file://{}", file.display()));
+        let diagnostics = published[0]["diagnostics"].as_array().unwrap().len();
+        assert!(diagnostics > 0, "{published:?}");
+        assert_eq!(
+            (
+                &checked["generation"],
+                &checked["files"],
+                &checked["findings"]
+            ),
+            (&json!(1), &json!(1), &json!(diagnostics)),
+        );
+
+        let shutdown = Request::new(2.into(), "shutdown".into(), json!(null));
+        client.sender.send(shutdown.into()).unwrap();
+        let Message::Response(response) = next(&client) else {
+            panic!("shutdown was not answered");
+        };
+        assert_eq!(
+            (response.id, response.response_result.ok()),
+            (2.into(), Some(Value::Null))
+        );
+        let exit = Notification::new("exit".into(), json!(null));
+        client.sender.send(exit.into()).unwrap();
+        let code = code
+            .recv_timeout(PATIENCE)
+            .expect("the server did not return after exit");
+        assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn an_exit_sent_during_the_first_pass_ends_the_server_cleanly_after_it() {
+        let root = project("exit-in-pass");
+        let (client, code) = start(&root);
+        // Sent before the first pass ends, both are read in the drain after it once the pump has
+        // queued them; otherwise the wait for the next message reads them, with the same answers.
+        let shutdown = Request::new(2.into(), "shutdown".into(), json!(null));
+        client.sender.send(shutdown.into()).unwrap();
+        let exit = Notification::new("exit".into(), json!(null));
+        client.sender.send(exit.into()).unwrap();
+
+        let mut methods = Vec::new();
+        loop {
+            match next(&client) {
+                Message::Notification(n) => methods.push(n.method),
+                Message::Response(response) => {
+                    assert_eq!(response.id, 2.into());
+                    break;
+                }
+                Message::Request(request) => panic!("unexpected request: {request:?}"),
+            }
+        }
+        assert_eq!(
+            methods,
+            ["textDocument/publishDiagnostics", "spirolo/checked"]
+        );
+        let code = code
+            .recv_timeout(PATIENCE)
+            .expect("the server did not return after exit");
+        assert_eq!(code, 0);
+    }
 }
