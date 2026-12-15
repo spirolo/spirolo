@@ -815,7 +815,29 @@ fn a_vitest_file_status_neither_passed_nor_failed_is_one_diagnostic_and_its_resu
         vec![warning(
             "run_record_unreadable",
             "reports/run-1.json",
-            "reports/run-1.json: file result 0 (src/hook.test.ts) has the status `Failed`, \
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has the status \"Failed\", \
+             neither `passed` nor `failed`: it gets no file-level row, and its results are \
+             recorded as written",
+        )]
+    );
+}
+
+/// The status is the report's text, not Spirolo's: the warning quotes it with its escapes,
+/// so a status that holds a line break stays on the warning's one line.
+#[test]
+fn a_vitest_file_status_is_quoted_in_its_diagnostic() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed\n", "message": "",
+         "assertionResults": []}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/price.test.ts) has the status \"passed\\n\", \
              neither `passed` nor `failed`: it gets no file-level row, and its results are \
              recorded as written",
         )]
@@ -933,7 +955,7 @@ fn a_vitest_file_with_neither_its_status_nor_its_message_is_one_diagnostic() {
         vec![warning(
             "run_record_unreadable",
             "reports/run-1.json",
-            "reports/run-1.json: file result 0 (src/load.test.ts) has the status `Failed`, \
+            "reports/run-1.json: file result 0 (src/load.test.ts) has the status \"Failed\", \
              neither `passed` nor `failed`, and has no `message`: it gets no file-level row, \
              and its results are recorded as written",
         )]

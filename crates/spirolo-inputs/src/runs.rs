@@ -731,7 +731,7 @@ impl FileResult {
         match self.status.as_deref() {
             Some("passed" | "failed") => {}
             Some(status) => unread.push(format!(
-                "has the status `{status}`, neither `passed` nor `failed`"
+                "has the status {status:?}, neither `passed` nor `failed`"
             )),
             None => unread.push("has no `status`".to_owned()),
         }
