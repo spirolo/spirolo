@@ -918,6 +918,28 @@ fn a_passed_vitest_file_without_its_message_is_one_diagnostic_and_its_results_ar
     );
 }
 
+/// A file result with an unknown status and no message is one bad record: one warning
+/// names both.
+#[test]
+fn a_vitest_file_with_neither_its_status_nor_its_message_is_one_diagnostic() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/load.test.ts", "status": "Failed", "assertionResults": []}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(tables.runs, vec![]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/load.test.ts) has the status `Failed`, \
+             neither `passed` nor `failed`, and has no `message`: it gets no file-level row, \
+             and its results are recorded as written",
+        )]
+    );
+}
+
 /// A file with a message that vitest did not mark failed is not a file-level failure. No
 /// known writer emits this: vitest gives a message only to a file it marks failed.
 #[test]

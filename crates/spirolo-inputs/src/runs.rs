@@ -741,7 +741,7 @@ impl FileResult {
         (!unread.is_empty()).then(|| {
             format!(
                 "{}: it gets no file-level row, and its results are recorded as written",
-                unread.join(" and ")
+                unread.join(", and ")
             )
         })
     }
