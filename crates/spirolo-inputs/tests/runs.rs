@@ -816,8 +816,8 @@ fn a_vitest_file_status_neither_passed_nor_failed_is_one_diagnostic_and_its_resu
             "run_record_unreadable",
             "reports/run-1.json",
             "reports/run-1.json: file result 0 (src/hook.test.ts) has the status `faileX`, \
-             neither `passed` nor `failed`: whether it failed outside its tests is unknown, \
-             and its results are recorded as written",
+             neither `passed` nor `failed`: it gets no file-level row, and its results are \
+             recorded as written",
         )]
     );
 }
@@ -850,8 +850,8 @@ fn a_vitest_file_without_its_status_is_one_diagnostic_and_its_results_are_kept()
         vec![warning(
             "run_record_unreadable",
             "reports/run-1.json",
-            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `status`: whether it \
-             failed outside its tests is unknown, and its results are recorded as written",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `status`: it gets no \
+             file-level row, and its results are recorded as written",
         )]
     );
 }
@@ -885,8 +885,35 @@ fn a_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept(
         vec![warning(
             "run_record_unreadable",
             "reports/run-1.json",
-            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `message`: whether it \
-             failed outside its tests is unknown, and its results are recorded as written",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `message`: it gets \
+             no file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// A passed file without its `message` did not fail, yet it is not the shape vitest writes:
+/// the warning says what the reader does, and claims nothing about the file.
+#[test]
+fn a_passed_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "rounds", "status": "passed", "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/price.test.ts", "rounds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/price.test.ts) has no `message`: it gets no \
+             file-level row, and its results are recorded as written",
         )]
     );
 }

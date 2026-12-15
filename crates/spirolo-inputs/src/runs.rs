@@ -110,8 +110,8 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             diagnostics.push(record_unreadable(
                 context,
                 &format!(
-                    "file result {index} ({file}) {}: whether it failed outside its tests is \
-                     unknown, and its results are recorded as written",
+                    "file result {index} ({file}) {}: it gets no file-level row, and its \
+                     results are recorded as written",
                     unread.join(" and ")
                 ),
             ));
