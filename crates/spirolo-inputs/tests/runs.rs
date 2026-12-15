@@ -1693,33 +1693,6 @@ fn a_junit_row_joins_the_test_with_its_file_and_title_path_and_an_unmatched_row_
 
 // ------------------------------------------------------------ damaged copies
 
-/// Whether a file result `intact` marks as failed outside its tests (status `failed`, a
-/// message of its own) lost that mark in `damaged`: its `status` or `message` key, or its
-/// status, damaged. The file-level row is then lost with no diagnostic (#133), so the
-/// property leaves such a copy out until that is decided.
-fn file_failure_lost(intact: &[u8], damaged: &[u8]) -> bool {
-    let failures = |bytes: &[u8]| -> Vec<bool> {
-        let report = serde_json::from_slice::<serde_json::Value>(bytes).unwrap_or_default();
-        let files = report["testResults"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        files
-            .iter()
-            .map(|file| {
-                file["status"] == "failed"
-                    && file["message"]
-                        .as_str()
-                        .is_some_and(|message| !message.is_empty())
-            })
-            .collect()
-    };
-    failures(intact)
-        .iter()
-        .zip(failures(damaged))
-        .any(|(&intact, damaged)| intact && !damaged)
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
@@ -1732,7 +1705,6 @@ proptest! {
     fn a_damaged_vitest_report_loses_rows_only_with_a_diagnostic_that_says_so(
         copy in damage::copies(&[VITEST_JSON, FILE_LEVEL_JSON])
     ) {
-        prop_assume!(!file_failure_lost(copy.intact.as_bytes(), &copy.bytes));
         let context = context("report.json");
         let intact = read_vitest_json(&context, copy.intact.as_bytes(), &[]);
         let damaged = read_vitest_json(&context, &copy.bytes, &[]);
