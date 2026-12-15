@@ -98,27 +98,9 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             ));
             continue;
         };
-        // What the file result lacks of the shape vitest writes on every file: one warning.
-        let mut unread = Vec::new();
-        match file_result.status.as_deref() {
-            Some("passed" | "failed") => {}
-            Some(status) => unread.push(format!(
-                "has the status `{status}`, neither `passed` nor `failed`"
-            )),
-            None => unread.push("has no `status`".to_owned()),
-        }
-        if file_result.message.is_none() {
-            unread.push("has no `message`".to_owned());
-        }
-        if !unread.is_empty() {
-            diagnostics.push(record_unreadable(
-                context,
-                &format!(
-                    "file result {index} ({file}) {}: it gets no file-level row, and its \
-                     results are recorded as written",
-                    unread.join(" and ")
-                ),
-            ));
+        if let Some(unread) = file_result.unread() {
+            let message = format!("file result {index} ({file}) {unread}");
+            diagnostics.push(record_unreadable(context, &message));
         }
         let failed_outside_tests = file_result.failed_outside_tests();
         if failed_outside_tests {
@@ -741,6 +723,29 @@ struct FileResult {
 }
 
 impl FileResult {
+    /// What the file result lacks of the shape vitest writes on every file (a `status` of
+    /// `passed` or `failed`, and a `message`) and what the reader does then; `None` when it
+    /// has both.
+    fn unread(&self) -> Option<String> {
+        let mut unread = Vec::new();
+        match self.status.as_deref() {
+            Some("passed" | "failed") => {}
+            Some(status) => unread.push(format!(
+                "has the status `{status}`, neither `passed` nor `failed`"
+            )),
+            None => unread.push("has no `status`".to_owned()),
+        }
+        if self.message.is_none() {
+            unread.push("has no `message`".to_owned());
+        }
+        (!unread.is_empty()).then(|| {
+            format!(
+                "{}: it gets no file-level row, and its results are recorded as written",
+                unread.join(" and ")
+            )
+        })
+    }
+
     /// Whether the file failed outside any test body: vitest marks the file `failed` and
     /// gives it its own message when a hook threw or the module failed to load. A file that
     /// failed only through its tests carries an empty message.
