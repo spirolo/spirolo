@@ -95,19 +95,24 @@ pub fn read_vitest_json(context: &RunContext, bytes: &[u8], test_cases: &[TestCa
             ));
             continue;
         };
-        let status = match file_result.status.as_deref() {
-            Some("passed" | "failed") => None,
-            Some(status) => Some(format!(
+        let mut unread = Vec::new();
+        match file_result.status.as_deref() {
+            Some("passed" | "failed") => {}
+            Some(status) => unread.push(format!(
                 "has the status `{status}`, neither `passed` nor `failed`"
             )),
-            None => Some("has no `status`".to_owned()),
-        };
-        if let Some(status) = status {
+            None => unread.push("has no `status`".to_owned()),
+        }
+        if file_result.message.is_none() {
+            unread.push("has no `message`".to_owned());
+        }
+        if !unread.is_empty() {
             diagnostics.push(record_unreadable(
                 context,
                 &format!(
-                    "file result {index} ({file}) {status}: whether it failed outside its tests \
-                     is unknown, and its results are recorded as written"
+                    "file result {index} ({file}) {}: whether it failed outside its tests is \
+                     unknown, and its results are recorded as written",
+                    unread.join(" and ")
                 ),
             ));
         }
@@ -727,7 +732,7 @@ struct FileResult {
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
-    message: String,
+    message: Option<String>,
     assertion_results: Vec<Record<AssertionResult>>,
 }
 
@@ -736,7 +741,8 @@ impl FileResult {
     /// gives it its own message when a hook threw or the module failed to load. A file that
     /// failed only through its tests carries an empty message.
     fn failed_outside_tests(&self) -> bool {
-        self.status.as_deref() == Some("failed") && !self.message.is_empty()
+        self.status.as_deref() == Some("failed")
+            && self.message.as_deref().is_some_and(|m| !m.is_empty())
     }
 }
 

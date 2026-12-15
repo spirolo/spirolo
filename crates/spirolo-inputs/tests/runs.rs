@@ -856,6 +856,41 @@ fn a_vitest_file_without_its_status_is_one_diagnostic_and_its_results_are_kept()
     );
 }
 
+/// Vitest writes a `message` on every file result, empty unless the file itself failed. A
+/// failed file without it, its key damaged after the run, cannot say whether it failed
+/// outside its tests: one warning names the file result, and its results are kept as written,
+/// with no file-level row.
+#[test]
+fn a_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "status": "failed", "messagz": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `message`: whether it \
+             failed outside its tests is unknown, and its results are recorded as written",
+        )]
+    );
+}
+
 /// A file with a message that vitest did not mark failed is not a file-level failure. No
 /// known writer emits this: vitest gives a message only to a file it marks failed.
 #[test]
