@@ -340,7 +340,7 @@ pub fn run() -> ExitCode {
         Command::Flake(args) => check(&args.common, "flake", Some(Family::Flake), false),
         Command::Explain(args) => explain(&args),
         Command::Lsp { all } => lsp::serve(all),
-        Command::Mcp => mcp::serve(),
+        Command::Mcp => mcp::serve(std::io::stdin().lock(), std::io::stdout().lock()),
         Command::RuleStatus { .. } => write_stdout("rule-status", spirolo_rules::status::json()),
     };
     ExitCode::from(code)
