@@ -255,6 +255,13 @@ fn a_tracker_prefix_that_only_starts_like_a_standard_is_a_ticket() {
 }
 
 #[test]
+fn a_two_letter_tracker_prefix_is_a_ticket() {
+    // Two letters are enough: only the listed ones (`TS`, `ES`) are not a tracker.
+    let m = skipped_beside("blocked by QA-12");
+    assert!(findings(&m).is_empty(), "QA-12 links the skip");
+}
+
+#[test]
 fn a_tracker_prefix_that_only_ends_like_a_standard_is_a_ticket() {
     // `SALES` is not `ES`, `OPTS` is not `TS`.
     for key in ["SALES-12", "OPTS-9"] {
