@@ -11,6 +11,7 @@
 // functions only, and the helpers of this crate sit outside one.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use predicates::prelude::*;
@@ -705,13 +706,9 @@ fn a_handlers_glob_that_does_not_compile_names_the_config_it_came_from() {
     let config = dir.join("external.jsonc");
     std::fs::write(&config, "{ \"handlers\": [\"src/[api\"] }\n").unwrap();
 
-    let output = spirolo()
-        .args(["check", "--all", "--format", "json", "--config"])
-        .arg(&config)
-        .arg(&root)
-        .output()
-        .unwrap();
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    // A glob that does not compile is a diagnostic: the run goes on and exits as a clean one.
+    let (code, json) = check_json_with(&root, &["--config".as_ref(), config.as_os_str()]);
+    assert_eq!(code, Some(0), "{json:#}");
     let invalid: Vec<&serde_json::Value> = json["diagnostics"]
         .as_array()
         .unwrap()
@@ -757,8 +754,14 @@ fn skipped_files(json: &serde_json::Value) -> Vec<&str> {
 
 /// The JSON report of `spirolo check --all` on `root`, with the exit code.
 fn check_json(root: &Path) -> (Option<i32>, serde_json::Value) {
+    check_json_with(root, &[])
+}
+
+/// [`check_json`] with `args` before the root, such as `--config <path>`.
+fn check_json_with(root: &Path, args: &[&OsStr]) -> (Option<i32>, serde_json::Value) {
     let output = spirolo()
         .args(["check", "--all", "--format", "json"])
+        .args(args)
         .arg(root)
         .output()
         .unwrap();
