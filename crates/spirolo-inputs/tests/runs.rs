@@ -502,7 +502,8 @@ fn a_vitest_file_or_result_written_as_an_array_is_one_diagnostic_each() {
 #[test]
 fn a_vitest_result_with_only_its_title_and_status_is_still_a_row() {
     let report = r#"{"testResults": [
-        {"name": "src/price.test.ts", "assertionResults": [{"title": "rounds", "status": "passed"}]}
+        {"name": "src/price.test.ts", "status": "passed", "message": "",
+         "assertionResults": [{"title": "rounds", "status": "passed"}]}
     ]}"#;
     let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
 
@@ -656,12 +657,14 @@ fn a_negative_vitest_start_time_is_one_diagnostic_and_the_rows_have_no_start() {
 #[test]
 fn a_vitest_file_outside_the_root_is_a_diagnostic_and_its_results_are_not_recorded() {
     let passed = r#"{"title": "rounds", "status": "passed"}"#;
+    let file = r#""status": "passed", "message": """#;
     let report = format!(
         r#"{{"testResults": [
-            {{"name": "src/relative.test.ts", "assertionResults": [{passed}]}},
-            {{"name": "/work/shop/src/inside.test.ts", "assertionResults": [{passed}]}},
-            {{"name": "/work/shop-old/src/sibling.test.ts", "assertionResults": [{passed}, {passed}]}},
-            {{"name": "/elsewhere/src/far.test.ts", "assertionResults": []}}
+            {{"name": "src/relative.test.ts", {file}, "assertionResults": [{passed}]}},
+            {{"name": "/work/shop/src/inside.test.ts", {file}, "assertionResults": [{passed}]}},
+            {{"name": "/work/shop-old/src/sibling.test.ts", {file},
+              "assertionResults": [{passed}, {passed}]}},
+            {{"name": "/elsewhere/src/far.test.ts", {file}, "assertionResults": []}}
         ]}}"#
     );
     // The root as a user may write it, with its trailing slash.
@@ -781,6 +784,181 @@ fn a_vitest_file_that_failed_outside_its_tests_gets_a_file_level_row() {
                 Some(0),
             ),
         ]
+    );
+}
+
+/// Vitest marks a file `passed` or `failed`, nothing else. A file status it never writes,
+/// damaged after the run, cannot say whether the file failed outside its tests: one warning
+/// names the file result, and its results are kept as written, with no file-level row.
+#[test]
+fn a_vitest_file_status_neither_passed_nor_failed_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "status": "Failed", "message": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has the status \"Failed\", \
+             neither `passed` nor `failed`: it gets no file-level row, and its results are \
+             recorded as written",
+        )]
+    );
+}
+
+/// The status is the report's text, not Spirolo's: the warning quotes it with its escapes,
+/// so a status that holds a line break stays on the warning's one line.
+#[test]
+fn a_vitest_file_status_is_quoted_in_its_diagnostic() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed\n", "message": "",
+         "assertionResults": []}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/price.test.ts) has the status \"passed\\n\", \
+             neither `passed` nor `failed`: it gets no file-level row, and its results are \
+             recorded as written",
+        )]
+    );
+}
+
+/// Vitest writes a `status` on every file result. One without it, its key damaged after the
+/// run, cannot say whether the file failed outside its tests: one warning names the file
+/// result, and its results are kept as written, with no file-level row.
+#[test]
+fn a_vitest_file_without_its_status_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "statuz": "failed", "message": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `status`: it gets no \
+             file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// Vitest writes a `message` on every file result, empty unless the file itself failed. A
+/// failed file without it, its key damaged after the run, cannot say whether it failed
+/// outside its tests: one warning names the file result, and its results are kept as written,
+/// with no file-level row.
+#[test]
+fn a_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "status": "failed", "messagz": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `message`: it gets \
+             no file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// A passed file without its `message` did not fail, yet it is not the shape vitest writes:
+/// the warning says what the reader does, and claims nothing about the file.
+#[test]
+fn a_passed_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "rounds", "status": "passed", "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/price.test.ts", "rounds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/price.test.ts) has no `message`: it gets no \
+             file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// A file result with an unknown status and no message is one bad record: one warning
+/// names both.
+#[test]
+fn a_vitest_file_with_an_unknown_status_and_no_message_is_one_diagnostic() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/load.test.ts", "status": "Failed", "assertionResults": []}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(tables.runs, vec![]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/load.test.ts) has the status \"Failed\", \
+             neither `passed` nor `failed`, and has no `message`: it gets no file-level row, \
+             and its results are recorded as written",
+        )]
     );
 }
 
@@ -1586,33 +1764,6 @@ fn a_junit_row_joins_the_test_with_its_file_and_title_path_and_an_unmatched_row_
 
 // ------------------------------------------------------------ damaged copies
 
-/// Whether a file result `intact` marks as failed outside its tests (status `failed`, a
-/// message of its own) lost that mark in `damaged`: its `status` or `message` key, or its
-/// status, damaged. The file-level row is then lost with no diagnostic (#133), so the
-/// property leaves such a copy out until that is decided.
-fn file_failure_lost(intact: &[u8], damaged: &[u8]) -> bool {
-    let failures = |bytes: &[u8]| -> Vec<bool> {
-        let report = serde_json::from_slice::<serde_json::Value>(bytes).unwrap_or_default();
-        let files = report["testResults"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        files
-            .iter()
-            .map(|file| {
-                file["status"] == "failed"
-                    && file["message"]
-                        .as_str()
-                        .is_some_and(|message| !message.is_empty())
-            })
-            .collect()
-    };
-    failures(intact)
-        .iter()
-        .zip(failures(damaged))
-        .any(|(&intact, damaged)| intact && !damaged)
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
@@ -1625,7 +1776,6 @@ proptest! {
     fn a_damaged_vitest_report_loses_rows_only_with_a_diagnostic_that_says_so(
         copy in damage::copies(&[VITEST_JSON, FILE_LEVEL_JSON])
     ) {
-        prop_assume!(!file_failure_lost(copy.intact.as_bytes(), &copy.bytes));
         let context = context("report.json");
         let intact = read_vitest_json(&context, copy.intact.as_bytes(), &[]);
         let damaged = read_vitest_json(&context, &copy.bytes, &[]);
