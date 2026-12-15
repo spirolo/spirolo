@@ -128,6 +128,36 @@ fn the_churn_file_the_config_names_is_read_from_the_root() {
     assert_eq!(view["hotspots"][0]["churn"], 8);
 }
 
+/// A line that is not `added<TAB>deleted<TAB>path` is one diagnostic beside the ranking, and
+/// the lines around it still count. The line is written for this test, between the two of
+/// [`CHURN`].
+#[test]
+fn a_churn_line_that_is_not_numstat_is_a_diagnostic_beside_the_ranking() {
+    let root = price_project("churn-line-unreadable");
+    write(
+        &root,
+        "churn.txt",
+        "1\t0\tsrc/price.ts\nseven\t0\tsrc/price.ts\n6\t0\tsrc/price.ts\n",
+    );
+
+    let view = hotspots(&root, &["--churn", "churn.txt"], "");
+
+    let codes: Vec<_> = view["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|diagnostic| (&diagnostic["code"], &diagnostic["file"]))
+        .collect();
+    assert_eq!(
+        codes,
+        [(
+            &Value::from("churn_line_unreadable"),
+            &Value::from("churn.txt")
+        )]
+    );
+    assert_eq!(view["hotspots"][0]["churn"], 8);
+}
+
 // -------------------------------------------------------------- snapshots
 
 /// `widget.test.ts` after its test `was removed` was deleted.
@@ -278,6 +308,50 @@ fn a_snap_file_under_node_modules_or_git_is_not_read() {
             "src/__snapshots__/widget.test.ts.snap".to_owned(),
             9,
             "stale-entry".to_owned(),
+        )]
+    );
+}
+
+/// Each diagnostic of `check --all --format json` on `root` whose code starts with `prefix`,
+/// as its code and file.
+fn diagnostics(root: &Path, prefix: &str) -> Vec<(String, String)> {
+    let output = spirolo()
+        .args(["check", "--all", "--format", "json"])
+        .arg(root)
+        .output()
+        .unwrap();
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    view["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|diagnostic| diagnostic["code"].as_str().unwrap().starts_with(prefix))
+        .map(|diagnostic| {
+            (
+                diagnostic["code"].as_str().unwrap().to_owned(),
+                diagnostic["file"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// A key with no ordinal after the test name is not one vitest writes: the line is written
+/// for this test, after the entries of [`WIDGET_SNAP`].
+#[test]
+fn a_snap_key_with_no_ordinal_is_a_diagnostic_of_check() {
+    let root = project("snapshot-malformed-key");
+    write(&root, "src/widget.test.ts", WIDGET_TEST);
+    write(
+        &root,
+        "src/__snapshots__/widget.test.ts.snap",
+        &format!("{WIDGET_SNAP}\nexports[`renders`] = `1`;\n"),
+    );
+
+    assert_eq!(
+        diagnostics(&root, "snapshot_"),
+        [(
+            "snapshot_key_malformed".to_owned(),
+            "src/__snapshots__/widget.test.ts.snap".to_owned(),
         )]
     );
 }

@@ -667,3 +667,35 @@ fn check_reads_the_json_run_files_and_skips_other_files_beside_them() {
         "{codes:?}"
     );
 }
+
+/// A run file cut short is one diagnostic naming it, and the run files beside it are still
+/// read. The cut file is written for this test.
+#[test]
+fn a_run_file_that_does_not_parse_is_a_diagnostic_and_the_others_are_read() {
+    let root = project("read-back-unreadable");
+    ingest_runs(&root, &[("aaa111", 1_790_848_800_000, "passed")]);
+    write(&root, ".spirolo/runs/cut.json", "{\n  \"version\": 1,\n");
+
+    let output = spirolo()
+        .args(["flake", "--format", "json"])
+        .arg(&root)
+        .output()
+        .unwrap();
+
+    let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let diagnostics: Vec<_> = view["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|diagnostic| diagnostic["code"].as_str().unwrap().starts_with("run_"))
+        .map(|diagnostic| (&diagnostic["code"], &diagnostic["file"]))
+        .collect();
+    assert_eq!(
+        diagnostics,
+        [(
+            &Value::from("run_file_unreadable"),
+            &Value::from(".spirolo/runs/cut.json")
+        )]
+    );
+    assert_eq!(view["runs"].as_array().unwrap().len(), 1);
+}
