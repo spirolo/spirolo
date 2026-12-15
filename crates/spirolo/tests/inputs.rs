@@ -14,12 +14,11 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use serde_json::Value;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 /// The `inputs-` prefix keeps these dirs distinct from the other integration test files'
