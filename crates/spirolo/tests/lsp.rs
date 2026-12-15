@@ -505,6 +505,37 @@ fn a_config_that_cannot_be_read_publishes_nothing_and_checks_minus_one() {
 }
 
 #[test]
+fn a_config_raising_a_hygiene_rule_to_error_says_which_rule_it_refused() {
+    let root = weak_project("hygiene-error");
+    write(
+        &root,
+        ".spirolorc.jsonc",
+        "{ \"rules\": { \"duplicate-test\": \"error\" } }\n",
+    );
+    let client = Client::start(&root);
+    let failed = client.pass();
+
+    // The pass fails as `check` exits 2, and the message is the refusal, not a generic one.
+    assert_eq!(
+        failed.last().unwrap()["params"]["findings"],
+        -1,
+        "{failed:#?}"
+    );
+    let shown: Vec<&str> = failed
+        .iter()
+        .filter(|message| message["method"] == "window/showMessage")
+        .map(|message| message["params"]["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "spirolo: rule \"duplicate-test\" is a hygiene rule and cannot be set to error; \
+             hygiene findings are warn or info and never fail the build"
+        ]
+    );
+}
+
+#[test]
 fn a_pass_that_panics_keeps_the_last_diagnostics_and_the_next_save_publishes() {
     // A debug build panics in the analysis while the file `SPIROLO_TEST_PANIC` names exists.
     let root = weak_project("panic");
