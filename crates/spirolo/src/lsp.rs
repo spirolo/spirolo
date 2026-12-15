@@ -679,9 +679,9 @@ mod tests {
             .expect("the server sent nothing in time")
     }
 
-    #[test]
-    fn a_client_over_a_connection_in_memory_gets_a_pass_and_a_clean_exit() {
-        let root = project("memory");
+    /// Run `serve_over` on a thread with `root` and answer its `initialize`: the client end, and
+    /// where the server's exit code arrives. The first pass starts once this returns.
+    fn start(root: &std::path::Path) -> (Connection, mpsc::Receiver<u8>) {
         let (server, client) = Connection::memory();
         let (done, code) = mpsc::channel();
         std::thread::spawn(move || {
@@ -698,6 +698,13 @@ mod tests {
         assert_eq!(response.id, 1.into());
         let initialized = Notification::new("initialized".into(), json!({}));
         client.sender.send(initialized.into()).unwrap();
+        (client, code)
+    }
+
+    #[test]
+    fn a_client_over_a_connection_in_memory_gets_a_pass_and_a_clean_exit() {
+        let root = project("memory");
+        let (client, code) = start(&root);
 
         let mut published = Vec::new();
         let checked = loop {
@@ -734,6 +741,38 @@ mod tests {
         );
         let exit = Notification::new("exit".into(), json!(null));
         client.sender.send(exit.into()).unwrap();
+        let code = code
+            .recv_timeout(PATIENCE)
+            .expect("the server did not return after exit");
+        assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn an_exit_sent_during_the_first_pass_ends_the_server_cleanly_after_it() {
+        let root = project("exit-in-pass");
+        let (client, code) = start(&root);
+        // Sent before the first pass ends, both are read in the drain after it once the pump has
+        // queued them; otherwise the wait for the next message reads them, with the same answers.
+        let shutdown = Request::new(2.into(), "shutdown".into(), json!(null));
+        client.sender.send(shutdown.into()).unwrap();
+        let exit = Notification::new("exit".into(), json!(null));
+        client.sender.send(exit.into()).unwrap();
+
+        let mut methods = Vec::new();
+        loop {
+            match next(&client) {
+                Message::Notification(n) => methods.push(n.method),
+                Message::Response(response) => {
+                    assert_eq!(response.id, 2.into());
+                    break;
+                }
+                Message::Request(request) => panic!("unexpected request: {request:?}"),
+            }
+        }
+        assert_eq!(
+            methods,
+            ["textDocument/publishDiagnostics", "spirolo/checked"]
+        );
         let code = code
             .recv_timeout(PATIENCE)
             .expect("the server did not return after exit");
