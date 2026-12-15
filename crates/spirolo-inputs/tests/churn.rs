@@ -279,6 +279,32 @@ fn a_line_cut_short_is_a_diagnostic_and_the_lines_around_it_still_count() {
     assert_eq!(table.diagnostics, vec![unreadable(3, "5\t5")]);
 }
 
+/// A log has no end marker, so a log cut short reads as a shorter log with no diagnostic: a
+/// limit of the format (#134). A cut at a line boundary leaves a valid log; a cut inside a line
+/// leaves a last line with no newline, read as it stands, here a numstat line toward `src/pr`.
+#[test]
+fn a_log_cut_short_reads_as_a_shorter_log_with_no_diagnostic() {
+    let cut = |end: usize| read_numstat("churn.txt", &WITH_HEADERS.as_bytes()[..end]);
+    let at_a_line = WITH_HEADERS.find("10\t0\t").unwrap();
+    let inside_a_line = WITH_HEADERS.find("ice.ts").unwrap();
+
+    assert_eq!(cut("commit ".len()), ChurnTable::default());
+    assert_eq!(
+        cut(at_a_line),
+        ChurnTable {
+            churn: vec![churn("src/price.ts", 4, 2)],
+            diagnostics: vec![],
+        }
+    );
+    assert_eq!(
+        cut(inside_a_line),
+        ChurnTable {
+            churn: vec![churn("src/pr", 4, 2)],
+            diagnostics: vec![],
+        }
+    );
+}
+
 /// Git writes a tab in a path quoted, as `\t`, so a tab past the second one belongs to no
 /// path: here a damaged newline ran two numstat lines together. The line is a diagnostic,
 /// not one path that swallowed the second line's counts and path.
@@ -453,8 +479,9 @@ proptest! {
 
     /// A copy of a valid log with one byte replaced reads without panicking, and yields fewer
     /// rows only with a diagnostic the intact log does not give. A log has no whole-report
-    /// failure: each line is read or reported on its own. A log has no end marker either, so
-    /// one cut short reads as a shorter log with no diagnostic (#134): cuts are left out.
+    /// failure: each line is read or reported on its own. Cuts are left out by choice (#134):
+    /// a log has no end marker, so one cut short reads as a shorter log with no diagnostic, a
+    /// limit of the format that `read_numstat` documents and a test above pins.
     #[test]
     fn a_damaged_log_loses_rows_only_with_a_diagnostic_that_says_so(
         copy in damage::replaced(&[WITH_HEADERS, NUMSTAT_ONLY, FORMAT_FULL, FORMAT_FULLER])
