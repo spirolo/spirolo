@@ -11,6 +11,7 @@
 // functions only, and the helpers of this crate sit outside one.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use predicates::prelude::*;
@@ -667,6 +668,64 @@ fn each_ignored_config_entry_is_one_json_diagnostic_and_the_exit_code_holds() {
     }
 }
 
+#[test]
+fn the_handlers_globs_name_the_files_check_reads_handlers_from() {
+    let root = project("config-handlers");
+    // An MSW handler outside a `mocks` or `msw` directory: only a glob makes it a handler.
+    write(
+        &root,
+        "src/api/handlers.ts",
+        "import { http, HttpResponse } from 'msw'\n\
+         export const handlers = [http.get('/v1/users', () => HttpResponse.json([]))]\n",
+    );
+    let handler_files = |json: &serde_json::Value| -> Vec<String> {
+        json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "handler-drift")
+            .map(|f| f["file"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(handler_files(&check_json(&root).1), Vec::<String>::new());
+
+    write(
+        &root,
+        ".spirolorc.jsonc",
+        "{ \"handlers\": [\"src/api/**\"] }\n",
+    );
+    assert_eq!(handler_files(&check_json(&root).1), ["src/api/handlers.ts"]);
+}
+
+#[test]
+fn a_handlers_glob_that_does_not_compile_names_the_config_it_came_from() {
+    let root = project("config-handlers-invalid");
+    // A `--config` file whose name is not the default, so the diagnostic names the file read.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("config-handlers-invalid-side");
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("external.jsonc");
+    std::fs::write(&config, "{ \"handlers\": [\"src/[api\"] }\n").unwrap();
+
+    // A glob that does not compile is a diagnostic: the run goes on and exits as a clean one.
+    let (code, json) = check_json_with(&root, &["--config".as_ref(), config.as_os_str()]);
+    assert_eq!(code, Some(0), "{json:#}");
+    let invalid: Vec<&serde_json::Value> = json["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "glob_invalid")
+        .collect();
+    assert_eq!(invalid.len(), 1, "{json:#}");
+    assert_eq!(invalid[0]["file"], "external.jsonc");
+    assert!(
+        invalid[0]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("ignoring handler glob \"src/[api\""),
+        "{json:#}"
+    );
+}
+
 // --------------------------------------------------------------------------- deep nesting
 
 /// The bracket depth past which a file is skipped with `nesting_too_deep` (#103).
@@ -695,8 +754,14 @@ fn skipped_files(json: &serde_json::Value) -> Vec<&str> {
 
 /// The JSON report of `spirolo check --all` on `root`, with the exit code.
 fn check_json(root: &Path) -> (Option<i32>, serde_json::Value) {
+    check_json_with(root, &[])
+}
+
+/// [`check_json`] with `args` before the root, such as `--config <path>`.
+fn check_json_with(root: &Path, args: &[&OsStr]) -> (Option<i32>, serde_json::Value) {
     let output = spirolo()
         .args(["check", "--all", "--format", "json"])
+        .args(args)
         .arg(root)
         .output()
         .unwrap();
