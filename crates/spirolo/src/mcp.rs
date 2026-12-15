@@ -259,6 +259,25 @@ mod tests {
         }
     }
 
+    /// A writer that keeps what it is given and counts the bytes its last `flush` pushed out.
+    #[derive(Default)]
+    struct Flushed {
+        written: Vec<u8>,
+        flushed: usize,
+    }
+
+    impl Write for Flushed {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.written.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.flushed = self.written.len();
+            Ok(())
+        }
+    }
+
     #[test]
     fn initialize_is_answered_on_one_line() {
         let mut output = Vec::new();
@@ -316,5 +335,14 @@ mod tests {
     #[test]
     fn a_writer_that_fails_otherwise_makes_serve_return_2() {
         assert_eq!(serve(INITIALIZE, Fails(ErrorKind::Other)), 2);
+    }
+
+    #[test]
+    fn an_answer_is_flushed_once_written() {
+        // A client waits for each answer, so `serve` cannot leave one in a buffered writer.
+        let mut output = Flushed::default();
+        serve(INITIALIZE, &mut output);
+        assert!(output.flushed > 0);
+        assert_eq!(output.flushed, output.written.len());
     }
 }
