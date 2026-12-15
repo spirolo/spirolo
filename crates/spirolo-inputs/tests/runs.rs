@@ -943,7 +943,7 @@ fn a_passed_vitest_file_without_its_message_is_one_diagnostic_and_its_results_ar
 /// A file result with an unknown status and no message is one bad record: one warning
 /// names both.
 #[test]
-fn a_vitest_file_with_neither_its_status_nor_its_message_is_one_diagnostic() {
+fn a_vitest_file_with_an_unknown_status_and_no_message_is_one_diagnostic() {
     let report = r#"{"testResults": [
         {"name": "/work/shop/src/load.test.ts", "status": "Failed", "assertionResults": []}
     ]}"#;
