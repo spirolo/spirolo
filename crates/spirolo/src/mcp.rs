@@ -4,17 +4,16 @@
 // An `allow` on the struct does not reach the derive's output.
 #![allow(clippy::empty_enums)]
 
-use std::io::{BufRead as _, Write as _};
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// Serve until stdin closes. Stdout contains only newline-delimited JSON-RPC messages.
-pub(crate) fn serve() -> u8 {
-    let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().split(b'\n') {
+/// Serve until `input` ends. `output` receives only newline-delimited JSON-RPC messages; the
+/// command passes stdin and stdout.
+pub(crate) fn serve(input: impl BufRead, mut output: impl Write) -> u8 {
+    for line in input.split(b'\n') {
         let response = match line {
             Ok(line) if line.iter().all(u8::is_ascii_whitespace) => None,
             Ok(line) => serde_json::from_slice::<Value>(&line).map_or_else(
@@ -37,7 +36,7 @@ pub(crate) fn serve() -> u8 {
             }
         };
         if let Some(response) = response {
-            if let Err(error) = writeln!(stdout, "{response}").and_then(|()| stdout.flush()) {
+            if let Err(error) = writeln!(output, "{response}").and_then(|()| output.flush()) {
                 if error.kind() == std::io::ErrorKind::BrokenPipe {
                     return super::EXIT_OK;
                 }
@@ -217,4 +216,25 @@ fn tools() -> Value {
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0", "id":id, "error":{"code":code, "message":message}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::serve;
+
+    const INITIALIZE: &[u8] = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+
+    #[test]
+    fn initialize_is_answered_on_one_line() {
+        let mut input = INITIALIZE.to_vec();
+        input.push(b'\n');
+        let mut output = Vec::new();
+        serve(&input[..], &mut output);
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.ends_with('\n'), "{text}");
+        assert_eq!(text.matches('\n').count(), 1, "{text}");
+        let response: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(response["id"], 1);
+        assert_eq!(response["result"]["serverInfo"]["name"], "spirolo");
+    }
 }
