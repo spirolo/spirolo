@@ -10,16 +10,15 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[allow(dead_code)]
 #[path = "support/status.rs"]
 mod status_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// Assert generated severities against the actual public status, then redact only those
 /// measured defaults so later adjudications cannot invalidate the config layout snapshots.

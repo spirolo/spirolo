@@ -9,14 +9,12 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
-
 #[path = "support/policy.rs"]
 mod policy_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// The title the fixture's first test carries once JavaScript has read its escapes
 /// (`node -e` prints the same string for the literal below).

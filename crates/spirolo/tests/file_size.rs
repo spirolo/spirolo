@@ -8,16 +8,15 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use serde_json::Value;
 use spirolo_model::MAX_FILE_BYTES;
 
 #[path = "support/policy.rs"]
 mod policy_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A project with one weak test, so a run has a finding the large file must not change.
 fn project(name: &str) -> PathBuf {

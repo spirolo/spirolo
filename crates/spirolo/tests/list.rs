@@ -6,12 +6,11 @@
 
 use std::path::PathBuf;
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 // Config and two unmodified tests from the dev corpus's NextChat pin (truth.json).
 // Jest injects their globals; neither test imports @jest/globals.

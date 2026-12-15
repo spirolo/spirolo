@@ -14,15 +14,14 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[path = "support/git.rs"]
 mod git_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 fn project(name: &str) -> PathBuf {

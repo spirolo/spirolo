@@ -12,7 +12,6 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use spirolo_rules::status::{RuleStatus, Verdict};
 
 #[allow(dead_code)]
@@ -22,9 +21,9 @@ mod status_support;
 #[path = "support/policy.rs"]
 mod policy_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// Run `spirolo explain` with `args`; return its stdout, asserting the exit code, and that a
 /// second run is byte-equal to the first.

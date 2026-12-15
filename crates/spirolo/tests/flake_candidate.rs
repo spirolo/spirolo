@@ -17,15 +17,13 @@
 
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
-
 #[allow(dead_code)]
 #[path = "support/status.rs"]
 mod status_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 /// The `flake-candidate-` prefix keeps these dirs distinct from the other integration test
