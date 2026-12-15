@@ -21,6 +21,16 @@ use crate::{EXIT_ERROR, EXIT_OK};
 /// Serve one client over stdio until `exit`.
 pub(crate) fn serve(all: bool) -> u8 {
     let (connection, io_threads) = Connection::stdio();
+    let code = serve_over(&connection, all);
+    if code != EXIT_OK {
+        return code;
+    }
+    finish(connection, io_threads)
+}
+
+/// Serve one client over `connection` until `exit`: 0, or 2 when `initialize` fails or names
+/// no root.
+fn serve_over(connection: &Connection, all: bool) -> u8 {
     let capabilities = json!({
         "textDocumentSync": {"openClose": true, "change": 0, "save": {"includeText": false}},
         "hoverProvider": true,
@@ -56,26 +66,26 @@ pub(crate) fn serve(all: bool) -> u8 {
     let mut trigger = true;
     loop {
         if trigger {
-            server.pass(&connection);
+            server.pass(connection);
             // Triggers that arrived during the pass fold into exactly one more.
             trigger = false;
             for message in incoming.try_iter() {
-                match server.handle(&connection, message) {
+                match server.handle(connection, message) {
                     Handled::Trigger => trigger = true,
-                    Handled::Exit => return finish(connection, io_threads),
+                    Handled::Exit => return EXIT_OK,
                     Handled::Done => {}
                 }
             }
             continue;
         }
         let Ok(message) = incoming.recv() else { break };
-        match server.handle(&connection, message) {
+        match server.handle(connection, message) {
             Handled::Trigger => trigger = true,
             Handled::Exit => break,
             Handled::Done => {}
         }
     }
-    finish(connection, io_threads)
+    EXIT_OK
 }
 
 /// Close the connection and wait for the transport threads.
