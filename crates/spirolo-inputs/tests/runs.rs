@@ -793,7 +793,7 @@ fn a_vitest_file_that_failed_outside_its_tests_gets_a_file_level_row() {
 #[test]
 fn a_vitest_file_status_neither_passed_nor_failed_is_one_diagnostic_and_its_results_are_kept() {
     let report = r#"{"testResults": [
-        {"name": "/work/shop/src/hook.test.ts", "status": "faileX", "message": "seed failed",
+        {"name": "/work/shop/src/hook.test.ts", "status": "Failed", "message": "seed failed",
          "assertionResults": [
            {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
             "failureMessages": []}
@@ -815,7 +815,7 @@ fn a_vitest_file_status_neither_passed_nor_failed_is_one_diagnostic_and_its_resu
         vec![warning(
             "run_record_unreadable",
             "reports/run-1.json",
-            "reports/run-1.json: file result 0 (src/hook.test.ts) has the status `faileX`, \
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has the status `Failed`, \
              neither `passed` nor `failed`: it gets no file-level row, and its results are \
              recorded as written",
         )]
