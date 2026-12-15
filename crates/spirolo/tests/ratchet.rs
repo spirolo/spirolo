@@ -156,6 +156,41 @@ fn adding_a_finding_surfaces_all_of_that_rule_in_the_file_and_error_exits_one() 
         .code(1);
 }
 
+#[test]
+fn a_baselined_human_check_with_all_and_no_rule_still_caps_a_file_at_five_rows() {
+    let skips = |titles: &[&str]| {
+        titles.iter().fold(
+            "import { it, expect } from 'vitest'\n".to_owned(),
+            |file, title| {
+                file + &format!("it.skip('{title}', () => {{ expect(sum(1, 2)).toBe(3) }})\n")
+            },
+        )
+    };
+    let root = project("ratchet-rise-capped");
+    write(&root, "src/a.test.ts", &skips(&["a one"]));
+    spirolo().arg("ratchet").arg(&root).assert().success();
+
+    // Six untracked skips: the file's count rises and all six surface.
+    write(
+        &root,
+        "src/a.test.ts",
+        &skips(&["a one", "a two", "a three", "a four", "a five", "a six"]),
+    );
+
+    // `--all` alone shows every rule; only `--rule <name> --all` lifts the five-row cap.
+    spirolo()
+        .args(["check", "--all"])
+        .arg(&root)
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("6 new")
+                .and(predicate::str::contains("  src/a.test.ts (6)\n"))
+                .and(predicate::str::contains("    … and 1 more\n"))
+                .and(predicate::str::contains("a six").not()),
+        );
+}
+
 // ------------------------------------------------------------------- a falling count prunes
 
 #[test]
