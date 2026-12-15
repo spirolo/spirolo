@@ -253,6 +253,16 @@ fn a_tracker_prefix_that_only_starts_like_a_standard_is_a_ticket() {
         assert!(findings(&m).is_empty(), "{key} links the skip");
     }
 }
+
+#[test]
+fn a_tracker_prefix_that_only_ends_like_a_standard_is_a_ticket() {
+    // `SALES` is not `ES`, `OPTS` is not `TS`.
+    for key in ["SALES-12", "OPTS-9"] {
+        let m = skipped_beside(&format!("blocked by {key}"));
+        assert!(findings(&m).is_empty(), "{key} links the skip");
+    }
+}
+
 #[test]
 fn a_skip_true_condition_is_unconditional() {
     // A Playwright `test.skip(true, "reason")` is captured as a Skip with condition "true".
