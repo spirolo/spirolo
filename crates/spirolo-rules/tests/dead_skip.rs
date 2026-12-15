@@ -182,6 +182,13 @@ fn a_bare_word_that_is_not_a_ticket_does_not_count_as_a_reference() {
     assert_eq!(findings(&m).len(), 1, "no #123, no KEY-123, no URL");
 }
 
+#[test]
+fn one_capital_letter_and_a_number_is_not_a_ticket() {
+    // A key needs two letters before the hyphen, wherever it sits in the text.
+    let m = skipped_beside("fails on step X-2");
+    assert_eq!(findings(&m).len(), 1, "X-2 is not a ticket");
+}
+
 /// An unconditional `skip` whose only text beside it is `comment`, the comment line just
 /// above the definition.
 fn skipped_beside(comment: &str) -> Model {
