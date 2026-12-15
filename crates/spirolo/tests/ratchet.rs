@@ -48,6 +48,16 @@ fn weak_test(title: &str) -> String {
     )
 }
 
+/// A test file of one skipped test per title, each with a real assertion.
+fn skips(titles: &[&str]) -> String {
+    titles.iter().fold(
+        "import { it, expect } from 'vitest'\n".to_owned(),
+        |file, title| {
+            file + &format!("it.skip('{title}', () => {{ expect(sum(1, 2)).toBe(3) }})\n")
+        },
+    )
+}
+
 /// A fixture with three weak tests across two files — three findings, all `warn`.
 fn three_findings(name: &str) -> PathBuf {
     let root = project(name);
@@ -107,14 +117,6 @@ fn adding_a_finding_surfaces_all_of_that_rule_in_the_file_and_error_exits_one() 
         spirolo_rules::status::Verdict::Dropped,
         "{GATING_RULE} is DROPPED, so no override can gate it: pick another rule for this test"
     );
-    let skips = |titles: &[&str]| {
-        titles.iter().fold(
-            "import { it, expect } from 'vitest'\n".to_owned(),
-            |file, title| {
-                file + &format!("it.skip('{title}', () => {{ expect(sum(1, 2)).toBe(3) }})\n")
-            },
-        )
-    };
     let root = project("ratchet-rise");
     write(&root, "src/a.test.ts", &skips(&["a one", "a two"]));
     write(&root, "src/b.test.ts", &skips(&["b one"]));
@@ -158,14 +160,6 @@ fn adding_a_finding_surfaces_all_of_that_rule_in_the_file_and_error_exits_one() 
 
 #[test]
 fn a_baselined_human_check_with_all_and_no_rule_still_caps_a_file_at_five_rows() {
-    let skips = |titles: &[&str]| {
-        titles.iter().fold(
-            "import { it, expect } from 'vitest'\n".to_owned(),
-            |file, title| {
-                file + &format!("it.skip('{title}', () => {{ expect(sum(1, 2)).toBe(3) }})\n")
-            },
-        )
-    };
     let root = project("ratchet-rise-capped");
     write(&root, "src/a.test.ts", &skips(&["a one"]));
     spirolo().arg("ratchet").arg(&root).assert().success();
