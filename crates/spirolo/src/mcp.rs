@@ -91,6 +91,9 @@ struct CheckInput {
     /// Every rule's findings, as `check --all`; otherwise only those of rules shown by default.
     #[serde(default)]
     all: bool,
+    /// The document without the model's tables, as `check --findings-only`.
+    #[serde(default)]
+    findings_only: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -186,7 +189,7 @@ fn check(input: &CheckInput) -> Result<String, String> {
             path: input.root.clone(),
             format: super::Format::Json,
             agent: false,
-            findings_only: false,
+            findings_only: input.findings_only,
             config: input.config.clone(),
             rule: input.rule.clone(),
             all: input.all,
@@ -202,8 +205,9 @@ fn check(input: &CheckInput) -> Result<String, String> {
 fn tools() -> Value {
     let root = json!({"type":"string", "description":"Project root; defaults to the server's current directory."});
     json!([
-        {"name":"check", "description":"Run enabled rules; return check --format json, only rules shown by default unless all is true. Each finding carries rule_status, its rule's measured verdict (PASS, UNADJUDICATED, INSUFFICIENT, SKIPPED, UNMEASURED, FAIL or DROPPED).",
-         "inputSchema":{"type":"object", "properties":{"root":root,"config":{"type":"string"},"rule":{"type":"string"},"all":{"type":"boolean"}}}},
+        {"name":"check", "description":"Run enabled rules; return check --format json, only rules shown by default unless all is true. Each finding carries rule_status, its rule's measured verdict (PASS, UNADJUDICATED, INSUFFICIENT, SKIPPED, UNMEASURED, FAIL or DROPPED). Set findings_only to true when you want the findings and not every module and test case, which are most of the result on a large project.",
+         "inputSchema":{"type":"object", "properties":{"root":root,"config":{"type":"string"},"rule":{"type":"string"},"all":{"type":"boolean"},
+            "findings_only":{"type":"boolean", "description":"Return only schema_version, findings, diagnostics and gates, each unchanged; false by default."}}}},
         {"name":"explain", "description":"Explain a finding id or rule name; return explain --format json.",
          "inputSchema":{"type":"object", "properties":{"root":root,"query":{"type":"string"},"config":{"type":"string"}}, "required":["query"]}},
         {"name":"impact", "description":"Rank tests reached by changed files; return impact --format json.",

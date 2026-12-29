@@ -10,12 +10,8 @@
 //! set: [`CypressConfig::spec_patterns`] is `None`, and every file under its directory is
 //! left undecided rather than reported.
 
-use oxc_allocator::Allocator;
-use oxc_parser::Parser;
-use oxc_span::SourceType;
-
 use crate::config_reader::{
-    data_value, export_parts, literal_strings, named_property, object_value, ConfigPart,
+    data_value, literal_strings, named_property, object_value, read_object,
 };
 
 /// Cypress's default `specPattern` for end-to-end specs.
@@ -53,33 +49,25 @@ pub(crate) fn read(root: &std::path::Path, path: &str) -> CypressConfig {
 
 /// The spec patterns a config's source declares, or `None` when it cannot be read whole.
 fn spec_patterns(path: &str, source: &str) -> Option<Vec<String>> {
-    let source_type = SourceType::from_path(path).ok()?;
-    if crate::nesting::too_deep(source) {
-        return None;
-    }
-    let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type).parse();
-    let parts = export_parts(&parsed.program);
-    let [ConfigPart::Object(config)] = parts.as_slice() else {
-        return None;
-    };
-    let mut patterns = Vec::new();
-    let mut declared = false;
-    for (kind, default) in [("e2e", E2E_DEFAULT), ("component", COMPONENT_DEFAULT)] {
-        let Some(value) = named_property(config, kind) else {
-            continue;
-        };
-        declared = true;
-        let block = object_value(data_value(value)?)?;
-        match named_property(block, "specPattern") {
-            Some(spec) => patterns.extend(literal_strings(data_value(spec)?)?),
-            None => patterns.push(default.to_owned()),
+    read_object(path, source, |config| {
+        let mut patterns = Vec::new();
+        let mut declared = false;
+        for (kind, default) in [("e2e", E2E_DEFAULT), ("component", COMPONENT_DEFAULT)] {
+            let Some(value) = named_property(config, kind) else {
+                continue;
+            };
+            declared = true;
+            let block = object_value(data_value(value)?)?;
+            match named_property(block, "specPattern") {
+                Some(spec) => patterns.extend(literal_strings(data_value(spec)?)?),
+                None => patterns.push(default.to_owned()),
+            }
         }
-    }
-    if !declared {
-        patterns.push(E2E_DEFAULT.to_owned());
-    }
-    Some(patterns)
+        if !declared {
+            patterns.push(E2E_DEFAULT.to_owned());
+        }
+        Some(patterns)
+    })
 }
 
 #[cfg(test)]

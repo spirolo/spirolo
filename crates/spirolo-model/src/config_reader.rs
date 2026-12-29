@@ -24,11 +24,14 @@
 //! reports "could not decide" and says what, rather than guessing what the config would
 //! have evaluated to at runtime.
 
+use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, BindingPattern, CallExpression, Declaration, ExportFromDeclaration, Expression,
     ImportDeclarationSpecifier, ObjectExpression, ObjectPropertyKind, Program, Statement,
     VariableDeclaration,
 };
+use oxc_parser::Parser;
+use oxc_span::SourceType;
 
 use crate::property_key::string_name;
 use crate::{Gate, GateFlag, GateTool, PresetImport, Threshold};
@@ -46,6 +49,25 @@ pub enum ConfigPart<'a> {
     /// A part the reader cannot see into — a `require`, a function, a binding it does not
     /// follow — with the reason, worded for [`Gate::could_not_read`].
     Unreadable(String),
+}
+
+/// What `read` makes of a config that exports one object literal and nothing else; `path` says
+/// which dialect `source` is. `None` when it exports anything else or nests too deep to parse.
+pub(crate) fn read_object<T>(
+    path: &str,
+    source: &str,
+    read: impl for<'a> FnOnce(&'a ObjectExpression<'a>) -> Option<T>,
+) -> Option<T> {
+    let source_type = SourceType::from_path(path).ok()?;
+    if crate::nesting::too_deep(source) {
+        return None;
+    }
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+    match export_parts(&parsed.program).as_slice() {
+        [ConfigPart::Object(config)] => read(config),
+        _ => None,
+    }
 }
 
 /// The parts of a config's exported value, in merge order.
@@ -1282,9 +1304,6 @@ fn values_array(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oxc_allocator::Allocator;
-    use oxc_parser::Parser;
-    use oxc_span::SourceType;
 
     #[test]
     fn method_options_keep_their_presence_and_unread_reasons() {

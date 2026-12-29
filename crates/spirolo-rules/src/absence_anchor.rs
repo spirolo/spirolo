@@ -18,7 +18,8 @@
 //! `toHaveBeenCalledTimes(n)` with `n` not the literal `0`, ... [`SPY_MATCHERS`]: a crashed
 //! render made no call), or a throwing Testing Library query (`getBy*`, `findBy*`,
 //! `within(...).getBy*`) anywhere in the body, including inside `waitFor(…)` callbacks, or a
-//! call to a helper that runs such a query or writes such an assertion ([`AnchoringHelpers`]).
+//! call to a helper that runs such a query or writes such an assertion ([`AnchoringHelpers`]),
+//! or a use that throws on an element missing from the render ([`ElementUses`]).
 //! An anchor in a hook of the enclosing `describe` (or of an outer one, or at file level)
 //! anchors every test under it, since the hook's throw fails the test. A test is flagged
 //! when it has at least one absence read and no anchor. Only `test(…)` / `it(…)` rows are
@@ -194,12 +195,14 @@ impl Rule for AbsenceAnchor {
     fn run(&self, model: &Model, config: &Config) -> Vec<Finding> {
         let severity = config.severity(self.name(), self.default_severity());
         let helpers = AnchoringHelpers::of(model);
-        let hooks = anchoring_hooks(model, &helpers);
+        let uses = ElementUses::of(model);
+        let hooks = anchoring_hooks(model, &helpers, &uses);
         let mut findings: Vec<Finding> = tests(model)
             .filter(|case| {
                 !is_playwright(case)
                     && is_unanchored_negation(case)
                     && !helpers.called_by(case)
+                    && !uses.fail(case)
                     && !hooks.anchor(case)
             })
             .map(|case| self.finding(case, severity))
@@ -360,14 +363,21 @@ impl AnchoringHooks<'_> {
     }
 }
 
-/// Every anchoring hook in the model: one whose own body anchors, or that calls an anchoring
-/// helper.
-fn anchoring_hooks<'m>(model: &'m Model, helpers: &AnchoringHelpers<'_>) -> AnchoringHooks<'m> {
+/// Every anchoring hook in the model: one whose own body anchors, that calls an anchoring
+/// helper, or that uses a missing element.
+fn anchoring_hooks<'m>(
+    model: &'m Model,
+    helpers: &AnchoringHelpers<'_>,
+    uses: &ElementUses<'_>,
+) -> AnchoringHooks<'m> {
     AnchoringHooks {
         scopes: model
             .test_cases
             .iter()
-            .filter(|row| row.kind == TestKind::Hook && (anchors(row) || helpers.called_by(row)))
+            .filter(|row| {
+                row.kind == TestKind::Hook
+                    && (anchors(row) || helpers.called_by(row) || uses.fail(row))
+            })
             .map(|row| (row.file.as_str(), row.suite_path.as_slice()))
             .collect(),
     }
@@ -437,6 +447,35 @@ impl<'m> AnchoringHelpers<'m> {
         uses.iter().any(|(offset, name)| {
             (row.span.start..row.span.end).contains(offset) && names.contains(name.as_str())
         })
+    }
+}
+
+/// The tests and hooks whose own code certainly fails on an empty render, whatever they assert:
+/// it uses an element looked up off the render in a way that throws when it is missing
+/// (`fireEvent.click(container.querySelector('button'))`, `input.focus()`), or calls a helper
+/// that runs a throwing query and is imported through a module that re-exports it. Read by the
+/// model (see [`FlakeNames::fails_on_empty_render`]).
+struct ElementUses<'m> {
+    /// Per file, the byte ranges of their calls.
+    failing: HashMap<&'m str, &'m [(u32, u32)]>,
+}
+
+impl<'m> ElementUses<'m> {
+    fn of(model: &'m Model) -> Self {
+        Self {
+            failing: model
+                .flake_names
+                .iter()
+                .map(|names| (names.file.as_str(), names.fails_on_empty_render.as_slice()))
+                .collect(),
+        }
+    }
+
+    /// Whether `row` is one of them.
+    fn fail(&self, row: &TestCase) -> bool {
+        self.failing
+            .get(row.file.as_str())
+            .is_some_and(|ranges| ranges.contains(&(row.span.start, row.span.end)))
     }
 }
 
