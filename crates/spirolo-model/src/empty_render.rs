@@ -2,23 +2,26 @@
 //! an element that is then missing: the raw material `absence-anchor` reads beside throwing
 //! queries and assertions.
 
+use std::cell::LazyCell;
 use std::collections::{HashMap, HashSet};
 
 use oxc_ast::ast::{
-    Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget,
+    Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression,
     AssignmentTargetPropertyIdentifier, AwaitExpression, BindingIdentifier, BindingPattern,
     BlockStatement, CallExpression, ChainElement, ChainExpression, Class, ComputedMemberExpression,
     ConditionalExpression, Declaration, DoWhileStatement, ExportDefaultDeclarationKind, Expression,
     ForInStatement, ForOfStatement, ForStatement, FormalParameters, Function, FunctionBody,
     IdentifierReference, IfStatement, ImportDeclaration, ImportDeclarationSpecifier,
-    LabeledStatement, LogicalExpression, ObjectPropertyKind, PrivateFieldExpression, Program,
-    ReturnStatement, SimpleAssignmentTarget, Statement, StaticMemberExpression, SwitchStatement,
-    TryStatement, VariableDeclarator, WhileStatement,
+    JSXElementName, LabeledStatement, LogicalExpression, MemberExpression, NewExpression,
+    ObjectPropertyKind, PrivateFieldExpression, Program, ReturnStatement, SimpleAssignmentTarget,
+    Statement, StaticMemberExpression, SwitchStatement, TryStatement, VariableDeclarator,
+    WhileStatement,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_span::Span;
 use oxc_syntax::scope::ScopeFlags;
 
+use crate::flake::hook_of;
 use crate::property_key::literal_name;
 use crate::{Module, ThrowingQuery};
 
@@ -35,6 +38,10 @@ pub(crate) struct EmptyRender {
     exports: HashMap<String, Exported>,
     /// The specifiers whose every export the file exports too (`export * from`).
     stars: Vec<String>,
+    /// Whether any code of the file makes nodes by hand.
+    makes_nodes: bool,
+    /// The names any code of the file refers to.
+    mentions: Vec<String>,
 }
 
 /// What an import names in its module.
@@ -57,8 +64,11 @@ enum Exported {
 #[derive(Debug, Default)]
 struct Ran {
     is_async: bool,
-    /// Whether it makes nodes by hand, in any part of it: see [`FileFacts::nodes_made`].
+    /// Whether it makes nodes by hand, in any part of it: see [`FileFacts::nodes_made`]. Read,
+    /// like `mentions`, for a function with a name only.
     makes_nodes: bool,
+    /// The names it refers to, in any part of it.
+    mentions: Vec<String>,
     /// Whether it uses an element looked up off the render in a way that throws.
     fails: bool,
     /// Which of its parameters it hands to `fireEvent.*`.
@@ -98,6 +108,7 @@ struct Called {
 pub(crate) fn collect(program: &Program<'_>) -> EmptyRender {
     let mut file = FileFacts::default();
     file.visit_program(program);
+    file.mentioned.sort_unstable();
     let mut functions = Functions {
         file: &file,
         lookups: HashSet::new(),
@@ -114,6 +125,8 @@ pub(crate) fn collect(program: &Program<'_>) -> EmptyRender {
     let mut names = EmptyRender {
         callbacks: callbacks.ran,
         functions: ran,
+        makes_nodes: !file.nodes_made.is_empty(),
+        mentions: file.mentions(program.span),
         ..EmptyRender::default()
     };
     names.read_modules(program);
@@ -222,12 +235,13 @@ pub(crate) fn link(
     files
         .iter()
         .map(|(path, file)| {
-            let nodes_made = project.calls_a_maker(path, file);
+            // Read only for a file that would count an element: it follows calls far.
+            let nodes_made = LazyCell::new(|| project.reaches_a_maker(path, file));
             let failing = file
                 .callbacks
                 .iter()
                 .filter(|(_, ran)| {
-                    !nodes_made && project.misses_an_element(path, ran)
+                    project.misses_an_element(path, ran) && !*nodes_made
                         || project.misses_a_query(path, ran)
                 })
                 .map(|(range, _)| *range)
@@ -247,17 +261,40 @@ struct Project<'m> {
 type Place<'m> = (&'m str, &'m str);
 
 impl<'m> Project<'m> {
-    /// Whether the code of the file at `path` calls a function that makes nodes by hand, which a
-    /// lookup in it may then find.
-    fn calls_a_maker(&self, path: &'m str, file: &'m EmptyRender) -> bool {
-        let callbacks = file.callbacks.iter().map(|(_, ran)| ran);
-        callbacks.chain(file.functions.values()).any(|ran| {
-            ran.calls.iter().any(|call| {
-                self.callee(path, call)
-                    .and_then(|place| self.ran(place))
-                    .is_some_and(|callee| callee.makes_nodes)
-            })
-        })
+    /// Whether the file at `path` refers to a function that makes nodes by hand, itself or
+    /// through the functions it refers to in turn: a lookup in the file may then find one. What
+    /// an import names that is no function read here counts by its whole file.
+    fn reaches_a_maker(&self, path: &'m str, file: &'m EmptyRender) -> bool {
+        let mut seen = HashSet::new();
+        let mut next: Vec<Place<'m>> = file.mentions.iter().map(|name| (path, &**name)).collect();
+        while let Some((path, name)) = next.pop() {
+            if !seen.insert((path, name)) {
+                continue;
+            }
+            let import = self.files.get(path).and_then(|file| file.imports.get(name));
+            let place = match import {
+                None => (path, name),
+                Some((specifier, imported)) => {
+                    let Some(module) = self.resolved(path, specifier) else {
+                        continue;
+                    };
+                    let place = match imported {
+                        Imported::Name(name) => self.exported(module, name, &mut HashSet::new()),
+                        Imported::Namespace => None,
+                    };
+                    place.unwrap_or((module, ""))
+                }
+            };
+            if let Some(ran) = self.ran(place) {
+                if ran.makes_nodes {
+                    return true;
+                }
+                next.extend(ran.mentions.iter().map(|name| (place.0, &**name)));
+            } else if import.is_some() && self.files.get(place.0).is_some_and(|f| f.makes_nodes) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a callback of the file at `path` uses an element looked up off the render in a
@@ -478,6 +515,11 @@ struct FileFacts {
     /// Where it makes nodes by hand (`document.createElement`, `innerHTML = '<p>'`). A lookup
     /// may then find one of those, whatever the component rendered.
     nodes_made: Vec<u32>,
+    /// Each name it refers to, other than as a JSX element, after where: a component's nodes
+    /// are the render's.
+    mentioned: Vec<(u32, String)>,
+    /// Whether its library's `fireEvent` and `act` are async, as Vue's and Svelte's are.
+    has_async_events: bool,
     /// Its functions that do nothing but look up an element off the render and return it.
     lookups: HashSet<String>,
 }
@@ -506,15 +548,36 @@ impl FileFacts {
             .is_some_and(|places| places.iter().any(|at| within(code, *at)))
     }
 
-    /// Whether `name` is declared once here and imported nowhere, so that it means one thing
-    /// wherever it is used.
+    /// Whether `name` is declared once here, imported nowhere and never assigned, so that it
+    /// means one thing wherever it is used.
     fn is_single(&self, name: &str) -> bool {
-        self.own.get(name) == Some(&1) && !self.imported.contains(name)
+        self.own.get(name) == Some(&1)
+            && !self.imported.contains(name)
+            && !self.assigned.contains_key(name)
+    }
+
+    /// The names `code` refers to, each once.
+    fn mentions(&self, code: Span) -> Vec<String> {
+        let from = self.mentioned.partition_point(|(at, _)| *at < code.start);
+        let names: HashSet<&String> = self.mentioned[from..]
+            .iter()
+            .take_while(|(at, _)| *at < code.end)
+            .map(|(_, name)| name)
+            .collect();
+        names.into_iter().cloned().collect()
     }
 }
 
 impl<'a> Visit<'a> for FileFacts {
     fn visit_import_declaration(&mut self, import: &ImportDeclaration<'a>) {
+        let specifier = import.source.value.as_str().unwrap_or_default();
+        // The file may take the library from a module of the project, but not its components.
+        self.has_async_events |= [".vue", ".svelte"]
+            .iter()
+            .any(|end| specifier.ends_with(end))
+            || ["@testing-library/vue", "@testing-library/svelte"]
+                .iter()
+                .any(|library| specifier.starts_with(library));
         for binding in import.specifiers.iter().flatten() {
             self.imported.insert(binding.local().name.to_string());
         }
@@ -522,6 +585,33 @@ impl<'a> Visit<'a> for FileFacts {
 
     fn visit_binding_identifier(&mut self, id: &BindingIdentifier<'a>) {
         *self.own.entry(id.name.to_string()).or_default() += 1;
+    }
+
+    fn visit_identifier_reference(&mut self, id: &IdentifierReference<'a>) {
+        self.mentioned.push((id.span.start, id.name.to_string()));
+    }
+
+    fn visit_jsx_element_name(&mut self, _name: &JSXElementName<'a>) {}
+
+    fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+        if matches!(&new.callee, Expression::Identifier(id)
+            if matches!(id.name.as_str(), "Image" | "Option" | "Audio") && self.is_foreign(&id.name))
+        {
+            self.nodes_made.push(new.span.start);
+        }
+        walk::walk_new_expression(self, new);
+    }
+
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        // A class or an attribute set on `<html>` or `<body>` is one a lookup may find.
+        let marks = matches!(
+            member.property.name.as_str(),
+            "classList" | "className" | "dataset" | "setAttribute" | "toggleAttribute"
+        );
+        if marks && is_document_root(&member.object) {
+            self.nodes_made.push(member.span.start);
+        }
+        walk::walk_static_member_expression(self, member);
     }
 
     fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
@@ -540,8 +630,10 @@ impl<'a> Visit<'a> for FileFacts {
     }
 
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        let sets_markup = matches!(&assignment.left, AssignmentTarget::StaticMemberExpression(member)
-            if matches!(member.property.name.as_str(), "innerHTML" | "outerHTML"));
+        let written = assignment.left.as_member_expression();
+        let sets_markup = written
+            .and_then(MemberExpression::static_property_name)
+            .is_some_and(|name| matches!(name.as_str(), Some("innerHTML" | "outerHTML")));
         let empties =
             matches!(&assignment.right, Expression::StringLiteral(text) if text.value.is_empty());
         if sets_markup && !empties {
@@ -554,10 +646,11 @@ impl<'a> Visit<'a> for FileFacts {
         if let Expression::StaticMemberExpression(member) = call.callee.get_inner_expression() {
             let makes_nodes = match member.property.name.as_str() {
                 // React and Preact have a `createElement` of their own, which makes no node.
-                "createElement" | "createElementNS" | "write" => {
-                    matches!(&member.object, Expression::Identifier(id) if id.name == "document")
+                "createElement" | "createElementNS" | "write" | "writeln" => {
+                    is_document(&member.object)
                 }
-                "insertAdjacentHTML"
+                "importNode"
+                | "insertAdjacentHTML"
                 | "createContextualFragment"
                 | "parseFromString"
                 | "cloneNode" => true,
@@ -569,6 +662,18 @@ impl<'a> Visit<'a> for FileFacts {
         }
         walk::walk_call_expression(self, call);
     }
+}
+
+/// Whether an expression is a document: `document`, `window.document`, `node.ownerDocument`.
+fn is_document(expression: &Expression<'_>) -> bool {
+    matches!(called_name(expression), Some("document" | "ownerDocument"))
+}
+
+/// Whether an expression is a document's `<html>` or `<body>`.
+fn is_document_root(expression: &Expression<'_>) -> bool {
+    matches!(expression.get_inner_expression(), Expression::StaticMemberExpression(member)
+        if matches!(member.property.name.as_str(), "body" | "documentElement")
+            && is_document(&member.object))
 }
 
 /// Whether a CSS selector can match only a node some component or test made: not a node every
@@ -598,10 +703,11 @@ fn names_a_rendered_node(selector: Option<&Argument<'_>>, root: Kind) -> bool {
                 .rfind(|compound| !compound.is_empty())
                 .unwrap_or_default();
             let (tag, rest) = last.split_at(last.find(['.', '#', '[', ':']).unwrap_or(last.len()));
+            let tag = tag.to_ascii_lowercase();
             let qualified = rest.contains(['.', '#', '[']);
             !tag.contains(COMPUTED)
-                && !DOCUMENT_TAGS.contains(&tag.to_ascii_lowercase().as_str())
-                && (qualified || !matches!(tag, "" | "*" | "div"))
+                && !DOCUMENT_TAGS.contains(&tag.as_str())
+                && (qualified || !matches!(tag.as_str(), "" | "*" | "div"))
         })
 }
 
@@ -725,7 +831,11 @@ impl Functions<'_> {
         if Body::new(self.file, code).returns_element(code) {
             self.lookups.insert(name.to_owned());
         }
-        self.ran.insert(name.to_owned(), Body::of(self.file, code));
+        let mut ran = Body::new(self.file, code).read(code);
+        let mut made = self.file.nodes_made.iter();
+        ran.makes_nodes = made.any(|at| within(code.span(), *at));
+        ran.mentions = self.file.mentions(code.span());
+        self.ran.insert(name.to_owned(), ran);
     }
 }
 
@@ -759,7 +869,12 @@ impl<'a> Visit<'a> for Callbacks<'_> {
         // What `act` and `waitFor` run is read with the callback that calls them.
         let is_inner = matches!(called_name(&call.callee), Some("act" | "waitFor"));
         if let Some(callback) = callback.filter(|_| !is_inner) {
-            let ran = Body::of(self.file, callback);
+            let mut body = Body::new(self.file, callback);
+            // A hook may run before the render, or after it is gone.
+            if hook_of(&call.callee).is_some() {
+                body.document = Kind::Other;
+            }
+            let ran = body.read(callback);
             if ran.fails || !ran.calls.is_empty() {
                 self.ran.push(((call.span.start, call.span.end), ran));
             }
@@ -783,6 +898,8 @@ struct Body<'f> {
     returns: bool,
     /// Whether the callback may have ended before the code being read.
     ended: bool,
+    /// What `document` is: nothing to look an element up on before the render.
+    document: Kind,
     /// Where an error thrown here goes: into a promise inside an async callback of `act`.
     throw: Throw,
     /// Whether this is a callback of `waitFor`, where only a query or a helper's query counts.
@@ -800,6 +917,7 @@ impl<'f> Body<'f> {
             settled: None,
             returns: true,
             ended: false,
+            document: Kind::Document,
             throw: Throw::Now,
             polled: false,
             ran: Ran::default(),
@@ -807,12 +925,10 @@ impl<'f> Body<'f> {
     }
 
     /// What certainly runs in `code`.
-    fn of(file: &'f FileFacts, code: Code<'_, '_>) -> Ran {
-        let mut body = Self::new(file, code);
-        body.ran.is_async = code.is_async();
-        body.ran.makes_nodes = file.nodes_made.iter().any(|at| within(code.span(), *at));
-        body.run(code);
-        body.ran
+    fn read(mut self, code: Code<'_, '_>) -> Ran {
+        self.ran.is_async = code.is_async();
+        self.run(code);
+        self.ran
     }
 
     /// Read a function as code that runs here.
@@ -849,23 +965,30 @@ impl<'f> Body<'f> {
         self.polled = polled;
     }
 
-    /// Read what `act` runs. It throws what its callback throws; an async callback throws into
-    /// the promise `act` returns, lost unless something awaits it.
+    /// Read what `act` runs. It throws what its callback throws; an async callback, or an async
+    /// `act`, throws into the promise `act` returns, lost unless something awaits it.
     fn run_act(&mut self, act: &CallExpression<'_>, settled: bool) {
         let Some(callback) = act.arguments.first().and_then(Code::of_argument) else {
             return;
         };
-        if callback.is_async() && !settled {
+        let is_async = callback.is_async() || self.file.has_async_events;
+        // A `return` ends the callback alone, a skip the whole test.
+        let mut exits = Exits::default();
+        if let Some(body) = callback.body() {
+            exits.visit_function_body(body);
+        }
+        if is_async && !settled {
+            self.ended |= exits.skips;
             return;
         }
         let returns = std::mem::replace(&mut self.returns, settled);
         let throw = self.throw;
-        if callback.is_async() {
+        if is_async {
             self.throw = Throw::Later;
         }
         let ended = self.ended;
         self.run(callback);
-        self.ended = ended;
+        self.ended = ended || exits.skips;
         self.throw = throw;
         self.returns = returns;
     }
@@ -962,7 +1085,7 @@ impl<'f> Body<'f> {
             Some(kind) => kind,
             None if !self.file.is_foreign(name) => Kind::Other,
             None if name == "screen" => Kind::Queries,
-            None if name == "document" => Kind::Document,
+            None if name == "document" => self.document,
             None => Kind::Other,
         }
     }
@@ -992,7 +1115,11 @@ impl<'f> Body<'f> {
         }
         match call.callee.get_inner_expression() {
             Expression::Identifier(id) if self.file.lookups.contains(id.name.as_str()) => {
-                Kind::Element
+                if self.document == Kind::Document {
+                    Kind::Element
+                } else {
+                    Kind::Other
+                }
             }
             Expression::Identifier(id) => match self.bound(&id.name) {
                 Some(Kind::Query) => Kind::Element,
@@ -1057,28 +1184,45 @@ impl<'f> Body<'f> {
     }
 }
 
+/// Whether a call is of a `render*` function.
+fn is_render(call: &CallExpression<'_>) -> bool {
+    matches!(call.callee.get_inner_expression(),
+        Expression::Identifier(id) if id.name.starts_with("render"))
+}
+
 /// What a call of a `render*` function returns.
 fn render_kind(call: &CallExpression<'_>) -> Kind {
-    let is_render = matches!(call.callee.get_inner_expression(),
-        Expression::Identifier(id) if id.name.starts_with("render"));
-    if is_render && !call.arguments.iter().any(sets_container) {
+    let mut arguments = call.arguments.iter().enumerate();
+    if is_render(call) && !arguments.any(|(index, given)| sets_container(index, given)) {
         Kind::Queries
     } else {
         Kind::Other
     }
 }
 
-/// Whether an argument of a render call puts the render in a node of the test's own, which may
-/// hold more than the render, or over markup that is there already.
-fn sets_container(argument: &Argument<'_>) -> bool {
-    let Argument::ObjectExpression(options) = argument else {
-        return false;
-    };
-    options.properties.iter().any(|property| {
-        matches!(property, ObjectPropertyKind::ObjectProperty(property)
-            if matches!(literal_name(&property.key).as_deref(),
-                Some("container" | "baseElement" | "hydrate")))
-    })
+/// Whether the argument of a render call at `index` may put the render in a node of the test's
+/// own, which may hold more than the render, or over markup that is there already. Options that
+/// are not written out whole may.
+fn sets_container(index: usize, argument: &Argument<'_>) -> bool {
+    match argument
+        .as_expression()
+        .map(Expression::get_inner_expression)
+    {
+        Some(Expression::ObjectExpression(options)) => {
+            options.properties.iter().any(|property| match property {
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    matches!(
+                        literal_name(&property.key).as_deref(),
+                        Some("container" | "baseElement" | "hydrate")
+                    )
+                }
+                ObjectPropertyKind::MethodProperty(_) => false,
+                ObjectPropertyKind::SpreadProperty(_) => index > 0,
+            })
+        }
+        Some(Expression::Identifier(_)) => index > 0,
+        _ => false,
+    }
 }
 
 /// The part of an optional chain that always runs: what stands before the first `?.` that can
@@ -1135,6 +1279,8 @@ impl<'e, 'a> Link<'e, 'a> {
 #[derive(Default)]
 struct Exits {
     found: bool,
+    /// Whether one of them skips the test.
+    skips: bool,
 }
 
 impl Exits {
@@ -1151,7 +1297,8 @@ impl<'a> Visit<'a> for Exits {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        self.found |= is_skip(call);
+        self.skips |= is_skip(call);
+        self.found |= self.skips;
         walk::walk_call_expression(self, call);
     }
 
@@ -1349,6 +1496,9 @@ impl<'a> Visit<'a> for Body<'_> {
         let settled = self.settled == Some(call.span);
         walk::walk_call_expression(self, call);
         self.ended |= is_skip(call);
+        if is_render(call) {
+            self.document = Kind::Document;
+        }
         if self.file.is_foreign("act") && called_name(&call.callee) == Some("act") {
             self.run_act(call, settled);
         }
@@ -1364,11 +1514,23 @@ impl<'a> Visit<'a> for Body<'_> {
                 }
             }
         }
-        if !self.polled && self.file.is_foreign("fireEvent") && is_fire_event(&call.callee) {
+        let is_lost = self.file.has_async_events && !settled;
+        if !self.polled
+            && !is_lost
+            && self.file.is_foreign("fireEvent")
+            && is_fire_event(&call.callee)
+        {
             let target = call.arguments.first().and_then(Argument::as_expression);
             match target.map(|target| self.kind(target)) {
                 Some(Kind::Element) => self.ran.fails = true,
-                Some(Kind::Parameter(index)) => self.ran.fires.push((index, self.throw)),
+                Some(Kind::Parameter(index)) => {
+                    let throw = if self.file.has_async_events {
+                        Throw::Later
+                    } else {
+                        self.throw
+                    };
+                    self.ran.fires.push((index, throw));
+                }
                 _ => {}
             }
         }
