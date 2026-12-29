@@ -21,8 +21,9 @@ rest. Choosing a format never changes which rules run or what the exit code is.
 - run: npx spirolo check --format github-annotations
 ```
 
-Install dependencies before the check, or module resolution fails and the orphan-test,
-untested-hotspot, unused-mock and absence-anchor rows are marked unreliable. Those rows keep their severity, so a job that skips the install still fails
+Install dependencies before the check, or module resolution may fail and the orphan-test,
+untested-hotspot, unused-mock and absence-anchor rows that depend on an unresolved import are
+marked unreliable. Those rows keep their severity, so a job that skips the install still fails
 on a rule you opted into gating, rather than passing on a partial graph.
 
 ## Markdown

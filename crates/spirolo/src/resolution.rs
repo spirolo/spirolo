@@ -1,19 +1,21 @@
 //! Saying so when the project's module resolution could not load, and marking the rows that
 //! read it.
 //!
-//! The model leaves every import under a `tsconfig` it cannot load `unknown` (one
-//! `tsconfig_unloadable` diagnostic per config). The usual cause is a checkout before its
-//! install: `"extends": "astro/tsconfigs/strict"` names a package `node_modules` does not
-//! have yet. A rule that reads imports then sees a graph with holes in it and reports the
-//! holes: the dogfood run on a repo before `npm ci` (PR #505) printed 49 orphan-test rows
-//! and a dozen untested-hotspot rows that were gone after the install.
+//! Under a `tsconfig` it cannot load (one `tsconfig_unloadable` diagnostic per config), the
+//! model resolves what does not depend on the part it could not read, and leaves the other
+//! imports `unknown`. The usual cause is a checkout before its install: `"extends":
+//! "astro/tsconfigs/strict"` names a package `node_modules` does not have yet. A rule that
+//! reads imports then sees a graph with holes in it and reports the holes: the dogfood run on
+//! a repo before `npm ci` (PR #505) printed 49 orphan-test rows and a dozen untested-hotspot
+//! rows that were gone after the install.
 //!
 //! The run gets one `module_resolution_failed` diagnostic, which JSON carries, and every
-//! row of a rule in [`DEPENDENT`] whose file lies under a config that failed is marked: an
-//! `unreliable` evidence entry and a suffix on its message, so the flag reaches the formats
-//! that carry no diagnostics (SARIF, Markdown, annotations, the agent view). A root config
-//! that fails marks the whole project; one stale package's config (an `archive/` app
-//! extending a removed preset) marks only the rows under it.
+//! row of a rule in [`DEPENDENT`] whose file lies under a config that failed, and whose
+//! verdict depends on an import left unknown, is marked: an `unreliable` evidence entry and a
+//! suffix on its message, so the flag reaches the formats that carry no diagnostics (SARIF,
+//! Markdown, annotations, the agent view). A root config that fails can mark rows in the whole
+//! project; one stale package's config (an `archive/` app extending a removed preset) marks
+//! only the rows under it.
 //!
 //! How loudly the human report says so follows how much of the project is affected. The
 //! diagnostic is a `warning`, printed under the health line, when the root config failed or
@@ -25,31 +27,49 @@
 //! what they would be, so a CI job without an install neither passes silently nor sees
 //! rows vanish and come back.
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use spirolo_model::{Diagnostic, Model, Severity};
-use spirolo_rules::{Evidence, Finding};
+use spirolo_model::{Diagnostic, Import, Model, Severity};
+use spirolo_rules::{Evidence, Finding, Outcome};
 
-/// The rules a hole in the import graph turns into rows that should not be there:
-/// - `orphan-test`: a source-gone row is a relative import that did not resolve; under an
-///   unloadable config every one is a `could not decide`;
+/// The rules a hole in the import graph turns into rows that should not be there, and the
+/// imports a row of each depends on:
+/// - `orphan-test`: a source-gone row is a relative import that did not resolve; one left
+///   unknown is a `could not decide` that names it. A never-collected row names no import: the
+///   file would run after all if a collected test imported it, and any hole in what those
+///   import may lead to it;
 /// - `untested-hotspot`: weakness is whether a test reaches the module through imports, so
-///   an unreached module scores 1.0;
+///   an unreached module scores 1.0, and any hole in what the tests import may lead to it;
 /// - `unused-mock`: a mock whose test's import closure has an unresolved import is a
-///   `could not decide`;
-/// - `absence-anchor`: a throwing helper exempts a test only when it lives in a module the
-///   test's imports resolve to.
+///   `could not decide` that lists the unresolved specifiers;
+/// - `absence-anchor`: a throwing helper exempts a test only when it lives in the test file
+///   or in a module that file's own imports resolve to.
 ///
 /// The other rules that read imports only miss rows on a hole, or fall back to the
 /// specifier joined to the file's directory: `flake-candidate` and `duplicate-test` resolve
 /// a relative import that way (a bare worktree gives `flake-candidate` the findings an
 /// installed one does), and `data-layer-mock` also matches a mock by its specifier.
-pub(crate) const DEPENDENT: [&str; 4] = [
-    "orphan-test",
-    "untested-hotspot",
-    "unused-mock",
-    "absence-anchor",
+const DEPENDENT: [(&str, Reads); 4] = [
+    ("orphan-test", Reads::NamedOrCollected),
+    ("untested-hotspot", Reads::TestImports),
+    ("unused-mock", Reads::Unresolved),
+    ("absence-anchor", Reads::OwnImports),
 ];
+
+/// The imports a row's verdict depends on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    /// The imports of every test file, and of what they import in turn.
+    TestImports,
+    /// The imports of the row's own file.
+    OwnImports,
+    /// The import of the row's own file that its `specifier` evidence names; without one, the
+    /// imports of every file a runner collects, and of what they import in turn.
+    NamedOrCollected,
+    /// The specifiers a row that could not be decided lists as `unresolved` evidence.
+    Unresolved,
+}
 
 /// The diagnostic code of a run whose module resolution could not load.
 pub(crate) const CODE: &str = "module_resolution_failed";
@@ -64,8 +84,15 @@ pub(crate) struct Failure {
     scopes: Vec<String>,
     /// How many configs failed.
     configs: usize,
-    /// How many imports under the failed directories were left unresolved.
-    imports: usize,
+    /// The file and the specifier of each import under the failed directories that was left
+    /// unknown.
+    unknown: Vec<(String, String)>,
+    /// Every specifier left unknown there, in an import, a module mock or a registry load.
+    specifiers: BTreeSet<String>,
+    /// Whether a test file has one of those imports, itself or in what it imports in turn.
+    tests_reach_unknown: bool,
+    /// The same for the files a runner collects, those with no recognised test included.
+    collected_reach_unknown: bool,
     /// Whether the root's dependencies are declared and not installed.
     uninstalled: bool,
 }
@@ -89,16 +116,34 @@ impl Failure {
         let mut failure = Self {
             scopes,
             configs,
-            imports: 0,
+            unknown: Vec::new(),
+            specifiers: BTreeSet::new(),
+            tests_reach_unknown: false,
+            collected_reach_unknown: false,
             uninstalled: uninstalled(root),
         };
-        failure.imports = model
-            .modules
-            .iter()
-            .filter(|module| failure.covers(&module.path))
-            .flat_map(|module| &module.imports)
-            .filter(|import| import.reason.as_deref() == Some("unknown"))
-            .count();
+        let is_unknown = |reason: &Option<String>| reason.as_deref() == Some("unknown");
+        for module in &model.modules {
+            if !failure.covers(&module.path) {
+                continue;
+            }
+            for import in module.imports.iter().filter(|i| is_unknown(&i.reason)) {
+                failure
+                    .unknown
+                    .push((module.path.clone(), import.specifier.clone()));
+                failure.specifiers.insert(import.specifier.clone());
+            }
+            let mocks = module.mocks.iter().filter(|mock| is_unknown(&mock.reason));
+            let loads = module.loads.iter().filter(|load| is_unknown(&load.reason));
+            failure.specifiers.extend(
+                mocks
+                    .filter_map(|mock| mock.target.clone())
+                    .chain(loads.map(|load| load.specifier.clone())),
+            );
+        }
+        let importers: Vec<&str> = failure.unknown.iter().map(|(file, _)| &**file).collect();
+        failure.tests_reach_unknown = !model.test_distances(&importers).is_empty();
+        failure.collected_reach_unknown = collected_reach(model, &importers);
         Some(failure)
     }
 
@@ -115,8 +160,8 @@ impl Failure {
     pub(crate) fn diagnostic(&self, marked: usize) -> Diagnostic {
         let imports = format!(
             "{} {}",
-            self.imports,
-            plural(self.imports, "import was", "imports were")
+            self.unknown.len(),
+            plural(self.unknown.len(), "import was", "imports were")
         );
         let configs = format!(
             "{} {}",
@@ -143,7 +188,7 @@ impl Failure {
                 format!(
                     "{imports} left unresolved under {configs} that could not be loaded; likely \
                      cause: {cause}; fix: {fix}; marked unreliable until then: {rows} of {}{}",
-                    DEPENDENT.join(", "),
+                    DEPENDENT.map(|(rule, _)| rule).join(", "),
                     if self.scopes.iter().any(String::is_empty) {
                         String::new()
                     } else {
@@ -171,14 +216,12 @@ impl Failure {
         }
     }
 
-    /// Mark every row of a [`DEPENDENT`] rule under a failed config as unreliable: an
+    /// Mark every row whose verdict an unknown import weakens as unreliable: an
     /// `unreliable` evidence entry, kept in key order, and a suffix on the message. Returns
     /// how many rows it marked.
     pub(crate) fn mark(&self, findings: &mut [Finding]) -> usize {
         let mut marked = 0;
-        for finding in findings.iter_mut().filter(|finding| {
-            DEPENDENT.contains(&finding.rule) && self.covers(&finding.location.file)
-        }) {
+        for finding in findings.iter_mut().filter(|finding| self.weakens(finding)) {
             finding
                 .evidence
                 .push(Evidence::new("unreliable", "module resolution failed"));
@@ -191,6 +234,34 @@ impl Failure {
         marked
     }
 
+    /// Whether the verdict of `finding` depends on an import that was left unknown.
+    fn weakens(&self, finding: &Finding) -> bool {
+        let file = &finding.location.file;
+        let Some((_, reads)) = DEPENDENT.iter().find(|(rule, _)| *rule == finding.rule) else {
+            return false;
+        };
+        self.covers(file)
+            && match reads {
+                Reads::TestImports => self.tests_reach_unknown,
+                Reads::OwnImports => self.unknown.iter().any(|(importer, _)| importer == file),
+                Reads::NamedOrCollected => {
+                    evidence(finding, "specifier").map_or(self.collected_reach_unknown, |named| {
+                        self.unknown
+                            .iter()
+                            .any(|(importer, specifier)| importer == file && specifier == named)
+                    })
+                }
+                Reads::Unresolved => {
+                    finding.outcome == Outcome::CouldNotDecide
+                        && evidence(finding, "unresolved").is_some_and(|listed| {
+                            listed
+                                .split(", ")
+                                .any(|named| self.specifiers.contains(named))
+                        })
+                }
+            }
+    }
+
     /// Whether `file` lies under a config that failed.
     fn covers(&self, file: &str) -> bool {
         self.scopes.iter().any(|scope| {
@@ -200,6 +271,41 @@ impl Failure {
                     .is_some_and(|rest| rest.starts_with('/'))
         })
     }
+}
+
+/// The value of the evidence `finding` gives under `key`.
+fn evidence<'f>(finding: &'f Finding, key: &str) -> Option<&'f str> {
+    finding
+        .evidence
+        .iter()
+        .find(|entry| entry.key == key)
+        .map(|entry| entry.value.as_str())
+}
+
+/// Whether a file a runner collects is one of `modules`, or imports one directly or through
+/// others.
+fn collected_reach(model: &Model, modules: &[&str]) -> bool {
+    let imports: HashMap<&str, &[Import]> = model
+        .modules
+        .iter()
+        .map(|module| (module.path.as_str(), module.imports.as_slice()))
+        .collect();
+    let modules: HashSet<&str> = modules.iter().copied().collect();
+    let mut stack: Vec<&str> = model.test_files.iter().map(|test| &*test.file).collect();
+    let mut seen: HashSet<&str> = stack.iter().copied().collect();
+    while let Some(file) = stack.pop() {
+        if modules.contains(file) {
+            return true;
+        }
+        for import in imports.get(file).copied().unwrap_or_default() {
+            if let Some(target) = import.resolved.as_deref() {
+                if seen.insert(target) {
+                    stack.push(target);
+                }
+            }
+        }
+    }
+    false
 }
 
 /// The failed directories `scopes` for the message: the first few, then a count of the
@@ -252,6 +358,7 @@ const fn plural(count: usize, one: &'static str, many: &'static str) -> &'static
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
     use spirolo_rules::status::Verdict;
@@ -259,12 +366,15 @@ mod tests {
 
     use super::{named, Failure};
 
-    /// A failure of the configs in `scopes`.
+    /// A failure of the configs in `scopes` that leaves a hole in what the tests import.
     fn failure(scopes: &[&str]) -> Failure {
         Failure {
             scopes: scopes.iter().map(|s| (*s).to_owned()).collect(),
             configs: scopes.len(),
-            imports: 0,
+            unknown: Vec::new(),
+            specifiers: BTreeSet::new(),
+            tests_reach_unknown: true,
+            collected_reach_unknown: true,
             uninstalled: false,
         }
     }
@@ -374,6 +484,10 @@ mod tests {
                 .join("tests/fixtures/resolution-astro-site/project"),
             &root,
         );
+        // An alias only the uninstalled base could map: the hole the hotspot row depends on.
+        let test = root.join("tests/content/glossary-index.test.ts");
+        let source = std::fs::read_to_string(&test).unwrap();
+        std::fs::write(&test, source.replace("../../src/", "@/")).unwrap();
         let mut rules: serde_json::Map<String, serde_json::Value> = spirolo_rules::registry()
             .iter()
             .map(|rule| (rule.name().into(), "info".into()))

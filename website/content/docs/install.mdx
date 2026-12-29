@@ -26,9 +26,10 @@ npx spirolo check
 `check` needs no config. It builds the graph once and runs every rule.
 
 <Callout title="Install the dependencies first">
-  When a `tsconfig.json` cannot load, often because `node_modules` is missing, imports stay
-  unresolved. The report then opens with a `! module resolution failed` warning and marks the
-  orphan-test, untested-hotspot, unused-mock and absence-anchor rows as unreliable.
+  When a `tsconfig.json` cannot load, often because `node_modules` is missing, the imports that
+  depend on the missing part stay unresolved. The report then opens with a
+  `! module resolution failed` warning and marks the orphan-test, untested-hotspot, unused-mock
+  and absence-anchor rows that depend on them as unreliable.
 </Callout>
 
 ## Next
