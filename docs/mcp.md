@@ -25,7 +25,7 @@ whitespace, is skipped without a reply. Closing stdin stops the server.
 
 | Tool | Arguments | CLI JSON counterpart |
 |---|---|---|
-| `check` | Optional `root`, `config`, `rule`, `all` | `spirolo check <root> --format json [--config <config>] [--rule <rule>] [--all]` |
+| `check` | Optional `root`, `config`, `rule`, `all`, `findings_only` | `spirolo check <root> --format json [--config <config>] [--rule <rule>] [--all] [--findings-only]` |
 | `explain` | Required `query` (finding id or rule name); optional `root`, `config` | `spirolo explain <query> <root> --format json [--config <config>]` |
 | `impact` | Required `files` (array of changed paths); optional `root` | `spirolo impact <files...> --root <root> --format json` |
 | `list` | Optional `root` | `spirolo list <root> --format json` |
@@ -40,6 +40,11 @@ including applicable severity overrides (`all` includes hidden findings). Each
 finding carries `rule_status`, the rule's verdict in the embedded status table (`PASS`, `UNADJUDICATED`, `INSUFFICIENT`, `SKIPPED`,
 `UNMEASURED`, `FAIL` or `DROPPED`). Explanation looks up ids before that
 filter. The status document is the complete embedded measurement table.
+
+By default the `check` result also holds the whole model: every module and every test case. On a
+large project that is most of the text. An agent that needs only the findings passes
+`findings_only: true` and gets `schema_version`, `findings`, `diagnostics` and `gates`, as
+[`--findings-only` prints them](ci-reports.md#json-without-the-model-tables).
 
 Unknown methods return JSON-RPC error `-32601`. Unknown tools and invalid tool arguments
 return `-32602`; malformed JSON and a line that is not valid UTF-8 return `-32700` with
