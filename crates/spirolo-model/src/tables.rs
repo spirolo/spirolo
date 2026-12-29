@@ -1353,6 +1353,24 @@ pub struct Gate {
     /// resolves inside the root; an in-memory fact, not part of the serialized gate.
     #[serde(skip)]
     pub jest_preset: Option<String>,
+    /// Why what a Jest `preset` key names is not in this gate, one entry per cause with the
+    /// preset named: it does not resolve, it was read only in part. The preset may then set
+    /// up more than the gate shows, so a rule reads an invariant of [`Gate::setup`] that is
+    /// [`Invariant::Absent`] as undecided while this is not empty; one that is
+    /// [`Invariant::Present`] holds whatever the preset does. Kept apart from
+    /// [`Gate::unread`]: the config itself was read. Empty when there is no such preset.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preset_unread: Vec<String>,
+    /// True while the object read into this gate is a preset's, not the config's own: only
+    /// there is a setup file listed through `require.resolve('./setup.js')` read. An
+    /// in-memory fact.
+    #[serde(skip)]
+    pub read_as_preset: bool,
+    /// The setup files the Jest preset lists by path, each as [`Gate::setup_files`] spells it
+    /// and as the preset wrote it. One the setup reader does not read joins
+    /// [`Gate::preset_unread`]. An in-memory fact.
+    #[serde(skip)]
+    pub preset_setup_files: Vec<(String, String)>,
     /// True for a Vitest/Jest gate whose own include/testMatch (or the runner's default)
     /// matches no file the walk found: a fixture app's `jest` block with only app sources
     /// beside it. Its setup protects no test. Set by [`crate::scope`]; an in-memory fact.
@@ -1426,6 +1444,9 @@ impl Gate {
             unread: Vec::new(),
             snapshot_resolver: false,
             jest_preset: None,
+            preset_unread: Vec::new(),
+            read_as_preset: false,
+            preset_setup_files: Vec::new(),
             collects_no_tests: false,
             selection_unapplied: false,
             root_dir_outside: false,

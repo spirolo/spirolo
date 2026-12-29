@@ -35,7 +35,8 @@
 //! What cannot be followed is said, not guessed: a specifier that does not resolve, a
 //! preset that cannot be read as source, a preset whose export is a function body, or one
 //! that nests deeper than [`MAX_DEPTH`] each leave the gate opaque with the cause in
-//! [`Gate::unread`], naming the preset. Nothing is executed: the presets are parsed as
+//! [`Gate::unread`], naming the preset. A preset named by Jest's own `preset` key leaves the
+//! gate read and the cause in [`Gate::preset_unread`] instead. Nothing is executed: the presets are parsed as
 //! source and read as object literals, exactly as the kit's own config is.
 
 use std::path::{Path, PathBuf};
@@ -79,7 +80,9 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
             root,
             resolver,
             tool: gate.tool,
+            within_root: false,
             chain: Vec::new(),
+            setup_paths: Vec::new(),
         };
         // Everything the chain declares, read into one piece in inheritance order.
         let mut inherited = Gate::blank(&gate.source, gate.tool);
@@ -100,10 +103,10 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
 }
 
 /// Follow Jest's own `preset: 'name'` key ([`Gate::jest_preset`]) to the `jest-preset`
-/// module it names, when that module resolves to a file of the project itself (a workspace
-/// package, as carbon's `jest-config-carbon`). An installed preset (`ts-jest`, `react-native`) or one that
-/// does not resolve, or one the reader cannot read whole, is left unread as before: the
-/// reader neither follows nor guesses it.
+/// module it names, when that module resolves inside the root: a workspace package, as
+/// carbon's `jest-config-carbon`, or a package installed under the root's `node_modules`. A
+/// preset that does not resolve there, or that the reader cannot read whole (`ts-jest`), is
+/// neither followed nor guessed: it is named in [`Gate::preset_unread`].
 ///
 /// Jest puts a preset's `setupFiles` and `setupFilesAfterEnv` before the config's own and
 /// lets every other key the config sets replace the preset's. Only what the setup reader
@@ -115,23 +118,32 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
     };
     let path = root.join(&gate.source);
     let specifier = if name.starts_with('.') || name.starts_with('/') {
-        name
+        name.clone()
     } else {
         format!("{name}/jest-preset")
     };
-    // A workspace package resolves through its `node_modules` link to its real path in the
-    // tree; an installed package stays under `node_modules`, and is not followed.
-    let in_root = resolve_specifier(resolver, &path, &specifier)
-        .and_then(|preset| crate::relative_slash(root, &preset))
-        .is_some_and(|preset| !preset.split('/').any(|segment| segment == "node_modules"));
-    if !in_root {
+    let Some(preset) = resolve_specifier(resolver, &path, &specifier) else {
+        gate.preset_unread.push(format!(
+            "preset '{name}' could not be resolved from {}",
+            gate.source
+        ));
         return;
-    }
+    };
+    // The resolver answers with the real path: a workspace package linked into
+    // `node_modules` is a file of the tree, an installed one stays under `node_modules`.
+    let Some(label) = crate::relative_slash(root, &preset) else {
+        gate.preset_unread.push(format!(
+            "preset '{name}' resolves outside the analysed directory"
+        ));
+        return;
+    };
     let mut follower = Follower {
         root,
         resolver,
         tool: GateTool::Jest,
+        within_root: installed(&label),
         chain: Vec::new(),
+        setup_paths: Vec::new(),
     };
     let mut inherited = Gate::blank(&gate.source, GateTool::Jest);
     let import = PresetImport {
@@ -139,9 +151,26 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         name: None,
     };
     follower.follow(&import, &path, 0, &mut inherited);
-    // A preset the reader cannot see whole (expo's `withWatchPlugins({ ...require(…) })`)
-    // is left unread as an installed one is, so the gate keeps what its own config says.
+    // Nothing is taken from a preset the reader cannot see whole (expo's
+    // `withWatchPlugins({ ...require(…) })`): the gate keeps what its own config says, and
+    // says that the preset may add to it.
     if inherited.opaque {
+        let read_as = format!("preset '{}' ({label}): ", import.specifier);
+        let causes: Vec<&str> = inherited
+            .unread
+            .iter()
+            .map(|cause| cause.strip_prefix(&read_as).unwrap_or(cause))
+            .collect();
+        // Where a package manager puts an installed preset says nothing to a reader.
+        let place = if installed(&label) {
+            String::new()
+        } else {
+            format!(" ({label})")
+        };
+        gate.preset_unread.push(format!(
+            "preset '{name}'{place} was not read whole: {}",
+            causes.join("; ")
+        ));
         return;
     }
     // The preset's collection keys are not taken, so what the gate collects is not known
@@ -165,8 +194,11 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
     gate.restore_mocks = gate.restore_mocks.or(inherited.restore_mocks);
     gate.clear_mocks = gate.clear_mocks.or(inherited.clear_mocks);
     gate.reset_mocks = gate.reset_mocks.or(inherited.reset_mocks);
+    gate.preset_setup_files = follower.setup_paths;
+    // The chain is where a gap shared by several configs is filed. A file under
+    // `node_modules` is not the project's to change, so the gap stays at the config.
     for preset in follower.chain {
-        if !gate.preset_chain.contains(&preset) {
+        if !installed(&preset) && !gate.preset_chain.contains(&preset) {
             gate.preset_chain.push(preset);
         }
     }
@@ -178,7 +210,12 @@ struct Follower<'a> {
     root: &'a Path,
     resolver: &'a Resolver,
     tool: GateTool,
+    /// Whether the chain is followed only to files inside the root: set for an installed Jest
+    /// preset, whose own imports the project does not write.
+    within_root: bool,
     chain: Vec<String>,
+    /// The setup files the chain lists by path ([`Gate::preset_setup_files`]).
+    setup_paths: Vec<(String, String)>,
 }
 
 impl Follower<'_> {
@@ -200,6 +237,12 @@ impl Follower<'_> {
             ));
             return;
         };
+        if self.within_root && crate::relative_slash(self.root, &preset).is_none() {
+            into.could_not_read(format!(
+                "preset '{specifier}' resolves outside the analysed directory"
+            ));
+            return;
+        }
         let label = self.label(&preset);
         // A preset inside the root joins the chain (once); one outside it — an installed
         // package — is read but not named, since no finding could be located there.
@@ -240,6 +283,7 @@ impl Follower<'_> {
             match part {
                 ConfigPart::Object(object) => {
                     let mut sub = Gate::blank(&into.source, self.tool);
+                    sub.read_as_preset = true;
                     read_config(self.tool, object, &mut sub);
                     if self.tool == GateTool::Jest && root_dir_is_dirname(object) {
                         // `__dirname` is evaluated in the preset's own file, not in the config
@@ -264,8 +308,12 @@ impl Follower<'_> {
         // A relative setup file is relative to the preset, not to the kit that inherits it:
         // spell it from the root so the setup reader opens the file the preset meant.
         for spelling in &mut piece.setup_files {
+            let written = spelling.clone();
             if let Some(from_root) = self.spell_from_root(&preset, spelling) {
                 *spelling = from_root;
+            }
+            if names_a_path(&written) {
+                self.setup_paths.push((spelling.clone(), written));
             }
         }
         // Everything the preset's setup declares is inherited by the gate that names it.
@@ -296,6 +344,21 @@ impl Follower<'_> {
                 .unwrap_or_else(|| joined.to_string_lossy().into_owned()),
         )
     }
+}
+
+/// Whether a setup-file entry can only be a path: `./a.js`, `../a.js` or `<rootDir>/a.js`. Any
+/// other may name a package, and so may a path through `node_modules`, which need not be
+/// installed.
+fn names_a_path(spelling: &str) -> bool {
+    ["./", "../", "<rootDir>"]
+        .iter()
+        .any(|start| spelling.starts_with(start))
+        && !installed(spelling)
+}
+
+/// Whether a path goes through a `node_modules` directory.
+fn installed(path: &str) -> bool {
+    path.split('/').any(|segment| segment == "node_modules")
 }
 
 /// Whether a config object sets `rootDir: __dirname`.

@@ -486,6 +486,7 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
     gate.snapshot_resolver |= part.snapshot_resolver;
     gate.selection_unapplied |= part.selection_unapplied;
     gate.jest_preset = part.jest_preset.or_else(|| gate.jest_preset.take());
+    append(&mut gate.preset_unread, part.preset_unread);
 }
 
 /// Mark the gate opaque when an object mixes in a spread (`...x`), whose value the reader
@@ -554,6 +555,10 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     read_runner_common(object, gate);
     if let Some(preset) = named_property(object, "preset") {
         gate.jest_preset = data_value(preset).and_then(string_value);
+        if gate.jest_preset.is_none() {
+            gate.preset_unread
+                .push("`preset` is not a string literal".to_owned());
+        }
     }
     if let Some(roots) = named_property(object, "roots") {
         gate.collection_roots = string_array(roots, "roots", gate);
@@ -602,7 +607,7 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
             .collect();
     }
     if let Some(after) = named_property(object, "setupFilesAfterEnv") {
-        let extra = values_array(after, "setupFilesAfterEnv", gate, setup_path);
+        let extra = values_array(after, "setupFilesAfterEnv", gate, setup_reader(gate));
         gate.setup_files.extend(extra);
     }
     if let Some(global) = prop(object, "coverageThreshold")
@@ -646,6 +651,17 @@ fn read_collection_projects(tool: GateTool, object: &ObjectExpression<'_>, gate:
         };
         let mut part = Gate::blank(&gate.source, tool);
         read_config(tool, project, &mut part);
+        // A project's own preset is not followed, and may set up what the config does not show.
+        if let Some(preset) = part.jest_preset {
+            part.preset_unread.push(format!(
+                "preset '{preset}' of a `projects` entry is not followed"
+            ));
+        }
+        for cause in part.preset_unread {
+            if !gate.preset_unread.contains(&cause) {
+                gate.preset_unread.push(cause);
+            }
+        }
         gate.collection_projects.push(crate::CollectionProject {
             root: part.collection_root,
             roots: part.collection_roots,
@@ -665,7 +681,7 @@ fn read_runner_common(object: &ObjectExpression<'_>, gate: &mut Gate) {
         gate.exclude = string_array(exclude, "exclude", gate);
     }
     if let Some(setup) = named_property(object, "setupFiles") {
-        gate.setup_files = values_array(setup, "setupFiles", gate, setup_path);
+        gate.setup_files = values_array(setup, "setupFiles", gate, setup_reader(gate));
     }
     if let Some(restore) = named_property(object, "restoreMocks") {
         gate.restore_mocks = data_value(restore)
@@ -903,12 +919,39 @@ pub fn object_value<'a>(value: &'a Expression<'a>) -> Option<&'a ObjectExpressio
     }
 }
 
-/// The string value of an expression: a literal or a substitution-free template.
 /// A setup-file entry: a string literal, or a path built from the config's own directory —
 /// `resolve(__dirname, './setup.js')`, `path.join(__dirname, 'setup', 'a.js')` — spelled as
 /// the relative path it names (`./setup.js`), which the setup reader joins to that directory.
 fn setup_path(value: &Expression<'_>) -> Option<String> {
     string_value(value).or_else(|| dirname_path(value))
+}
+
+/// How the setup-file entries of `gate`'s object are read: a preset also lists its own files
+/// through `require.resolve('./setup.js')`, which names the same file as `./setup.js`.
+fn setup_reader(gate: &Gate) -> fn(&Expression<'_>) -> Option<String> {
+    if gate.read_as_preset {
+        |value| setup_path(value).or_else(|| required_path(value))
+    } else {
+        setup_path
+    }
+}
+
+/// The relative path of `require.resolve('./setup.js')`. A package (`require.resolve('x')`)
+/// is `None`: which file it names is the package's to say.
+fn required_path(value: &Expression<'_>) -> Option<String> {
+    let Expression::CallExpression(call) = value.get_inner_expression() else {
+        return None;
+    };
+    let Expression::StaticMemberExpression(callee) = call.callee.get_inner_expression() else {
+        return None;
+    };
+    let is_require_resolve = callee.property.name == "resolve"
+        && matches!(callee.object.get_inner_expression(), Expression::Identifier(id) if id.name == "require");
+    let [argument] = call.arguments.as_slice() else {
+        return None;
+    };
+    let path = argument.as_expression().and_then(string_value)?;
+    (is_require_resolve && (path.starts_with("./") || path.starts_with("../"))).then_some(path)
 }
 
 /// `resolve|join(__dirname, 'a', 'b')` (bare or on `path`) as the relative path `./a/b`.
@@ -943,6 +986,7 @@ fn dirname_path(value: &Expression<'_>) -> Option<String> {
     (path != ".").then_some(path)
 }
 
+/// The string value of an expression: a literal or a substitution-free template.
 fn string_value(value: &Expression<'_>) -> Option<String> {
     match value.get_inner_expression() {
         Expression::StringLiteral(literal) => literal.value.as_str().map(str::to_owned),
