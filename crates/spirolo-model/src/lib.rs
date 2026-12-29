@@ -53,6 +53,7 @@ pub mod config_reader;
 mod constants;
 mod cypress;
 mod diagnostic;
+mod empty_render;
 mod extract;
 mod flake;
 mod holders;
@@ -339,6 +340,7 @@ impl Model {
         // The packages the walk found, in path order: the alias table and the package
         // boundary come from here and nowhere else.
         let mut manifests = Vec::new();
+        let mut empty_renders = Vec::new();
         for FileFacts {
             module,
             test_cases,
@@ -366,6 +368,7 @@ impl Model {
             if test_cases_empty {
                 names.uses = Vec::new();
             }
+            empty_renders.push((names.file.clone(), flake.empty_render));
             model.flake_names.push(names);
             model.gates.extend(gates);
             manifests.extend(manifest);
@@ -400,6 +403,11 @@ impl Model {
         // Resolution is a whole-project step: it needs every module's path and every
         // workspace package before it can turn one file's specifiers into targets.
         let resolver = resolve::resolve(&mut model, &manifests);
+        // A callback's helper may sit in another module, so its imports must be resolved.
+        let mut failing = empty_render::link(&model.modules, &empty_renders);
+        for names in &mut model.flake_names {
+            names.fails_on_empty_render = failing.remove(&names.file).unwrap_or_default();
+        }
         // Folding follows resolved imports across modules, so it runs after resolution.
         constants::fold(&mut model, &fold_facts);
         // A `.each` table or a loop read from a binding in another module is counted the

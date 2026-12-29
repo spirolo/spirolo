@@ -12,8 +12,23 @@ A call to a named helper, in the test file or in a module it imports, anchors th
 test when the helper's own body holds an assertion that would anchor it inline, such
 as `expect(spy).toHaveBeenLastCalledWith(data)` or a positive `toBeInTheDocument()`.
 A helper that holds only absence checks, `not.toHaveBeenCalled()` or
-`toHaveBeenCalledTimes(0)` does not. An interaction alone is no anchor:
-`userEvent.click` on a missing element does not throw.
+`toHaveBeenCalledTimes(0)` does not. A helper that runs a throwing query also counts when
+the test imports it from a module that re-exports it (`export * from './helpers'`).
+
+An element looked up off the render anchors the test when the test uses it in a way that
+throws on `null`, before the absence check or after it:
+
+- it is passed to `fireEvent.*`, directly or through a helper that passes it on
+  (`fireEvent.mouseDown(container.querySelector('input'))`);
+- one of its members is read or called without `?.` (`input.value`, `input!.focus()`).
+
+Both count inside `act`; an async callback of `act` has to be awaited or returned. A use that
+may not run does not count: one in a branch, a loop, another callback, a `try` that catches,
+or after a possible early `return`. The lookups read are `querySelector`, `querySelectorAll`
+and `getElementsBy*` on `document` or on the `container` of a `render*` call, and `queryBy*`
+and `queryAllBy*` on `screen` or on what that call returns, with an index for a list. A
+function of the test file that only returns such a lookup counts as one. An interaction alone
+is no anchor: `userEvent.click` on a missing element does not throw.
 Playwright tests and tests with assertions the rule cannot classify are left alone.
 
 Most negated jest-dom matchers still require an element: `not.toHaveClass()` or
@@ -46,10 +61,21 @@ props. It can also miss anchors expressed through unsupported helpers or propert
 accesses. Helpers are matched by name, and an assertion anywhere in a helper's body
 counts, even in a branch the test never takes. A negated jest-dom matcher in a helper,
 such as `not.toHaveClass()`, is read as an absence check, since the rule does not know
-what the helper was passed. A member of a helper's result, such as `row` in `const { row } = renderGrid()`, is
+what the helper was passed.
+
+A lookup counts only when it can find nothing but the render. None counts in a test file that
+makes nodes by hand (`document.createElement`, `innerHTML = '<p>'`) or calls a helper that
+does, on a `container` the test passes to `render`, by an id on `document`, for a node every
+document has (`body`, `style`), for a bare `div` or `*`, or with a selector that is not a
+literal. Writing a member (`input.value = 'a'`), `fireEvent(input, event)`, a use inside
+`waitFor` and a helper that reads a member of what it is passed are not read, nor is an
+assertion in a helper behind a re-export. Each of these can leave a finding on a test that
+would fail on an empty render.
+
+A member of a helper's result, such as `row` in `const { row } = renderGrid()`, is
 read as missing after an empty render; only `container`, `baseElement`, an Angular
-`nativeElement` and the document's own nodes are known to survive one. A finding is a reason to inspect the test, not proof that a
-broken component would pass. Assertions the rule leaves unread can hide a real gap.
+`nativeElement` and the document's own nodes are known to survive one. A finding is a
+reason to inspect the test, not proof that a broken component would pass. Assertions the rule leaves unread can hide a real gap.
 
 ## Status and evidence
 
