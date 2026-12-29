@@ -168,10 +168,8 @@ fn list(input: &RootInput) -> Result<String, String> {
 
 fn impact(input: &ImpactInput) -> Result<String, String> {
     let root = super::resolve_root(input.root.as_deref())?;
-    Ok(spirolo_report::impact_to_json(&super::build_impact(
-        &root,
-        &input.files,
-    )))
+    let (impact, model) = super::build_impact(&root, &input.files);
+    Ok(spirolo_report::impact_to_json(&impact, &model))
 }
 
 fn explain(input: &ExplainInput) -> Result<String, String> {

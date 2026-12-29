@@ -909,24 +909,27 @@ fn impact(args: &ImpactArgs) -> u8 {
             }
         }
     }
-    let impact = build_impact(&root, &changed);
+    let (impact, model) = build_impact(&root, &changed);
     let rendered = if args.print {
-        // The paths go to a runner; what could not be used goes to stderr, not its argv.
+        // The paths go to a runner; what could not be used or read goes to stderr, not its argv.
         for diagnostic in &impact.diagnostics {
             eprintln!("spirolo impact: {}", diagnostic.message);
         }
-        spirolo_report::render_impact_print(&impact)
+        let (files, unread) = spirolo_report::render_impact_print(&impact, &model);
+        eprint!("{unread}");
+        files
     } else {
         match args.format {
-            ImpactFormat::Human => spirolo_report::render_impact_human(&impact),
-            ImpactFormat::Json => spirolo_report::impact_to_json(&impact),
+            ImpactFormat::Human => spirolo_report::render_impact_human(&impact, &model),
+            ImpactFormat::Json => spirolo_report::impact_to_json(&impact, &model),
         }
     };
     write_stdout("impact", &rendered)
 }
 
-/// The shared CLI/MCP impact pass; the ranking reads the same ingested run artifacts.
-fn build_impact(root: &Path, changed: &[String]) -> spirolo_rules::Impact {
+/// The shared CLI/MCP impact pass, with the model it read, which says what could not be read;
+/// the ranking reads the same ingested run artifacts.
+fn build_impact(root: &Path, changed: &[String]) -> (spirolo_rules::Impact, Model) {
     let mut model = Model::build_with(
         root,
         &BuildOptions::default(),
@@ -934,7 +937,7 @@ fn build_impact(root: &Path, changed: &[String]) -> spirolo_rules::Impact {
     );
     // Keys 3 and 5 read the ingested runs; with none, they are inert.
     attach_runs(&mut model, root);
-    spirolo_rules::impact(&model, changed)
+    (spirolo_rules::impact(&model, changed), model)
 }
 
 /// `impact --hotspots`: build the model with the churn input and print `untested-hotspot`'s

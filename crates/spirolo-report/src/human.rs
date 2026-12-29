@@ -319,6 +319,8 @@ pub(crate) struct Unread<'a> {
     pub(crate) named: Vec<UnreadInput<'a>>,
     /// The count of the inputs past the named ones, when there are some.
     pub(crate) rest: Option<String>,
+    /// One diagnostic for each of [`unread_inputs`], the named ones and the rest.
+    pub(crate) diagnostics: Vec<Diagnostic>,
 }
 
 /// The [`Unread`] of a run, `None` when everything was read.
@@ -327,6 +329,7 @@ pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
     if named.is_empty() {
         return None;
     }
+    let diagnostics = unread_diagnostics(&named);
     let directories = named.iter().filter(|input| is_directory(input)).count();
     let unread = named.len() - directories;
     let read = model
@@ -374,56 +377,68 @@ pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
         named,
         rest: (!more.is_empty())
             .then(|| format!("and {} more{kind} (spirolo list shows them)", more.len())),
+        diagnostics,
     })
 }
 
 /// The warnings a check-family human report prints under its health line, about input the run
 /// went without: what it could not read, then a module resolution that could not load.
 pub(crate) fn write_input_warnings(out: &mut String, model: &Model) {
-    write_unread_warning(out, model);
+    if let Some(unread) = unread(model) {
+        let _ = write!(out, "{unread}");
+    }
     write_resolution_warning(out, model);
 }
 
-/// The warning a check-family human report prints under its health line when some files or
-/// directories could not be read: how many, then the first [`UNREAD_SHOWN`] with the line and
-/// the reason (the reason alone when it opens with the path), then a count of the rest.
-/// Nothing when everything was read.
-fn write_unread_warning(out: &mut String, model: &Model) {
-    let Some(unread) = unread(model) else {
-        return;
-    };
-    let _ = writeln!(out, "! {}", unread.count);
-    for (path, why) in &unread.named {
-        let line = why
-            .and_then(|diagnostic| diagnostic.span)
-            .map_or_else(String::new, |span| format!(":{}", span.line));
-        // A reason that opens with the path (a file above the size limit, a file nested too
-        // deep) already names the file: the row is the reason alone, not the path twice. The
-        // reason of a directory never does, though one named `the` looks like it.
-        let may_name_itself = !is_directory(&(*path, *why));
-        match why {
-            Some(diagnostic) if may_name_itself && diagnostic.message.starts_with(path) => {
-                let _ = writeln!(
-                    out,
-                    "  {}",
-                    crate::terminal::escape_controls(&diagnostic.message)
-                );
-            }
-            _ => {
-                let reason = why.map_or_else(String::new, |diagnostic| {
-                    format!(" {}", crate::terminal::escape_controls(&diagnostic.message))
-                });
-                let _ = writeln!(
-                    out,
-                    "  {}{line}{reason}",
-                    crate::terminal::escape_controls(path)
-                );
+/// The warning a check-family human report prints under its health line, and `impact` after its
+/// lists: how many files or directories could not be read, then the first [`UNREAD_SHOWN`] with
+/// the line and the reason (the reason alone when it opens with the path), then a count of the
+/// rest.
+impl std::fmt::Display for Unread<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(out, "! {}", self.count)?;
+        for (path, why) in &self.named {
+            let line = why
+                .and_then(|diagnostic| diagnostic.span)
+                .map_or_else(String::new, |span| format!(":{}", span.line));
+            // A reason that opens with the path (a file above the size limit, a file nested too
+            // deep) already names the file: the row is the reason alone, not the path twice. The
+            // reason of a directory never does, though one named `the` looks like it.
+            let may_name_itself = !is_directory(&(*path, *why));
+            match why {
+                Some(diagnostic) if may_name_itself && diagnostic.message.starts_with(path) => {
+                    writeln!(out, "  {}", escape_controls(&diagnostic.message))?;
+                }
+                _ => {
+                    let reason = why.map_or_else(String::new, |diagnostic| {
+                        format!(" {}", escape_controls(&diagnostic.message))
+                    });
+                    writeln!(out, "  {}{line}{reason}", escape_controls(path))?;
+                }
             }
         }
+        if let Some(rest) = &self.rest {
+            writeln!(out, "  {rest}")?;
+        }
+        Ok(())
     }
-    if let Some(rest) = unread.rest {
-        let _ = writeln!(out, "  {rest}");
-    }
+}
+
+/// One diagnostic for each input the run could not read ([`unread_inputs`]), in path order. A
+/// file the model gives no reason for gets a `parse_failed` error that says only that.
+fn unread_diagnostics(unread: &[UnreadInput<'_>]) -> Vec<Diagnostic> {
+    unread
+        .iter()
+        .map(|(path, why)| {
+            why.cloned().unwrap_or_else(|| Diagnostic {
+                code: "parse_failed".to_owned(),
+                severity: Severity::Error,
+                file: Some((*path).to_owned()),
+                span: None,
+                message: "the file could not be read".to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// The agent rows for what the run could not read: one `diagnostic` row a file or directory,
@@ -433,22 +448,8 @@ fn write_unread_warning(out: &mut String, model: &Model) {
 #[must_use]
 pub(crate) fn agent_unread_rows(model: &Model) -> String {
     let mut out = String::new();
-    for (path, why) in unread_inputs(model) {
-        let _ = match why {
-            Some(diagnostic) => writeln!(
-                out,
-                "diagnostic\t{}\t{}\t{}\t{}",
-                token(&diagnostic.severity),
-                diagnostic.code,
-                crate::terminal::escape_controls(path),
-                crate::terminal::escape_controls(&diagnostic.message),
-            ),
-            None => writeln!(
-                out,
-                "diagnostic\terror\tparse_failed\t{}\tthe file could not be read",
-                crate::terminal::escape_controls(path),
-            ),
-        };
+    for diagnostic in unread_diagnostics(&unread_inputs(model)) {
+        let _ = writeln!(out, "diagnostic\t{}", agent_diagnostic(&diagnostic));
     }
     out
 }

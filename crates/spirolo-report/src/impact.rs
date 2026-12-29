@@ -4,13 +4,17 @@
 
 use std::fmt::Write as _;
 
+use spirolo_model::Model;
 use spirolo_rules::{Hotspots, Impact};
 
 use crate::terminal::escape_controls;
 
 /// One line per selected test file (rank, path, evidence), then the changed files no test
 /// reaches, then what could not be used from the input.
-pub fn render_impact_human(impact: &Impact) -> String {
+///
+/// The files of `model` that could not be read come last, in the words `check` has for them.
+pub fn render_impact_human(impact: &Impact, model: &Model) -> String {
+    let unread = crate::human::unread(model);
     let mut out = format!(
         "{} test file{} selected for {} changed file{}\n",
         impact.selected.len(),
@@ -51,7 +55,13 @@ pub fn render_impact_human(impact: &Impact) -> String {
         );
     }
     if !impact.unreached.is_empty() {
-        out.push_str("unreached (no test file reaches them):\n");
+        // A file that was not read may be a test file, or import one of these for a test.
+        let that_was_read = if unread.is_some() {
+            " that was read"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "unreached (no test file{that_was_read} reaches them):");
         for path in &impact.unreached {
             let _ = writeln!(out, "  {}", escape_controls(path));
         }
@@ -63,6 +73,9 @@ pub fn render_impact_human(impact: &Impact) -> String {
             escape_controls(&diagnostic.message),
             diagnostic.code
         );
+    }
+    if let Some(unread) = unread {
+        let _ = write!(out, "{unread}");
     }
     out
 }
@@ -78,7 +91,13 @@ const fn plural(count: usize) -> &'static str {
 /// The JSON document: `{changed, selected: [{rank, file, distance, paired, last_failed,
 /// median_ms}], unreached,
 /// diagnostics}`, `selected` in rank order and keys sorted at every depth.
-pub fn impact_to_json(impact: &Impact) -> String {
+///
+/// `diagnostics` holds what could not be used from the input and the files of `model` that
+/// could not be read.
+pub fn impact_to_json(impact: &Impact, model: &Model) -> String {
+    let mut diagnostics = impact.diagnostics.clone();
+    diagnostics.extend(crate::human::unread(model).map_or_else(Vec::new, |u| u.diagnostics));
+    diagnostics.sort();
     let selected: Vec<serde_json::Value> = impact
         .selected
         .iter()
@@ -97,7 +116,7 @@ pub fn impact_to_json(impact: &Impact) -> String {
         "changed": impact.changed,
         "selected": selected,
         "unreached": impact.unreached,
-        "diagnostics": impact.diagnostics,
+        "diagnostics": diagnostics,
     });
     crate::canonicalise(&mut document);
     format!("{document:#}\n")
@@ -105,12 +124,16 @@ pub fn impact_to_json(impact: &Impact) -> String {
 
 /// The selected test files, space-separated on one line, for `vitest run $(…)`; nothing at
 /// all when nothing is selected.
-pub fn render_impact_print(impact: &Impact) -> String {
+///
+/// Beside it, for stderr, the warning `check` has for the files of `model` that could not be
+/// read, empty when everything was read.
+pub fn render_impact_print(impact: &Impact, model: &Model) -> (String, String) {
+    let warning = crate::human::unread(model).map_or_else(String::new, |u| u.to_string());
     if impact.selected.is_empty() {
-        return String::new();
+        return (String::new(), warning);
     }
     let files: Vec<&str> = impact.selected.iter().map(|s| s.file.as_str()).collect();
-    format!("{}\n", files.join(" "))
+    (format!("{}\n", files.join(" ")), warning)
 }
 
 /// `impact --hotspots` for a human: one line per ranked module (rank, path, score, and the
