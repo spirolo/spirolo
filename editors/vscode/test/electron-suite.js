@@ -60,6 +60,8 @@ async function run() {
   assert.equal(vscode.window.activeTextEditor.selection.active.line, Math.max(row.line - 1, 0));
 
   if (process.env.SPIROLO_E2E_PHASE === 'default') {
+    const scoreRows = async () => (await views.health.getChildren())[0].children.map((item) => item.label);
+    const opening = (await scoreRows()).join();
     const fixed = (await textOf('src/widget.test.ts')).replace('toBeTruthy()', 'toBe(1)');
     await save('src/widget.test.ts', fixed);
     // The fixed rule stays in its view, now as a clean leaf row.
@@ -68,9 +70,10 @@ async function run() {
     assert.ok(await until(clean), 'save refreshed the family views');
 
     // No test file can be read any more: the grade gives way to words, then comes back.
-    const scoreRows = async () => (await views.health.getChildren())[0].children.map((item) => item.label);
-    const graded = await scoreRows();
-    assert.match(graded.join(), /^[A-F] \(\d+\)$/, 'a project read whole shows a bare grade');
+    // Health refreshes on its own request, so the grade after the fix is the one that moved.
+    assert.ok(await until(async () => (await scoreRows()).join() !== opening), 'save refreshed the grade');
+    const graded = (await scoreRows()).join();
+    assert.match(graded, /^[A-F] \(\d+\)$/, 'a project read whole shows a bare grade');
     const pair = await textOf('src/pair.test.ts');
     await save('src/pair.test.ts', 'const a = ;\n');
     await save('src/widget.test.ts', 'const a = ;\n');
@@ -78,7 +81,7 @@ async function run() {
     assert.ok(await until(async () => (await scoreRows())[0] === notGraded), `Score rows: ${await scoreRows()}`);
     await save('src/pair.test.ts', pair);
     await save('src/widget.test.ts', fixed);
-    assert.ok(await until(async () => (await scoreRows()).join() === graded.join()), `Score rows: ${await scoreRows()}`);
+    assert.ok(await until(async () => (await scoreRows()).join() === graded), `Score rows: ${await scoreRows()}`);
   }
   if (['toggle', 'persist'].includes(process.env.SPIROLO_E2E_PHASE)) {
     await vscode.commands.executeCommand('spirolo.groupBy');
