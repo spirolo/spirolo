@@ -2929,3 +2929,19 @@ fn a_shared_config_that_is_imported_does_not_list_through_require_resolve() {
     assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
     assert_eq!(found[0]["file"], "packages/app/jest.config.js");
 }
+
+#[test]
+fn a_root_dir_file_a_preset_lists_is_read_from_the_config_that_names_the_preset() {
+    let root = preset_project(
+        "fcs-preset-root-dir-file",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = { restoreMocks: true, setupFiles: ['<rootDir>/guard.js'] };\n",
+        "",
+    );
+    write(&root, "packages/app/guard.js", THROWING_CONSOLE);
+    let found = findings(&root);
+    assert!(found.is_empty(), "{found:#?}");
+}
