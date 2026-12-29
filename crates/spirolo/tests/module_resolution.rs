@@ -299,6 +299,42 @@ fn the_root_dirs_of_a_symlinked_tsconfig_start_from_the_real_file() {
     );
 }
 
+#[test]
+fn a_test_with_an_unknown_import_is_not_paired_with_the_helper_that_resolves() {
+    let test = "import { it, expect } from 'vitest';\n\
+                import { cart } from '@/cart';\n\
+                import { item } from './factory';\n\
+                it('holds an item', () => { expect(cart(item)).toHaveLength(1); });\n";
+    let root = project(
+        "pairing",
+        &[
+            PACKAGE,
+            HIDDEN_BASE,
+            ("src/factory.ts", "export const item = 1;\n"),
+            (
+                "src/cart.ts",
+                "export const cart = (item: number) => [item];\n",
+            ),
+            ("src/cart.test.ts", test),
+            // Nothing is named after this one, and what it tests may be behind the alias.
+            ("src/basket.test.ts", test),
+        ],
+    );
+    let report = check(&root);
+    let pairs: Vec<(&str, &str)> = report["pairings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pairing| {
+            (
+                pairing["test_file"].as_str().unwrap(),
+                pairing["source_module"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(pairs, [("src/cart.test.ts", "src/cart.ts")]);
+}
+
 const HIDDEN_BASE: (&str, &str) = (
     "tsconfig.json",
     r#"{ "extends": "@acme/tsconfig/react.json" }"#,
