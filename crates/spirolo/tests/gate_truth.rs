@@ -444,7 +444,7 @@ fn a_jest_preset_that_does_not_resolve_leaves_the_thresholds_undecided() {
     );
     assert_eq!(
         found[0]["message"],
-        "the Jest preset the runner config names was not read whole, so whether it declares \
+        "a Jest preset the runner config names was not read whole, so whether it declares \
          coverage thresholds is undecided"
     );
 }

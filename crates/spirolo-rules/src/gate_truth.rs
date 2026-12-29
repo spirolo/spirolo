@@ -360,7 +360,7 @@ impl GateTruth {
             outcome: Outcome::CouldNotDecide,
             location: Location::at(gate.source.clone(), spirolo_model::Span::default()),
             related: Vec::new(),
-            message: "the Jest preset the runner config names was not read whole, so whether it \
+            message: "a Jest preset the runner config names was not read whole, so whether it \
                       declares coverage thresholds is undecided"
                 .to_owned(),
             evidence: vec![
