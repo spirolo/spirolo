@@ -456,6 +456,41 @@ fn a_report_whose_only_test_was_skipped_has_no_per_test_data() {
     );
 }
 
+/// A report damaged for the test: `testFiles` lost the definitions of two killers. Each lost
+/// id is named once, however many mutants it killed.
+#[test]
+fn killers_no_test_definition_carries_are_named_once_in_one_diagnostic() {
+    let mutants = [
+        mutant("0", "Killed", &["t0"], &["gone-2", "t0"]),
+        mutant("1", "Killed", &["t0"], &["gone-1", "gone-2"]),
+    ]
+    .join(",");
+    let tables = read_mutation_report(PATH, report_with("", &mutants).as_bytes(), &[]);
+
+    assert_eq!(tables.mutants.len(), 2);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "mutation_test_undefined",
+            PATH,
+            "packages/shop/reports/mutation/mutation.json: redundant-test leaves out the test \
+             ids `killedBy` names and no readable test definition carries: `gone-1`, `gone-2`"
+        )]
+    );
+}
+
+/// Without per-test data no killer has a definition, and the report already says so once.
+#[test]
+fn killers_in_a_report_without_per_test_data_are_not_named_beside_that_diagnostic() {
+    let report = format!(
+        r#"{{"files": {{"src/add.ts": {{"mutants": [{}]}}}}}}"#,
+        mutant("0", "Killed", &["t0", "t1"], &["t0", "t1"])
+    );
+    let tables = read_mutation_report(PATH, report.as_bytes(), &[]);
+
+    assert_eq!(tables.diagnostics, vec![no_per_test()]);
+}
+
 /// Bail is inferred from the mutants that were kept. A skipped mutant killed by two tests
 /// would have shown the kill sets whole; without it the kept rows look bailed, and the
 /// report says so beside the warning for the skipped mutant.
