@@ -1149,7 +1149,7 @@ fn an_unloadable_tsconfig_names_the_file_of_the_project_at_fault() {
             "fault-subpath-import",
             extends("#config"),
             "{}",
-            "#config names no file",
+            "#config does not resolve",
         ),
         (
             "fault-circular",
@@ -1278,13 +1278,13 @@ fn a_file_that_an_installed_package_does_not_have_gets_no_advice_to_install() {
             "installed-bare",
             "gts/gone.json",
             "node_modules/gts/package.json",
-            "gts/gone.json names no file",
+            "gts/gone.json does not resolve",
         ),
         (
             "installed-scoped",
             "@tsconfig/node20/gone.json",
             "node_modules/@tsconfig/node20/package.json",
-            "@tsconfig/node20/gone.json names no file",
+            "@tsconfig/node20/gone.json does not resolve",
         ),
         // Another package of the scope is not the one it extends.
         (

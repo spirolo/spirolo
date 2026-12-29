@@ -176,9 +176,10 @@ fn report_unloadable(model: &mut Model, unloadable: BTreeMap<String, ResolveErro
     for (config, error) in unloadable {
         let is_missing_package = is_missing_package(&model.root, &config, &error);
         let wrong = match &error {
-            // The `imports` of a package.json, or a package that is there, lead nowhere.
+            // The `imports` of a package.json, or the files or `exports` of a package that is
+            // there, lead nowhere.
             ResolveError::TsconfigNotFound(base) if !base.has_root() && !is_missing_package => {
-                format!("{} names no file", base.display())
+                format!("{} does not resolve", base.display())
             }
             _ => tsconfig_error(&model.root, &error),
         };
