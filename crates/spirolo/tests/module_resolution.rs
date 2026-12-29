@@ -96,6 +96,36 @@ fn a_relative_import_resolves_under_a_tsconfig_that_cannot_be_loaded() {
     }
 }
 
+#[test]
+fn a_tsconfig_without_its_base_that_lists_its_files_covers_no_other() {
+    let test = "import { it, expect } from 'vitest';\n\
+                import { Banner } from '@/Banner';\n\
+                it('is a component', () => { expect(Banner).toBeTypeOf('function'); });\n";
+    let root = project(
+        "own-files",
+        &[
+            PACKAGE,
+            (
+                "tsconfig.json",
+                r#"{ "extends": "@acme/tsconfig/react.json", "files": ["src/listed.test.ts"],
+                     "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] } } }"#,
+            ),
+            BANNER,
+            ("src/listed.test.ts", test),
+            ("src/other.test.ts", test),
+        ],
+    );
+    let report = check(&root);
+    assert_eq!(
+        import(&report, "src/listed.test.ts", "@/Banner"),
+        (Some("src/Banner.tsx"), None)
+    );
+    assert_eq!(
+        import(&report, "src/other.test.ts", "@/Banner"),
+        (None, Some("unknown"))
+    );
+}
+
 /// The code of every diagnostic in `report`.
 fn codes(report: &Value) -> Vec<&str> {
     report["diagnostics"]
@@ -121,6 +151,9 @@ fn the_options_a_tsconfig_can_still_read_apply_when_only_a_base_is_missing() {
         r#"{{ "extends": "{MISSING}", "include": ["src"],
               "compilerOptions": {{ "baseUrl": ".", "paths": {{ "@/*": ["./src/*"] }} }} }}"#
     );
+    let solution = format!(
+        r#"{{ "extends": "{MISSING}", "files": [], "references": [{{ "path": "./tsconfig.app.json" }}] }}"#
+    );
     let paths = r#"{ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"] } } }"#;
     for (name, files) in [
         ("own-paths", vec![("tsconfig.json", own.as_str())]),
@@ -139,6 +172,13 @@ fn the_options_a_tsconfig_can_still_read_apply_when_only_a_base_is_missing() {
                     r#"{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }"#,
                 ),
                 ("tsconfig.app.json", referenced.as_str()),
+            ],
+        ),
+        (
+            "referencing",
+            vec![
+                ("tsconfig.json", solution.as_str()),
+                ("tsconfig.app.json", paths),
             ],
         ),
     ] {
@@ -229,9 +269,15 @@ fn an_import_only_the_missing_base_could_explain_stays_unknown() {
                 r#"{ "extends": "@acme/tsconfig/react.json", "include": ["src"] }"#,
             ),
             BANNER,
+            // A sibling package's dependency says nothing about an import made here.
+            (
+                "packages/ui/package.json",
+                r#"{ "name": "@shop/ui", "dependencies": { "clsx": "^2.1.1" } }"#,
+            ),
             (
                 "src/Banner.test.tsx",
                 "import { readFileSync } from 'fs';\n\
+                 import { clsx } from 'clsx';\n\
                  import { jest } from '@jest/globals';\n\
                  import { mock } from 'bun:test';\n\
                  import { getCollection } from 'astro:content';\n\
@@ -249,6 +295,7 @@ fn an_import_only_the_missing_base_could_explain_stays_unknown() {
     // The base may map `@/*`, or place `./rows` in one of its `rootDirs`.
     assert_eq!(reason("@/Banner"), (None, Some("unknown")));
     assert_eq!(reason("./rows"), (None, Some("unknown")));
+    assert_eq!(reason("clsx"), (None, Some("unknown")));
     // The manifest declares these, so the install explains them.
     assert_eq!(reason("vitest"), (None, Some("unknown_package")));
     assert_eq!(
@@ -318,6 +365,14 @@ fn a_test_with_an_unknown_import_is_not_paired_with_the_helper_that_resolves() {
             ("src/cart.test.ts", test),
             // Nothing is named after this one, and what it tests may be behind the alias.
             ("src/basket.test.ts", test),
+            // The module that resolves carries the test's own name.
+            (
+                "tests/factory.test.ts",
+                "import { it, expect } from 'vitest';\n\
+                 import { cart } from '@/cart';\n\
+                 import { item } from '../src/factory';\n\
+                 it('fits a cart', () => { expect(cart(item)).toHaveLength(1); });\n",
+            ),
         ],
     );
     let report = check(&root);
@@ -332,7 +387,13 @@ fn a_test_with_an_unknown_import_is_not_paired_with_the_helper_that_resolves() {
             )
         })
         .collect();
-    assert_eq!(pairs, [("src/cart.test.ts", "src/cart.ts")]);
+    assert_eq!(
+        pairs,
+        [
+            ("src/cart.test.ts", "src/cart.ts"),
+            ("tests/factory.test.ts", "src/factory.ts"),
+        ]
+    );
 }
 
 const HIDDEN_BASE: (&str, &str) = (
@@ -602,6 +663,7 @@ fn a_never_collected_row_is_unreliable_only_when_a_collected_test_may_import_the
     // own, and the runner loads it all the same.
     for (name, import, marked) in [
         ("hole", "import { contract } from '@/contract.spec';", true),
+        ("deep", "import { contract } from './suites';", true),
         ("followed", "import { contract } from './contract';", false),
     ] {
         let root = project(
@@ -612,6 +674,10 @@ fn a_never_collected_row_is_unreliable_only_when_a_collected_test_may_import_the
                 SRC_TESTS,
                 ("src/a.test.ts", &format!("{import}\ncontract('a');\n")),
                 ("src/contract.ts", "export const contract = () => {};\n"),
+                (
+                    "src/suites.ts",
+                    "export { contract } from '@/contract.spec';\n",
+                ),
                 ("src/contract.spec.ts", &adds("")),
             ],
         );
@@ -711,4 +777,29 @@ fn an_untested_hotspot_row_is_unreliable_only_when_a_test_reaches_an_unknown_imp
             "{name}: {rows:?}"
         );
     }
+}
+
+#[test]
+fn only_rows_under_the_config_that_failed_are_unreliable() {
+    let hot = "export function price(n: number) {\n\
+               \x20 if (n > 10) return n * 2;\n\
+               \x20 return n > 5 ? n : 0;\n\
+               }\n";
+    let root = project(
+        "marks-scope",
+        &[
+            PACKAGE,
+            ("src/price.ts", hot),
+            ("archive/tsconfig.json", HIDDEN_BASE.1),
+            ("archive/src/price.ts", hot),
+            ("archive/src/a.test.ts", &adds("import { a } from '@/a';")),
+        ],
+    );
+    assert_eq!(
+        rows(&check(&root), "untested-hotspot"),
+        [
+            row("archive/src/price.ts", "finding", true),
+            row("src/price.ts", "finding", false),
+        ]
+    );
 }
