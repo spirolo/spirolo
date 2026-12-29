@@ -1254,4 +1254,28 @@ mod tests {
             .collect();
         assert_eq!(metrics, [("branches", 80.0), ("functions", 90.0)]);
     }
+
+    #[test]
+    fn a_preset_lists_its_own_files_through_require_resolve() {
+        let allocator = Allocator::default();
+        let source = r"module.exports = { setupFiles: [
+            './a.js', require.resolve('./b.js'), require.resolve('../c.js'),
+            require.resolve('pkg/d.js'), path.resolve('./e.js'), require.main('./f.js'),
+            require.resolve('./g.js', options),
+        ] }";
+        let parsed = Parser::new(&allocator, source, SourceType::cjs()).parse();
+        assert!(!parsed.diagnostics.has_errors());
+        let mut gate = Gate::blank("jest-preset.js", GateTool::Jest);
+        gate.read_as_preset = true;
+        let parts = export_parts(&parsed.program);
+        let [ConfigPart::Object(object)] = parts.as_slice() else {
+            panic!("one object: {parts:?}");
+        };
+        read_config(GateTool::Jest, object, &mut gate);
+        assert_eq!(gate.setup_files, ["./a.js", "./b.js", "../c.js"]);
+        assert_eq!(
+            gate.unread,
+            ["an entry of `setupFiles` that is not a string literal"]
+        );
+    }
 }

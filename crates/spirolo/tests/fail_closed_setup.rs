@@ -788,10 +788,9 @@ fn an_installed_jest_preset_that_is_a_require_leaves_the_gate_undecided() {
     let found = findings(&root);
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
-    let unread = found[0]["evidence"][0]["value"].as_str().unwrap();
-    assert!(
-        unread.starts_with("preset 'ts-jest' was not read whole: "),
-        "{unread}"
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "preset 'ts-jest' was not read whole: the export is not an object literal"
     );
 }
 
@@ -2760,7 +2759,7 @@ fn a_jest_preset_outside_the_analysed_directory_leaves_the_gate_undecided() {
 fn a_preset_named_in_an_inline_project_leaves_the_gate_undecided() {
     let root = preset_project(
         "fcs-preset-in-project",
-        r#"{ "projects": [{ "displayName": "dom", "preset": "ts-jest" }] }"#,
+        r#"{ "projects": [{ "displayName": "a", "preset": "ts-jest" }, { "preset": "ts-jest" }] }"#,
     );
     assert_eq!(
         undecided_on_preset(&root).0,
@@ -2827,4 +2826,28 @@ fn a_setup_file_the_config_itself_lists_through_require_resolve_stays_unread() {
     let found = findings(&root);
     assert_eq!(found.len(), 1, "{found:#?}");
     assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+}
+
+#[test]
+fn a_package_a_preset_lists_as_setup_is_passed_over() {
+    // As in the config's own list: a spelling that may name a package that is not installed
+    // does not say that the preset has a setup file nobody read.
+    let root = preset_project(
+        "fcs-preset-package-setup",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = {
+           setupFiles: ['jest-canvas-mock', '<rootDir>/node_modules/polyfill/runtime'],
+           setupFilesAfterEnv: ['jest-extended/all'],
+         };\n",
+        "",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(
+        found.iter().all(|row| row["outcome"] == "finding"),
+        "{found:#?}"
+    );
 }
