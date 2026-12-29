@@ -134,6 +134,11 @@ pub(crate) struct Snapshots {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// The stack of the thread that reads the snapshots: as large as the one the model is built
+/// on, so a test file the model parsed can be parsed again here. Only the pages a file
+/// reaches are ever touched.
+const SNAPSHOT_STACK_BYTES: usize = 512 * 1024 * 1024;
+
 /// Walk the `__snapshots__/*.snap` files under `root`, read each with the frameworks reader,
 /// and pair each with its sibling test file.
 ///
@@ -143,7 +148,28 @@ pub(crate) struct Snapshots {
 /// does: a `.snap` under an ignored directory (an agent's worktree copy, a build output) is
 /// not the project's snapshot, and its test file was never read as a module, so without
 /// this every such file would read as an orphan.
+///
+/// Listing a sibling's imported calls parses it, which recurses once per level of nesting,
+/// and a stack overflow aborts the process: the read runs on a thread with the stack a deep
+/// file needs. A thread that cannot start leaves it on the caller's.
 pub(crate) fn read_snapshots(root: &Path, modules: &[Module]) -> Snapshots {
+    let read = || read_snapshots_on_this_thread(root, modules);
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(SNAPSHOT_STACK_BYTES)
+            .spawn_scoped(scope, read)
+            .map_or_else(
+                |_| read(),
+                |reader| {
+                    reader
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+                },
+            )
+    })
+}
+
+fn read_snapshots_on_this_thread(root: &Path, modules: &[Module]) -> Snapshots {
     let module_paths: HashSet<&str> = modules.iter().map(|module| module.path.as_str()).collect();
     // A module the model could not parse (one nested too deep to parse among them) is not
     // parsed again here: its calls are none, as they would be from a parse that failed.
