@@ -376,14 +376,19 @@ impl Model {
         // CI workflows are YAML, not modules: read them on their own after the JS/TS gates are
         // in, and append one CI gate per workflow. CircleCI is a root CI entry point too;
         // GitHub may host only housekeeping jobs.
-        for path in walk::discover_workflows(root, options.respect_gitignore)
-            .into_iter()
-            .chain([root.join(".circleci/config.yml")])
-        {
-            match read_workflow(root, &path) {
+        let workflows = walk::discover_workflows(root, options.respect_gitignore);
+        for path in &workflows {
+            match read_workflow(root, path) {
                 Ok(gate) => model.gates.extend(gate),
                 Err(unread) => model.diagnostics.push(unread),
             }
+        }
+        // An ignored CircleCI config is a gate all the same, but not named when it is unread.
+        let circleci = root.join(walk::CIRCLECI);
+        if !workflows.contains(&circleci) {
+            model
+                .gates
+                .extend(read_workflow(root, &circleci).ok().flatten());
         }
         ci::expand_steps(root, &manifests, &mut model.gates);
 

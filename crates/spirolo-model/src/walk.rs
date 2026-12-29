@@ -29,6 +29,9 @@ pub(crate) const DATA_FILES: [&str; 4] = [
     "stryker.config.json",
 ];
 
+/// The CircleCI config, relative to the project root: the only place CircleCI reads one.
+pub(crate) const CIRCLECI: &str = ".circleci/config.yml";
+
 /// Every JS/TS file under `root`, sorted, with its language, plus every [`DATA_FILES`]
 /// entry as [`Language::Json`].
 ///
@@ -64,7 +67,7 @@ pub(crate) fn discover(
         .build()
         .filter_map(|entry| {
             entry
-                .map_err(|error| unread.push(unreadable_directory(root, &error)))
+                .map_err(|error| unread.extend(unreadable_directory(root, &error)))
                 .ok()
         })
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
@@ -79,8 +82,10 @@ pub(crate) fn discover(
 }
 
 /// The diagnostic for a directory the walk could not read. The walk gives an error a path
-/// except when a listing breaks off half way: that one is told of the root.
-fn unreadable_directory(root: &Path, error: &ignore::Error) -> Diagnostic {
+/// except when a listing breaks off half way: that one is told of the root. `None` for an
+/// error without a depth, which is about an ignore file above the root and no directory.
+fn unreadable_directory(root: &Path, error: &ignore::Error) -> Option<Diagnostic> {
+    error.depth()?;
     let path = match error {
         ignore::Error::WithPath { path, .. } => path.as_path(),
         _ => root,
@@ -90,7 +95,7 @@ fn unreadable_directory(root: &Path, error: &ignore::Error) -> Diagnostic {
     while let Some(source) = reason.and_then(std::error::Error::source) {
         reason = Some(source);
     }
-    Diagnostic {
+    Some(Diagnostic {
         code: "unreadable_directory".to_owned(),
         severity: Severity::Error,
         file: Some(crate::escaped_relative(root, path)),
@@ -99,16 +104,17 @@ fn unreadable_directory(root: &Path, error: &ignore::Error) -> Diagnostic {
             || "the directory could not be read".to_owned(),
             |reason| format!("the directory could not be read: {reason}"),
         ),
-    }
+    })
 }
 
-/// Every GitHub Actions workflow file under `root`, sorted: a `.yml`/`.yaml` directly under
-/// a `.github/workflows` directory. These are read as YAML data by [`crate::ci`], never as
+/// Every CI workflow file under `root`, sorted: a `.yml`/`.yaml` directly under a
+/// `.github/workflows` directory, and the [`CIRCLECI`] config of the root. These are read as YAML data by [`crate::ci`], never as
 /// modules, so they are discovered on their own rather than joining the JS/TS/JSON walk.
 ///
 /// The same skip list and ignore settings as [`discover`] apply, so a workflow under
 /// `node_modules` (a vendored action's fixtures) is not read.
 pub(crate) fn discover_workflows(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
+    let circleci = root.join(CIRCLECI);
     let mut builder = WalkBuilder::new(root);
     builder
         .hidden(false)
@@ -129,7 +135,7 @@ pub(crate) fn discover_workflows(root: &Path, respect_gitignore: bool) -> Vec<Pa
         .build()
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
-        .filter(|entry| is_workflow_path(entry.path()))
+        .filter(|entry| is_workflow_path(entry.path()) || entry.path() == circleci)
         .map(ignore::DirEntry::into_path)
         .collect();
     files.sort();

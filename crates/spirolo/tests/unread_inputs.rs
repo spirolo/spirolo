@@ -360,6 +360,14 @@ fn a_closed_directory_the_walk_never_enters_is_not_named() {
     }
 }
 
+#[test]
+fn a_bad_glob_in_an_ignore_file_above_the_project_is_no_unread_directory() {
+    // The walk reports the ignore files above the root it was given, though it applies none.
+    let root = project("unread-parent-ignore/project");
+    write(&root, "../.gitignore", "{b\n");
+    assert_eq!(opening(&check(&root, &[])), ["Health A (100)"]);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_directory_named_like_the_start_of_the_reason_is_still_named() {
@@ -390,4 +398,32 @@ fn a_file_named_like_the_escaped_form_of_another_does_not_hide_it() {
         ],
         "{report}"
     );
+}
+
+#[test]
+fn an_ignored_circleci_config_that_is_not_utf8_is_not_named() {
+    let root = project("unread-ignored-circleci");
+    write(&root, ".gitignore", ".circleci/\n");
+    write(&root, ".circleci/config.yml", b"jobs: \xe9\n");
+    assert_eq!(opening(&check(&root, &[])), ["Health A (100)"]);
+}
+
+#[test]
+fn an_ignored_circleci_config_is_still_read_as_a_gate() {
+    let root = project("ignored-circleci-gate");
+    write(&root, ".gitignore", ".circleci/\n");
+    write(
+        &root,
+        ".circleci/config.yml",
+        "jobs:\n  test:\n    steps:\n      - run: npx jest\n",
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&check(&root, &["--format", "json"])).unwrap();
+    let sources: Vec<&str> = json["gates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|gate| gate["source"].as_str().unwrap())
+        .collect();
+    assert_eq!(sources, [".circleci/config.yml"]);
 }
