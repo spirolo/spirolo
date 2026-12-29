@@ -302,6 +302,55 @@ fn killed_by_project(name: &str, killers: &[&[&str]]) -> PathBuf {
     root
 }
 
+/// The messages of the `redundant-test` rows `check` gives for a project.
+fn redundant_messages(root: &Path) -> Vec<String> {
+    let output = spirolo()
+        .args([
+            "check",
+            "--rule",
+            "redundant-test",
+            "--all",
+            "--format",
+            "json",
+        ])
+        .arg(root)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    let json: Value = serde_json::from_slice(&output.stdout).unwrap();
+    json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_mutant_killed_only_by_tests_the_report_does_not_define_gives_no_finding() {
+    let root = killed_by_project("mutation-killers-unknown", &[&["gone-1", "gone-2"]]);
+
+    assert_eq!(redundant_messages(&root), Vec::<String>::new());
+}
+
+#[test]
+fn a_test_that_shares_its_kills_only_with_an_undefined_test_gives_no_finding() {
+    let root = killed_by_project("mutation-killers-one-known", &[&["gone-1", "t0"]]);
+
+    assert_eq!(redundant_messages(&root), Vec::<String>::new());
+}
+
+#[test]
+fn a_group_counts_only_the_tests_the_report_defines() {
+    let root = killed_by_project("mutation-killers-two-known", &[&["gone-1", "t0", "t1"]]);
+
+    assert_eq!(
+        redundant_messages(&root),
+        ["add adds two numbers kills the same 1 mutant as 1 other test"]
+    );
+}
+
 #[test]
 fn the_test_ids_a_report_does_not_define_are_one_note_in_the_check_view() {
     let root = killed_by_project(
