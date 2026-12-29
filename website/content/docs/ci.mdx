@@ -45,6 +45,13 @@ of each level are printed, matching GitHub's per-step limits; a closing log line
 `properties.ruleStatus`. `--format json` is the versioned schema, with `rule_status` on each
 finding. Neither carries the health score.
 
+The JSON also holds the whole model: every module and every test case. Add `--findings-only` to
+print `schema_version`, `findings`, `diagnostics` and `gates` alone, unchanged:
+
+```sh
+npx spirolo check --format json --findings-only > spirolo.json
+```
+
 ## Only new findings
 
 Run [`spirolo ratchet`](/docs/configuration#accept-todays-findings) once and commit the baseline.
