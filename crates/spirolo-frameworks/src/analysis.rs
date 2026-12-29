@@ -414,9 +414,8 @@ impl BodyCollector<'_> {
         loop {
             match node.get_inner_expression() {
                 Expression::StaticMemberExpression(member) => {
-                    // Toggle, not set: `expect(x).not.not.y()` is a double negation and
-                    // reads as positive, the way the runner evaluates it.
-                    negated ^= member.property.name == "not";
+                    // Set, not toggled: a second `.not` leaves the chain negated.
+                    negated |= member.property.name == "not";
                     node = &member.object;
                 }
                 Expression::CallExpression(root) => {

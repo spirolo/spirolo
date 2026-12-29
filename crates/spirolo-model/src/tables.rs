@@ -845,13 +845,13 @@ impl FlakeNames {
 ///
 /// It is reduced to what decides how it bears on a render: its matcher, its negation and
 /// its first argument. The chain opens the way an [`Assertion`] does (`expect`,
-/// `expectTypeOf`, `expect.soft`, `expect.poll`, `expect.element`), with `.not` toggled on
+/// `expectTypeOf`, `expect.soft`, `expect.poll`, `expect.element`), negated by a `.not` on
 /// the way down. A Chai property (`expect(x).to.exist`) is one too.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Expectation {
     /// Matcher name, for example `toHaveBeenCalledTimes`.
     pub matcher: String,
-    /// True when the chain goes through `.not` an odd number of times.
+    /// True when the chain goes through `.not`.
     pub negated: bool,
     /// Source text of the matcher's first argument: the `0` of `toHaveBeenCalledTimes(0)`.
     /// `None` when the matcher takes none.

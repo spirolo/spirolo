@@ -240,7 +240,7 @@ fn literal_key(key: &Expression<'_>) -> Option<String> {
 
 /// The `expect` chain `call` closes, if it is one: a matcher called on a member chain whose
 /// root is an `expect(…)` call, or `expectTypeOf`, `expect.soft`, `expect.poll` or
-/// `expect.element`, with `.not` toggled on the way down. The inner `expect(subject)` call is
+/// `expect.element`, negated by any `.not` on the way down. The inner `expect(subject)` call is
 /// no chain of its own (its callee is no member), so a chain counts once.
 fn expectation_of(source: &str, call: &CallExpression<'_>) -> Option<Expectation> {
     let Expression::StaticMemberExpression(matcher) = call.callee.get_inner_expression() else {
@@ -261,15 +261,15 @@ fn expectation_of(source: &str, call: &CallExpression<'_>) -> Option<Expectation
     })
 }
 
-/// The call a member chain is rooted in, reached through static members only, and whether an
-/// odd number of `.not` links sit on the way down.
+/// The call a member chain is rooted in, reached through static members only, and whether a
+/// `.not` link sits on the way down: a second one leaves the chain negated.
 fn expect_root<'e, 'a>(object: &'e Expression<'a>) -> Option<(&'e CallExpression<'a>, bool)> {
     let mut negated = false;
     let mut node = object;
     loop {
         match node.get_inner_expression() {
             Expression::StaticMemberExpression(member) => {
-                negated ^= member.property.name == "not";
+                negated |= member.property.name == "not";
                 node = &member.object;
             }
             Expression::CallExpression(root) => return Some((root, negated)),

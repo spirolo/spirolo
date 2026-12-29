@@ -166,13 +166,13 @@ fn a_matcher_records_its_name_negation_and_span() {
 }
 
 #[test]
-fn a_double_negation_reads_as_positive() {
-    // `.not.not` cancels the way the runner evaluates it, so the row is not negated.
+fn a_second_not_keeps_the_assertion_negated() {
+    // `.not` sets a flag on the chain, in Chai and in Vitest: `expect(1).not.not.toBe(1)` fails.
     let assertions = assertions_of(
         "import { it } from 'vitest'\nit('t', () => { expect(v).not.not.toBe(1) })\n",
     );
     assert_eq!(assertions.len(), 1);
-    assert!(!assertions[0].negated, "two nots cancel");
+    assert!(assertions[0].negated, "two nots negate as one does");
 }
 
 #[test]
