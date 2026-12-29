@@ -447,6 +447,29 @@ fn a_jest_preset_that_does_not_resolve_leaves_the_thresholds_undecided() {
         "a Jest preset the runner config names was not read whole, so whether it declares \
          coverage thresholds is undecided"
     );
+    assert_eq!(found[0]["severity"], "info");
+    assert_eq!(found[0]["id"], "gate-truth package.json config-unread#0");
+    assert!(
+        found[0]["explain"]
+            .as_str()
+            .unwrap()
+            .contains("preset '@acme/none' could not be resolved from package.json"),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn every_unread_jest_preset_of_a_config_is_named() {
+    let root = jest_project(
+        "gt-preset-two",
+        r#"{ "preset": "@acme/none", "projects": [{ "preset": "@acme/other" }] }"#,
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let unread = unread(&found[0]);
+    for preset in ["preset '@acme/none'", "preset '@acme/other'"] {
+        assert!(unread.contains(preset), "{preset} in {unread}");
+    }
 }
 
 #[test]
