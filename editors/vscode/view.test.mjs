@@ -136,6 +136,29 @@ test('the Health view opens on the score, then one collapsed row per family part
   assert.deepEqual(view.healthItems(null), []);
 });
 
+// What the server answers on a project where one file of two was read and it holds no test:
+// the reason and the count are the ones crates/spirolo/tests/lsp.rs reads from the real server.
+const notGraded = {
+  ...families.health, score: null, grade: null,
+  not_graded: 'no test found in the files that were read', covers: '1 of 2 files',
+};
+
+test('the Health view says in words that a run has no grade, and why', () => {
+  const [score, ...rest] = view.healthItems(notGraded);
+  assert.deepEqual(outline([score]), [
+    'Score',
+    '  Not graded: no test found in the files that were read',
+    '  Covers 1 of 2 files',
+  ]);
+  assert.equal(score.expanded, true);
+  assert.deepEqual(rest, view.healthItems(families.health).slice(1));
+});
+
+test('a grade that leaves files out says how many it covers', () => {
+  const [score] = view.healthItems({ ...families.health, covers: '38 of 40 files, 1 directory not read' });
+  assert.deepEqual(outline([score]), ['Score', '  D (45) on 38 of 40 files, 1 directory not read']);
+});
+
 test('by folder builds a family view\'s folder tree from that family\'s file paths', () => {
   const gate = view.folderItems(families.family.gate);
   assert.deepEqual(outline(gate), [

@@ -9,10 +9,18 @@ use spirolo_rules::{status, Family, Finding, Outcome, Rule, Subject};
 /// The provisional suite health and the penalties behind it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Health {
-    /// Unrounded score; rounding belongs to the display surface.
-    pub score: f64,
+    /// Unrounded score; rounding belongs to the display surface. `None` when the run is not
+    /// graded, like `grade`.
+    pub score: Option<f64>,
     /// A, B, C, D or F, selected from the unrounded score.
-    pub grade: char,
+    pub grade: Option<char>,
+    /// Why the run has no score and no grade; `None`, and absent from the JSON, when it has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_graded: Option<&'static str>,
+    /// How many files the run read when it left some out, `3 of 5 files`; `None`, and absent
+    /// from the JSON, when it read them all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<String>,
     /// Version of the frozen caps, saturations, subjects and weights.
     pub formula_version: u32,
     /// Whether a rule contributing a nonzero ratio is not proven.
@@ -97,6 +105,8 @@ pub struct RulePart {
 }
 
 /// Compute formula-v1 health from findings after the baseline and an explicit status table.
+///
+/// A run that read no test beside files it could not read gets the reason instead of a grade.
 /// Pure: no I/O, global status replacement, mutation or rule execution.
 pub fn health(findings: &[Finding], model: &Model, status: &status::Table) -> Health {
     let subjects = Subjects::new(findings, model);
@@ -149,9 +159,15 @@ pub fn health(findings: &[Finding], model: &Model, status: &status::Table) -> He
     } else {
         'F'
     };
+    let (not_graded, covers) = crate::human::unread(model).map_or((None, None), |unread| {
+        (unread.not_graded, Some(unread.read))
+    });
+    let graded = not_graded.is_none();
     Health {
-        score,
-        grade,
+        score: graded.then_some(score),
+        grade: graded.then_some(grade),
+        not_graded,
+        covers,
         facts: subjects.facts,
         hotspots: shown_hotspots(findings),
         formula_version: 1,

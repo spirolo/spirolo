@@ -53,6 +53,7 @@ fn uncollected(
         include: include.iter().map(|g| (*g).to_owned()).collect(),
         exclude: exclude.iter().map(|g| (*g).to_owned()).collect(),
         outside_workspace: false,
+        unread_manifest: None,
     }
 }
 

@@ -9,7 +9,9 @@
 //! smaller than it looks. *Source gone*: a test file whose project import does not
 //! resolve — an import the model left `missing` — reported at the specifier, so a test left
 //! behind by a deleted or moved module is found before the runner errors on it. Both carry
-//! severity `warn`. A relative import the model left `unknown` is a source-gone the rule could
+//! severity `warn`. A file no runner collects as far as Spirolo can tell, under a
+//! `package.json` it could not read, is undecided: that manifest may name what runs it. A
+//! relative import the model left `unknown` is a source-gone the rule could
 //! not decide, never a finding: nothing is at its path, but the resolver could not load the
 //! tsconfig that applies to it, typically for an `extends` preset only an install provides; or
 //! it names a directory and the `package.json` that applies to it is not valid JSON. So is a
@@ -60,12 +62,16 @@ impl Rule for OrphanTest {
 
 impl OrphanTest {
     /// One finding per recognised test file the runner would not collect, at the head of
-    /// the file, naming the config and the globs it was judged against.
+    /// the file, naming the config and the globs it was judged against; undecided when a
+    /// `package.json` that could not be read may say otherwise.
     fn never_collected(&self, model: &Model, severity: Severity, propose: bool) -> Vec<Finding> {
         model
             .uncollected
             .iter()
             .map(|orphan| {
+                if let Some(manifest) = &orphan.unread_manifest {
+                    return self.unplaced(&orphan.file, manifest, severity, propose);
+                }
                 let config = orphan.config.as_deref().unwrap_or("the runner defaults");
                 Finding {
                     rule: self.name(),
@@ -125,6 +131,40 @@ impl OrphanTest {
                 }
             })
             .collect()
+    }
+
+    /// A recognised test file under a `package.json` that could not be read, `manifest`:
+    /// whether a runner collects it is not known.
+    fn unplaced(&self, file: &str, manifest: &str, severity: Severity, propose: bool) -> Finding {
+        Finding {
+            rule: self.name(),
+            severity,
+            outcome: Outcome::CouldNotDecide,
+            location: Location {
+                file: file.to_owned(),
+                line: 1,
+                column: 1,
+            },
+            related: Vec::new(),
+            message: format!(
+                "whether a runner collects {file} is not known: {manifest} could not be read"
+            ),
+            evidence: vec![
+                Evidence::new("kind", "never-collected"),
+                Evidence::new("unread", manifest),
+            ],
+            explain: format!(
+                "{file} holds a test, and nothing that was read collects it, but {manifest} could \
+                 not be read. That manifest may declare the runner, configure it, or run it from \
+                 a script, so whether the test runs is not known. Fix {manifest} and run again."
+            ),
+            anchor: "never-collected".to_owned(),
+            test: None,
+            ordinal: 0,
+            proposal: propose.then(|| Proposal::Keep {
+                reason: format!("fix {manifest} and re-check"),
+            }),
+        }
     }
 
     /// One finding per project import a test file leaves unresolved, at the specifier.

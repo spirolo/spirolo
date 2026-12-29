@@ -157,7 +157,7 @@ pub fn render_check_human_with_options(
 ///
 /// The grade speaks only for the files the run read: it says how many of how many when some
 /// were not, and gives way to the reason when the others hold no test
-/// ([`crate::human::Unread`]).
+/// ([`crate::score::Health::not_graded`]).
 fn write_health(
     out: &mut String,
     model: &Model,
@@ -192,22 +192,16 @@ fn write_health(
         }
         return;
     }
-    let covers = match crate::human::unread(model) {
-        None => String::new(),
-        Some(unread) => {
-            if let Some(why) = unread.not_graded {
-                let _ = writeln!(out, "Health not graded: {why}");
-                return;
-            }
-            format!(" on {}", unread.read)
-        }
+    if let Some(why) = health.not_graded {
+        let _ = writeln!(out, "Health not graded: {why}");
+    }
+    let (Some(grade), Some(points)) = (health.grade, health.score) else {
+        return;
     };
-    let _ = writeln!(
-        out,
-        "Health {} ({}){covers}",
-        health.grade,
-        health.score.round()
-    );
+    let covers = health
+        .covers
+        .map_or_else(String::new, |files| format!(" on {files}"));
+    let _ = writeln!(out, "Health {grade} ({}){covers}", points.round());
 }
 
 /// One ` hidden` line naming how many rows the default view left out: the experimental
