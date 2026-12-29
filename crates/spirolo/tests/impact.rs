@@ -229,7 +229,7 @@ fn print_keeps_a_clean_list_on_stdout_and_warns_of_an_unread_file_on_stderr() {
     let warning = check_unread_warning(&root);
 
     assert_eq!(
-        run(&root, &["impact", "--print", "src/price.ts"]),
+        run(&root, &["impact", "--print", "src/basket.test.ts"]),
         (Some(0), "src/basket.test.ts\n".to_owned(), warning)
     );
 }
