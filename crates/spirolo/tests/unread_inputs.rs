@@ -446,3 +446,266 @@ fn an_ignored_circleci_config_is_still_read_as_a_gate() {
         .collect();
     assert_eq!(sources, [".circleci/config.yml"]);
 }
+
+/// A fresh workspace whose member `packages/a` has a `package.json` that is not valid JSON,
+/// with `files` beside it.
+fn broken_member(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    write(
+        &root,
+        "package.json",
+        r#"{ "name": "repro", "private": true, "workspaces": ["packages/*"] }"#,
+    );
+    write(&root, "packages/a/package.json", "{ bad\n");
+    for (path, contents) in files {
+        write(&root, path, contents);
+    }
+    root
+}
+
+/// The two lines that name the broken manifest of [`broken_member`] in a run of `files` files.
+fn broken_member_warning(files: usize) -> [String; 2] {
+    [
+        format!("! 1 of {files} files could not be read: nothing in them was checked"),
+        "  packages/a/package.json package.json is not valid JSON: \
+         key must be a string at line 1 column 3"
+            .to_owned(),
+    ]
+}
+
+#[test]
+fn a_test_that_imports_its_runner_is_read_beside_a_broken_manifest() {
+    for (name, file, import) in [
+        ("vitest", "src/add.test.ts", "vitest"),
+        ("vite-plus", "src/add.test.ts", "vite-plus/test"),
+        ("jest", "__tests__/add.js", "@jest/globals"),
+        ("playwright", "e2e/add.spec.ts", "@playwright/test"),
+        (
+            "playwright-components",
+            "src/add.spec.tsx",
+            "@playwright/experimental-ct-react",
+        ),
+    ] {
+        let file = format!("packages/a/{file}");
+        let test = format!(
+            "import {{ expect, test }} from '{import}';\n\
+             test('adds', () => {{ expect(1 + 2).toBe(3); }});\n"
+        );
+        let root = broken_member(&format!("unread-member-{name}"), &[(&file, &test)]);
+        let report = check(&root, &[]);
+        assert!(
+            report.starts_with("1 files · 1 test files · 1 tests"),
+            "{name}: {report}"
+        );
+        let [count, manifest] = broken_member_warning(2);
+        assert_eq!(
+            opening(&report),
+            ["Health A (100) on 1 of 2 files", &count, &manifest],
+            "{name}: {report}"
+        );
+    }
+}
+
+#[test]
+fn the_runner_config_beside_a_broken_manifest_still_says_which_files_are_tests() {
+    // `add.test.ts` imports Vitest, and Vitest's defaults would collect it: the config does not.
+    let root = broken_member(
+        "unread-member-config",
+        &[
+            (
+                "packages/a/vitest.config.ts",
+                "export default { test: { globals: true, include: ['spec/**/*.ts'] } };\n",
+            ),
+            (
+                "packages/a/spec/add.ts",
+                "test('adds', () => { expect(1 + 2).toBe(3); });\n",
+            ),
+            (
+                "packages/a/src/add.test.ts",
+                "import { expect, test } from 'vitest';\n\
+                 test('adds', () => { expect(1 + 2).toBe(3); });\n",
+            ),
+        ],
+    );
+    let output = spirolo()
+        .args(["list", "--format", "json"])
+        .arg(&root)
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let files: Vec<&str> = json["test_cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|case| case["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(files, ["packages/a/spec/add.ts"], "{json}");
+}
+
+/// A test on injected globals: which runner it is for is said by the manifest alone.
+const GLOBALS_TEST: &str = "test('adds', () => { expect(1 + 2).toBe(3); });\n";
+
+#[test]
+fn a_test_only_its_broken_manifest_could_place_is_not_called_missing() {
+    let not_graded = "Health not graded: the package.json above a test file could not be read, \
+                      so whether that test runs is not known";
+    let member = broken_member(
+        "unread-runner-member",
+        &[("packages/a/src/add.test.js", GLOBALS_TEST)],
+    );
+    // No workspace here. Jest collects this file and Vitest does not.
+    let package = broken_member(
+        "unread-runner-package",
+        &[("packages/a/__tests__/add.js", GLOBALS_TEST)],
+    );
+    write(&package, "package.json", r#"{ "name": "repro" }"#);
+    for root in [member, package] {
+        let report = check(&root, &[]);
+        let [count, manifest] = broken_member_warning(2);
+        assert_eq!(
+            opening(&report),
+            [not_graded, &count, &manifest],
+            "{report}"
+        );
+        let markdown = check(&root, &["--format", "markdown"]);
+        assert!(markdown.contains(&format!("{not_graded}.\n")), "{markdown}");
+    }
+}
+
+/// The `orphan-test` rows of a run as `(file, outcome, message)`.
+fn orphans(root: &Path) -> Vec<(String, String, String)> {
+    let args = ["--all", "--format", "json", "--rule", "orphan-test"];
+    let json: serde_json::Value = serde_json::from_str(&check(root, &args)).unwrap();
+    let text = |value: &serde_json::Value| value.as_str().unwrap().to_owned();
+    json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                text(&row["file"]),
+                text(&row["outcome"]),
+                text(&row["message"]),
+            )
+        })
+        .collect()
+}
+
+/// The [`orphans`] row of a `file` that only the unread `manifest` could place.
+fn unplaced(file: &str, manifest: &str) -> (String, String, String) {
+    (
+        file.to_owned(),
+        "could_not_decide".to_owned(),
+        format!("whether a runner collects {file} is not known: {manifest} could not be read"),
+    )
+}
+
+/// The [`orphans`] row of a `file` that no runner collects.
+fn never_runs(file: &str) -> (String, String, String) {
+    (
+        file.to_owned(),
+        "finding".to_owned(),
+        format!("{file} is a test file no runner collects, so it never runs"),
+    )
+}
+
+#[test]
+fn whether_a_test_only_its_broken_manifest_could_place_runs_is_undecided() {
+    let file = "packages/a/__tests__/add.js";
+    let nested = broken_member("unread-orphan-nested", &[(file, GLOBALS_TEST)]);
+    // The manifest at the root, above a package that declares no runner.
+    let root = broken_member("unread-orphan-root", &[(file, GLOBALS_TEST)]);
+    write(&root, "package.json", "{ bad\n");
+    write(&root, "packages/a/package.json", r#"{ "name": "a" }"#);
+    // Both manifests: the nearer one is named.
+    let both = broken_member("unread-orphan-both", &[(file, GLOBALS_TEST)]);
+    write(&both, "package.json", "{ bad\n");
+    // A config beside the manifest leaves the file out: a script may still name another one.
+    let config = broken_member("unread-orphan-config", &[(file, GLOBALS_TEST)]);
+    write(&config, "package.json", r#"{ "name": "repro" }"#);
+    write(
+        &config,
+        "packages/a/vitest.config.ts",
+        "export default { test: { globals: true, include: ['spec/**/*.ts'] } };\n",
+    );
+    for (project, manifest) in [
+        (nested, "packages/a/package.json"),
+        (root, "package.json"),
+        (both, "packages/a/package.json"),
+        (config, "packages/a/package.json"),
+    ] {
+        assert_eq!(orphans(&project), [unplaced(file, manifest)]);
+    }
+}
+
+#[test]
+fn a_test_the_broken_manifest_leaves_outside_the_workspace_is_undecided() {
+    // The package nearer the file declares the runner, but only its parent is a member.
+    let file = "packages/a/web/add.test.js";
+    let root = broken_member("unread-orphan-lost-member", &[(file, GLOBALS_TEST)]);
+    write(
+        &root,
+        "package.json",
+        r#"{ "name": "repro", "private": true, "workspaces": ["packages/a"] }"#,
+    );
+    write(
+        &root,
+        "packages/a/web/package.json",
+        r#"{ "name": "web", "devDependencies": { "vitest": "^3.0.0" } }"#,
+    );
+    assert_eq!(orphans(&root), [unplaced(file, "packages/a/package.json")]);
+}
+
+#[test]
+fn a_test_the_broken_manifest_may_run_with_the_defaults_of_jest_is_undecided() {
+    // The config beside the test leaves it out. A Jest run from the root would not read that
+    // config, and only the root manifest can say whether there is one.
+    let file = "packages/a/__tests__/add.js";
+    let root = broken_member("unread-orphan-root-jest", &[(file, GLOBALS_TEST)]);
+    write(&root, "package.json", "{ bad\n");
+    write(&root, "packages/a/package.json", r#"{ "name": "a" }"#);
+    write(
+        &root,
+        "packages/a/jest.config.js",
+        "module.exports = { testMatch: ['**/*.unit.js'] };\n",
+    );
+    assert_eq!(orphans(&root), [unplaced(file, "package.json")]);
+
+    // A Jest config at the root says what that run collects, and it leaves the file out too.
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { testMatch: ['**/*.unit.js'] };\n",
+    );
+    assert_eq!(orphans(&root), [never_runs(file)]);
+}
+
+#[test]
+fn a_broken_manifest_that_has_no_say_leaves_the_finding() {
+    // Between the broken root manifest and the file, a readable one declares Vitest, whose
+    // defaults do not collect `__tests__/add.js`. The other broken one is of another package.
+    let file = "packages/a/__tests__/add.js";
+    let root = broken_member("unread-orphan-decided", &[(file, GLOBALS_TEST)]);
+    write(&root, "package.json", "{ bad\n");
+    write(&root, "packages/b/package.json", "{ bad\n");
+    write(
+        &root,
+        "packages/a/package.json",
+        r#"{ "name": "a", "devDependencies": { "vitest": "^3.0.0" } }"#,
+    );
+    assert_eq!(orphans(&root), [never_runs(file)]);
+}
+
+#[test]
+fn a_broken_manifest_makes_no_member_of_a_directory_the_workspace_does_not_name() {
+    let test = "import { expect, test } from 'vitest';\n\
+                test('adds', () => { expect(1 + 2).toBe(3); });\n";
+    let root = broken_member("unread-member-unnamed", &[("archive/a/add.test.ts", test)]);
+    write(&root, "archive/a/package.json", "{ bad\n");
+    let report = check(&root, &[]);
+    assert!(
+        report.starts_with("1 files · 0 test files · 0 tests"),
+        "{report}"
+    );
+}

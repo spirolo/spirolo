@@ -1045,6 +1045,10 @@ pub struct Uncollected {
     /// collects it: the globs never decided, the workspace boundary did. A file the workspace
     /// covers but whose globs omit it reads `false`.
     pub outside_workspace: bool,
+    /// The `package.json` above the file that could not be read, when nothing nearer the file
+    /// says what runs it: that manifest may name a runner or a config that collects the file,
+    /// so whether the file runs is not known.
+    pub unread_manifest: Option<String>,
 }
 
 // ---------------------------------------------------------------- Churn
