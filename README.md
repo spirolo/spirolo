@@ -122,9 +122,15 @@ integration-tests/
 ```
 
 Tests, source files and runner configurations under those paths are then left out of
-the analysis, for every rule. A setup file there is still read when a configuration
-that remains lists it. Paths in the project's `.gitignore` are left out already. Some
-other tools, such as ripgrep, also read `.ignore`.
+the analysis. Two kinds of file there are still read and can still have findings: a
+setup file or shared configuration that a remaining configuration uses, and a mutation
+report. Paths in the project's `.gitignore` are left out in the same way. Some other
+tools, such as ripgrep, also read `.ignore`.
+
+List only paths that the rest of the project does not depend on for its tests. A test
+you leave out no longer counts as testing a source file (`untested-hotspot`), and
+`spirolo impact` no longer selects it. A test file that only a left-out configuration
+collects is reported as never run (`orphan-test`).
 
 ## How far to trust it
 
