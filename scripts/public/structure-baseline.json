@@ -516,8 +516,9 @@
       }
     },
     "restrictedItems": {
-      "count": 11,
+      "count": 14,
       "by": {
+        "crates/spirolo-rules/src/absence_anchor/chai.rs": 3,
         "crates/spirolo-rules/src/claims.rs": 3,
         "crates/spirolo-rules/src/dead_skip.rs": 2,
         "crates/spirolo-rules/src/finding.rs": 2,

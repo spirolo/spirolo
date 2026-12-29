@@ -1105,3 +1105,211 @@ fn a_helper_with_only_absence_or_inert_assertions_does_not_anchor() {
         ]
     );
 }
+
+// ------------------------------------------------------------------------------- Chai
+
+/// The titles flagged in a Vitest file that asserts with Chai, whose test calls are `body`.
+fn flagged_in_chai(name: &str, body: &str) -> Vec<String> {
+    let root = project(name);
+    write(
+        &root,
+        "src/chai.test.tsx",
+        &format!(
+            "import {{ afterEach, beforeEach, describe, it }} from 'vitest'\n\
+             import {{ expect }} from 'chai'\n\
+             import {{ render, screen, waitFor }} from '@testing-library/react'\n\
+             import {{ Banner }} from './Banner'\n\
+             {body}"
+        ),
+    );
+    flagged(&root)
+}
+
+#[test]
+fn a_chai_equal_null_on_a_query_is_an_absence_check() {
+    assert_eq!(
+        flagged_in_chai(
+            "chai-equal-null",
+            "it('equal(null)', () => {\n\
+             \x20 render(<Banner open={false} />)\n\
+             \x20 expect(screen.queryByText('Sale ends Friday')).to.equal(null)\n\
+             })\n\
+             it('equal to a value', () => {\n\
+             \x20 expect(screen.queryByText('Sale ends Friday')).to.equal(banner)\n\
+             })\n\
+             it('a value that is null', () => {\n\
+             \x20 expect(result).to.equal(null)\n\
+             })\n",
+        ),
+        ["equal(null)"]
+    );
+}
+
+#[test]
+fn a_chai_absence_property_or_a_zero_length_on_a_query_is_an_absence_check() {
+    assert_eq!(
+        flagged_in_chai(
+            "chai-absence-forms",
+            "it('to.be.null', () => {\n\
+             \x20 expect(screen.queryByText('gone')).to.be.null\n\
+             })\n\
+             it('to.not.exist', () => {\n\
+             \x20 expect(screen.queryByText('gone')).to.not.exist\n\
+             })\n\
+             it('to.have.length(0)', () => {\n\
+             \x20 expect(screen.queryAllByRole('row')).to.have.length(0)\n\
+             })\n\
+             it('in waitFor', async () => {\n\
+             \x20 await waitFor(() => expect(screen.queryByText('gone')).not.to.exist)\n\
+             })\n\
+             it('to.have.length(2)', () => {\n\
+             \x20 expect(screen.queryAllByRole('row')).to.have.length(2)\n\
+             })\n\
+             it('a value that is null', () => {\n\
+             \x20 expect(result).to.be.null\n\
+             })\n",
+        ),
+        [
+            "to.be.null",
+            "to.not.exist",
+            "to.have.length(0)",
+            "in waitFor"
+        ]
+    );
+}
+
+/// The finding names each absence check the way the test spells it.
+#[test]
+fn a_chai_absence_check_is_named_as_it_is_written() {
+    let root = project("chai-spelling");
+    write(
+        &root,
+        "src/chai.test.tsx",
+        "import { it } from 'vitest'\n\
+         import { expect } from 'chai'\n\
+         import { screen } from '@testing-library/react'\n\
+         it('t', () => {\n\
+         \x20 expect(screen.queryByText('a')).to.equal(null)\n\
+         \x20 expect(screen.queryByText('b')).to.be.null\n\
+         \x20 expect(screen.queryByText('c')).to.not.exist\n\
+         \x20 expect(screen.queryAllByText('d')).to.have.length(0)\n\
+         })\n",
+    );
+    spirolo()
+        .args(["check", "--all", "--rule", "absence-anchor"])
+        .arg(&root)
+        .assert()
+        .stdout(predicate::str::contains(
+            "(queryBy*.to.be.null, queryBy*.to.equal(null), queryBy*.to.have.length(0), \
+             queryBy*.to.not.exist)",
+        ));
+}
+
+/// A hook and a helper of the file, each with a positive Chai assertion, and tests that hold
+/// one of their own beside the absence check.
+#[test]
+fn a_positive_chai_assertion_anchors_in_the_test_in_a_hook_and_in_a_helper() {
+    for (index, positive) in [
+        "expect(screen.queryByRole('heading')).to.exist",
+        "expect(screen.queryByRole('heading')).to.not.equal(null)",
+        "expect(screen.queryByRole('heading')).to.not.be.null",
+        "expect(screen.queryByRole('heading')).to.have.text('Offers')",
+        "expect(container.querySelector('h1')).to.have.attribute('id', 'offers')",
+        "expect(container.querySelector('h1')).to.be.displayed",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let absent = "expect(screen.queryByText('gone')).to.equal(null)";
+        assert_eq!(
+            flagged_in_chai(
+                &format!("chai-anchor-{index}"),
+                &format!(
+                    "const seesOffers = () => {{ {positive} }}\n\
+                     it('inline', () => {{ {positive}; {absent} }})\n\
+                     it('through a helper', () => {{ seesOffers(); {absent} }})\n\
+                     describe('hooked', () => {{\n\
+                     \x20 beforeEach(() => {{ {positive} }})\n\
+                     \x20 it('by a hook', () => {{ {absent} }})\n\
+                     }})\n\
+                     it('alone', () => {{ {absent} }})\n"
+                ),
+            ),
+            ["alone"],
+            "{positive}"
+        );
+    }
+}
+
+/// What holds on an empty render, or says nothing of the render, anchors nothing: a helper
+/// that only checks absence or a hidden element in Chai, and a hook
+/// that checks a value of its own.
+#[test]
+fn a_chai_assertion_that_an_empty_render_passes_does_not_anchor() {
+    let absent = "expect(screen.queryByText('gone')).to.not.exist";
+    let mut titles = flagged_in_chai(
+        "chai-inert",
+        &format!(
+            "const isGone = () => {{ expect(screen.queryByText('gone')).to.not.exist }}\n\
+             const isNull = () => {{ expect(screen.queryByText('gone')).to.equal(null) }}\n\
+             const hidden = (el) => {{ expect(el).to.not.be.visible }}\n\
+             it('helper that checks absence', () => {{ isGone(); isNull(); {absent} }})\n\
+             it('helper that checks hidden', () => {{ hidden(row); {absent} }})\n\
+             describe('hooked', () => {{\n\
+             \x20 beforeEach(() => {{ expect(server).to.exist }})\n\
+             \x20 it('hook on a value', () => {{ {absent} }})\n\
+             }})\n"
+        ),
+    );
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "helper that checks absence",
+            "helper that checks hidden",
+            "hook on a value"
+        ]
+    );
+}
+
+/// An assertion the rule does not read may be the anchor: a plugin's property
+/// (`to.have.been.calledOnce`) as much as a called one.
+#[test]
+fn an_unread_chai_assertion_beside_the_absence_check_silences_the_rule() {
+    for (index, unread) in [
+        "expect(onClose).to.have.been.calledOnce",
+        "expect(onClose.callCount).to.equal(1)",
+        "expect(container).to.be.empty",
+        "expect(screen.queryAllByRole('row')).to.have.length(2)",
+        "expect(screen.queryByRole('row')).to.be.ok",
+        "expect(screen.getByRole).not.to.be.undefined",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(
+            flagged_in_chai(
+                &format!("chai-unread-{index}"),
+                &format!(
+                    "it('t', () => {{ {unread}; expect(screen.queryByText('gone')).to.be.null }})\n"
+                ),
+            ),
+            [""; 0],
+            "{unread}"
+        );
+    }
+}
+
+/// Chai checks each link in turn, so `to.exist` fails on a missing element whatever the rest
+/// of the chain says.
+#[test]
+fn a_helper_that_checks_existence_midway_through_a_chai_chain_anchors() {
+    assert_eq!(
+        flagged_in_chai(
+            "chai-midway",
+            "const isPlain = (el) => { expect(el).to.exist.and.not.have.class('wide') }\n\
+             it('t', () => { isPlain(row); expect(screen.queryByText('gone')).to.not.exist })\n",
+        ),
+        [""; 0]
+    );
+}
