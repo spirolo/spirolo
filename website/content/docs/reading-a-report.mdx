@@ -71,6 +71,11 @@ line then says how many files the grade covers, `Health B (78) on 38 of 40 files
 files that were read hold no test there is no grade:
 `Health not graded: no test found in the files that were read`.
 
+The warning also names a configuration or data file that could not be read or parsed
+(`package.json`, `jest.config.json`), a file whose path is not UTF-8, in an escaped form, and a
+directory that could not be opened. A directory is counted apart, because the files in it are not
+known: `Health B (78) on 40 files, 1 directory not read`.
+
 ## Caps
 
 Long sections are capped by files and rows, and end with `… and N more files` and the command that
