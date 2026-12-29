@@ -17,6 +17,17 @@ lists a setup file by a relative or `<rootDir>` path the reader does not read,
 produces an undecided result instead of a list of missing safeguards. Configurations that
 collect no tests are skipped.
 
+The reader does not follow a spread (`...shared`), and what a spread supplies is not
+known. A key written after the last spread of its object cannot be replaced by it, so a
+safeguard found there counts as set: `restoreMocks: true`, or a setup file that guards.
+When every safeguard is found that way the configuration is decided, as it is without the
+spread. The others, and those written before a spread, give one undecided result that lists
+them in `undecided`. A spread written after `test: { ... }` in a Vitest configuration may
+replace the whole object. In a Jest configuration, a `<rootDir>` setup file counts only
+when `rootDir` is also written after the last spread, since the spread may set it.
+What a spread adds under a key the configuration does not write is not checked: `projects`
+that do not inherit the safeguards, or a setup file that starts a mock server.
+
 Setup files are read from the paths the configuration lists, exactly as written. A
 relative path is read from the directory of the configuration, also when a Jest
 configuration sets `rootDir` to another directory. In a Jest path, `<rootDir>` is the

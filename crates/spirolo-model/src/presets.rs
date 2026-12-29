@@ -94,7 +94,14 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         // with the preset's first, scalars keep the kit's value when it sets one.
         let own = std::mem::replace(gate, inherited);
         let imports = own.preset_imports.clone();
+        // A spread in an import that comes after the kit's own object may replace its keys, so
+        // what the spreads of the imports may replace is merged once more, over the kit's.
+        let mut spreads = Gate::blank(&own.source, own.tool);
+        if own.import_after_own_keys {
+            spreads.behind_spread.clone_from(&gate.behind_spread);
+        }
         merge_into(gate, own);
+        merge_into(gate, spreads);
         // A rootDir outside the root that the kit does not replace leaves what the gate
         // collects unknown.
         gate.selection_unapplied |= gate.root_dir_outside;
@@ -185,6 +192,10 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         || !inherited.collection_roots.is_empty()
         || inherited.collection_root.is_some();
 
+    // A preset the config names before a spread may not be the one Jest loads.
+    if gate.behind_spread.iter().any(|key| key == "preset") {
+        gate.behind_spread.extend_from_slice(&inherited.setup_files);
+    }
     let own = std::mem::replace(&mut gate.setup_files, inherited.setup_files);
     for spelling in own {
         if !gate.setup_files.contains(&spelling) {
@@ -317,6 +328,11 @@ impl Follower<'_> {
         for spelling in &mut piece.setup_files {
             let written = spelling.clone();
             if let Some(from_root) = self.spell_from_root(&preset, spelling) {
+                for behind in &mut piece.behind_spread {
+                    if *behind == written {
+                        behind.clone_from(&from_root);
+                    }
+                }
                 *spelling = from_root;
             }
             if names_a_path(&written) {
