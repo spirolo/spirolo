@@ -1070,6 +1070,59 @@ fn a_snapshot_beside_a_file_nested_past_the_limit_is_one_unparsed_sibling_findin
 }
 
 #[test]
+fn a_snapshot_beside_a_file_nested_deep_without_brackets_reads_its_imported_calls() {
+    let root = project("snapshot-beside-a-deep-chain");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"devDependencies\": { \"vitest\": \"^3.0.0\" } }\n",
+    );
+    // 100,000 arrows open few brackets at once, so the model parses the file.
+    write(
+        &root,
+        "src/deep.test.ts",
+        &format!(
+            "import {{ it, expect }} from 'vitest'\n\
+             import {{ sharedTests }} from './shared'\n\
+             it('a', () => {{ expect(1).toMatchSnapshot() }})\n\
+             sharedTests()\n\
+             export const f = {}1\n",
+            "() => ".repeat(100_000)
+        ),
+    );
+    write(
+        &root,
+        "src/__snapshots__/deep.test.ts.snap",
+        "// Vitest Snapshot v1\n\nexports[`a 1`] = `1`;\n\nexports[`b 1`] = `2`;\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    assert!(
+        skipped_files(&json).is_empty(),
+        "{:#?}",
+        json["diagnostics"]
+    );
+    // `b` may come from the imported call, which only the read of the deep file can name.
+    let rows: Vec<&serde_json::Value> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "stale-snapshot")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0]["outcome"], "could_not_decide", "{rows:#?}");
+    assert!(
+        rows[0]["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|evidence| evidence["value"] == "sharedTests"),
+        "{rows:#?}"
+    );
+}
+
+#[test]
 fn a_source_every_reader_finds_nested_past_the_stack_does_not_abort_the_run() {
     let root = project("nested-for-every-reader");
     let deep = nested("export default ", PAST_THE_STACK);

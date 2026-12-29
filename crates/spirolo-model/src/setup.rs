@@ -85,6 +85,7 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
         // inherited ones' apart so a server a preset starts is known to be the preset's.
         let mut signals = FileSignals::default();
         let mut inherited_signals = FileSignals::default();
+        let mut preset_unread: Vec<String> = Vec::new();
         let mut own_file: Option<String> = None;
         let mut inherited_file: Option<String> = None;
         for spelling in &gate.setup_files {
@@ -106,6 +107,17 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
                 Some((relative, source))
             });
             let Some((relative, source)) = read else {
+                // So does one its Jest preset names by path.
+                if let Some((_, written)) = gate
+                    .preset_setup_files
+                    .iter()
+                    .find(|(as_listed, _)| as_listed == spelling)
+                {
+                    preset_unread.push(format!(
+                        "setup file '{written}' that preset '{}' lists was not read",
+                        gate.jest_preset.as_deref().unwrap_or_default()
+                    ));
+                }
                 // A file the config itself names by path and the reader does not read guards
                 // an unknown amount: the gate is undecided on it, never judged as if the file
                 // were empty. A gate already opaque says so through its own causes.
@@ -123,7 +135,9 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
             } else {
                 &mut own_file
             };
-            if first.is_none() {
+            // A finding is not filed at an installed preset's setup file, which is not the
+            // project's to change.
+            if first.is_none() && !(inherited && through_node_modules(&relative)) {
                 *first = Some(relative);
             }
             if inherited {
@@ -155,6 +169,7 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
             Invariant::NotApplicable
         };
         gate.setup = invariants;
+        gate.preset_unread.extend(preset_unread);
     }
 }
 
@@ -198,6 +213,8 @@ impl SetupPath {
     /// Read one spelling of `gate`'s `setup_files`. `None` for a bare package name, which is
     /// not a file the model reads.
     ///
+    /// - A file a Jest preset lists by its own path is spelled from the root, also when that
+    ///   is `setup.js` or `.config/setup.js`.
     /// - A relative path joins the config's directory.
     /// - An absolute path is taken as is.
     /// - On a Jest gate, `<rootDir>` is the `rootDir` the config sets or, without one, the
@@ -208,6 +225,17 @@ impl SetupPath {
         let config_dir = Path::new(&gate.source)
             .parent()
             .map_or_else(|| root.to_path_buf(), |dir| root.join(dir));
+        let listed_by_preset = gate
+            .preset_setup_files
+            .iter()
+            .any(|(as_listed, _)| as_listed == spelling);
+        if listed_by_preset && !spelling.starts_with("<rootDir>") {
+            return Some(Self {
+                file: normalise(&root.join(spelling)),
+                by_path: false,
+                root_dir_outside: false,
+            });
+        }
         if spelling.starts_with('.') {
             return Some(Self {
                 file: normalise(&config_dir.join(spelling)),

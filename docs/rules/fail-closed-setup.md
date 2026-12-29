@@ -31,11 +31,26 @@ opened, and the configuration is judged on the files that are. So is a path thro
 `node_modules` (`<rootDir>/node_modules/regenerator-runtime/runtime`) that is not there:
 it is read when it is installed under that name, and otherwise passed over.
 
+A Jest `preset` is followed when it resolves inside the analysed directory, in the
+workspace or under `node_modules`, and is read whole: an object literal whose setup
+files are literal paths, `path.join(__dirname, ...)` or `require.resolve('./setup.js')`.
+A safeguard the preset sets then counts as set. When the preset does not resolve,
+resolves outside the analysed directory, is read only in part (`ts-jest` exports a
+`require`), is not a string literal, is named by an entry of `projects`, sets up its
+tests in `projects` objects of its own, or lists by path a setup file that is not read,
+a safeguard the configuration shows itself stays decided. The others give one undecided
+result: `unread` names the preset, and `undecided` lists the safeguards. A safeguard
+missing from an installed preset is reported at your configuration, not at the installed
+file.
+
 ## What to do
 
 Inspect the named setup file and its inherited configuration. Add the missing guard
 if it fits your suite. Tests that intentionally log errors should make that expectation
 explicit and restore their mocks afterward.
+
+If the rows come from examples or fixtures, list those paths in a `.ignore` file at the
+root of the project: see [Leaving paths out](../../README.md#leaving-paths-out).
 
 ## Limits
 
