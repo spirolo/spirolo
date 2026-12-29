@@ -10,8 +10,9 @@ use crate::terminal::escape_controls;
 /// Render a job summary: the files the run could not read when there are some, measured rule
 /// status, proven findings, then collapsed info.
 ///
-/// The summary prints no health grade. When the run read no test file it says there is none
-/// and why, as the human report does, so an empty findings table is not taken for a clean run.
+/// The summary prints no health grade. When files were not read and the others hold no test,
+/// it says there is none and why, as the human report does, so an empty findings table is not
+/// taken for a clean run.
 /// Findings of unproven rules stay in the info section even under a severity override.
 /// The caller supplies the same (possibly baselined) findings as the JSON surface.
 pub fn render_check_markdown(model: &Model, findings: &[Finding]) -> String {

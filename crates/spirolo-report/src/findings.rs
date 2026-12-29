@@ -156,7 +156,8 @@ pub fn render_check_human_with_options(
 /// a family subcommand. A `--rule` run has no whole to score and prints neither.
 ///
 /// The grade speaks only for the files the run read: it says how many of how many when some
-/// were not, and gives way to the reason when no test file was ([`crate::human::Unread`]).
+/// were not, and gives way to the reason when the others hold no test
+/// ([`crate::human::Unread`]).
 fn write_health(
     out: &mut String,
     model: &Model,

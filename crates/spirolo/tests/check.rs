@@ -1189,9 +1189,41 @@ fn a_run_that_read_no_test_file_prints_no_grade_and_says_why() {
     assert_eq!(
         lines[1..3],
         [
-            "Health not graded: no test file could be read",
+            "Health not graded: no test found in the files that were read",
             "! 2 of 4 files could not be read: nothing in them was checked",
         ],
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn a_helper_read_beside_unread_tests_does_not_bring_the_grade_back() {
+    // Jest's default globs collect everything under `__tests__`, so the helper counts as a
+    // test file that was read. It holds a hook and no test.
+    let root = flow_project("unread-helper", 0);
+    write(
+        &root,
+        "src/__tests__/helpers.js",
+        "beforeEach(() => {});\nexport const two = () => 2;\n",
+    );
+    let lines = human_lines(&root, &[]);
+    assert!(lines[0].contains(" 2 test files · 0 tests "), "{lines:#?}");
+    assert_eq!(
+        lines[1], "Health not graded: no test found in the files that were read",
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn an_unread_test_no_runner_claims_leaves_no_grade_when_a_source_was_read() {
+    // Without a readable `package.json` the unread test is not known as a test file.
+    let root = flow_project("unread-unclaimed", 0);
+    write(&root, "package.json", "{ bad\n");
+    write(&root, "src/fine.js", "export const fine = 1;\n");
+    let lines = human_lines(&root, &[]);
+    assert!(lines[0].contains(" 0 test files "), "{lines:#?}");
+    assert_eq!(
+        lines[1], "Health not graded: no test found in the files that were read",
         "{lines:#?}"
     );
 }
@@ -1204,7 +1236,7 @@ fn a_run_that_read_no_file_prints_no_grade_even_when_it_knows_no_test_file() {
     let lines = human_lines(&root, &[]);
     assert!(lines[0].contains(" 0 test files "), "{lines:#?}");
     assert_eq!(
-        lines[1], "Health not graded: no file could be read",
+        lines[1], "Health not graded: no test found in the files that were read",
         "{lines:#?}"
     );
 }
@@ -1274,7 +1306,7 @@ fn the_markdown_view_says_why_there_is_no_grade_and_names_the_unread_files() {
     assert_eq!(
         markdown_opening(&root),
         "# Spirolo\n\n\
-         Health not graded: no test file could be read.\n\n\
+         Health not graded: no test found in the files that were read.\n\n\
          2 of 2 files could not be read: nothing in them was checked.\n\n\
          | File | Reason |\n| --- | --- |\n\
          | src/&#95;&#95;tests&#95;&#95;/add-test.js:1 | Flow is not supported |\n\

@@ -65,17 +65,18 @@ The agent view prints one row per such file before its findings, in the shape
 The markdown report opens with the same count and the same three files, in a table.
 
 The grade says what it covers. When some files were not read, the health line of the human
-report counts the files the score was computed from: `Health B (78) on 38 of 40 files`. When
-the project has test files and none could be read, or when no file could be read at all, there
-is nothing to grade, and both the human and the markdown report say so:
+report counts the files that were: `Health B (78) on 38 of 40 files`. When some files were not
+read and the others hold no test, there is nothing to grade, and both the human and the
+markdown report say so:
 
 ```
-Health not graded: no test file could be read
+Health not graded: no test found in the files that were read
 ```
 
-The score itself is computed from the files that were read, and so are the rule sections, so
-they can move either way: the findings of an unread file are gone, and the files it tested can
-look untested. The exit code does not change: a run where no file could be read still exits 0.
+The score itself is computed from the findings in the files that were read, and so are the rule
+sections, so they can move either way: the findings of an unread file are gone, and the files it
+tested can look untested. An unread test file still counts among the test files the score divides
+by. The exit code does not change: a run where no file could be read still exits 0.
 The SARIF and annotation formats do not carry the warning. A family command (`spirolo audit`)
 prints the warning and its own part of the score, without the count of files covered.
 

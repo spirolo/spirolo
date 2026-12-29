@@ -4,7 +4,7 @@
 //! knows that the JSON does not is how long the run took.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::time::Duration;
 
@@ -263,9 +263,10 @@ fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
 /// What the human and markdown reports say about the files the run could not read, so that
 /// both say the same.
 pub(crate) struct Unread<'a> {
-    /// Why the run has no health grade, or `None` when it has one: the project has test files
-    /// and the run read none of them, or the run read no file at all. A project where some
-    /// file was read and none is known as a test file keeps its grade.
+    /// Why the run has no health grade, or `None` when it has one: files were not read and
+    /// the others hold no test. The tests decide, not the test files: a helper under
+    /// `__tests__` counts as a test file and holds none, and an unread test no runner config
+    /// claims is not known as a test file.
     pub(crate) not_graded: Option<&'static str>,
     /// How many files the grade covers: `3 of 5 files`.
     pub(crate) read: String,
@@ -285,23 +286,15 @@ pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
         return None;
     }
     let files = model.modules.len();
-    let paths: BTreeSet<&str> = named
+    let read_a_test = model
+        .test_cases
         .iter()
-        .map(|(module, _)| module.path.as_str())
-        .collect();
-    let tests = &model.test_files;
-    let not_graded = if !tests.is_empty() && tests.iter().all(|t| paths.contains(t.file.as_str())) {
-        Some("no test file could be read")
-    } else if unread == files {
-        Some("no file could be read")
-    } else {
-        None
-    };
+        .any(|case| case.kind == TestKind::Test);
     named.truncate(UNREAD_SHOWN);
     let more = unread - named.len();
     let plural = if more == 1 { "file" } else { "files" };
     Some(Unread {
-        not_graded,
+        not_graded: (!read_a_test).then_some("no test found in the files that were read"),
         read: format!("{} of {files} files", files - unread),
         count: format!("{unread} of {files} files could not be read: nothing in them was checked"),
         named,
