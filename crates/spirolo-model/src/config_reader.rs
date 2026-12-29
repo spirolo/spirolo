@@ -511,6 +511,9 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
         gate.thresholds.push(threshold);
     }
     gate.thresholds.sort_by(|a, b| a.metric.cmp(&b.metric));
+    gate.coverage_threshold_in = part
+        .coverage_threshold_in
+        .or_else(|| gate.coverage_threshold_in.take());
     gate.retries = part.retries.or(gate.retries);
     gate.restore_mocks = part.restore_mocks.or(gate.restore_mocks);
     gate.clear_mocks = part.clear_mocks.or(gate.clear_mocks);
@@ -689,6 +692,8 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
         }
         gate.setup_files.extend(extra);
     }
+    gate.coverage_threshold_in =
+        named_property(object, "coverageThreshold").map(|_| gate.source.clone());
     if let Some(global) = prop(object, "coverageThreshold")
         .and_then(object_value)
         .and_then(|threshold| prop(threshold, "global"))
