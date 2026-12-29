@@ -758,14 +758,17 @@ fn a_gate_that_collects_no_test_file_is_silent() {
         found.is_empty(),
         "a gate that owns no test protects nothing: {found:#?}"
     );
-    let found = invariants(&fixture_app_project("fcs-one-test", true));
-    assert_eq!(found, ["console-guard", "restore-mocks"], "{found:?}");
+    // With a test the gate is judged: its preset is not installed, so it is undecided.
+    let found = findings(&fixture_app_project("fcs-one-test", true));
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
 }
 
 #[test]
-fn an_installed_jest_preset_is_not_followed() {
+fn an_installed_jest_preset_that_is_a_require_leaves_the_gate_undecided() {
     // midway's packages: `preset: 'ts-jest'`, whose installed jest-preset.js is a require the
-    // reader cannot see through. The gate stays decided on its own setup, as before.
+    // reader cannot see through. The gate's own setup file is read and guards nothing, which
+    // does not say that the preset guards nothing either.
     let root = jest_setup_project("fcs-ts-jest", "export {};\n");
     write(
         &root,
@@ -782,21 +785,21 @@ fn an_installed_jest_preset_is_not_followed() {
         "node_modules/ts-jest/jest-preset.js",
         "module.exports = require('./presets').defaults\n",
     );
-    let found = invariants(&root);
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
     assert_eq!(
-        found,
-        ["console-guard", "restore-mocks"],
-        "{:#?}",
-        findings(&root)
+        found[0]["evidence"][0]["value"],
+        "preset 'ts-jest' was not read whole: the export is not an object literal"
     );
 }
 
 #[cfg(unix)]
 #[test]
-fn a_workspace_jest_preset_the_reader_cannot_read_whole_is_not_followed() {
+fn a_workspace_jest_preset_that_is_a_call_leaves_the_gate_undecided() {
     // expo's packages: `preset: 'expo-module-scripts'`, a workspace package whose
-    // jest-preset.cjs (verbatim below) is a call over spreads and requires. Following it would
-    // leave the gate undecided; the gate stays decided on its own setup, as before.
+    // jest-preset.cjs (verbatim below) is a call over spreads and requires. What it sets up is
+    // not known, so neither is what the gate lacks.
     let root = project("fcs-expo-preset");
     write(
         &root,
@@ -839,12 +842,17 @@ fn a_workspace_jest_preset_the_reader_cannot_read_whole_is_not_followed() {
         root.join("node_modules/expo-module-scripts"),
     )
     .unwrap();
-    let found = invariants(&root);
-    assert_eq!(
-        found,
-        ["console-guard", "restore-mocks"],
-        "{:#?}",
-        findings(&root)
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(found[0]["file"], "packages/expo-camera/package.json");
+    let unread = found[0]["evidence"][0]["value"].as_str().unwrap();
+    assert!(
+        unread.starts_with(
+            "preset 'expo-module-scripts' (packages/expo-module-scripts/jest-preset.cjs) was \
+             not read whole: "
+        ),
+        "{unread}"
     );
 }
 
@@ -947,10 +955,10 @@ fn a_gate_whose_selection_the_reader_cannot_read_is_never_judged_empty() {
 
 #[cfg(unix)]
 #[test]
-fn a_jest_preset_whose_projects_are_calls_is_not_followed() {
+fn a_jest_preset_whose_projects_are_calls_leaves_the_gate_undecided() {
     // expo's jest-expo: `preset: 'jest-expo/universal'`, whose jest-preset.js (verbatim) builds
-    // each project with a call the reader does not follow. Following it would decide the gate
-    // on setup nobody read; the gate stays decided on its own setup, filed where it is.
+    // each project with a call the reader does not follow. The gate is undecided, and the row
+    // is filed at the config that names the preset, not at the preset.
     let root = project("fcs-expo-universal");
     write(
         &root,
@@ -967,18 +975,9 @@ fn a_jest_preset_whose_projects_are_calls_is_not_followed() {
     std::os::unix::fs::symlink("../packages/jest-expo", root.join("node_modules/jest-expo"))
         .unwrap();
     let found = findings(&root);
-    assert!(
-        !found
-            .iter()
-            .any(|f| f["file"] == "packages/jest-expo/universal/jest-preset.js"),
-        "{found:#?}"
-    );
-    assert!(
-        found
-            .iter()
-            .any(|f| f["file"] == "packages/jest-expo/package.json"),
-        "{found:#?}"
-    );
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(found[0]["file"], "packages/jest-expo/package.json");
 }
 
 #[test]
@@ -2095,9 +2094,9 @@ fn a_plain_path_in_a_dot_directory_that_is_not_found_leaves_the_gate_decided() {
 
 #[cfg(unix)]
 #[test]
-fn a_setup_file_a_preset_lists_that_is_not_found_leaves_the_gate_decided() {
-    // The preset's `<rootDir>` path is spelled for whoever uses the preset. The reader does
-    // not claim to know where that is, and records nothing.
+fn a_setup_file_a_preset_lists_that_is_not_found_leaves_the_gate_undecided() {
+    // The preset names a setup file nobody read: what it guards is not known, whether the
+    // path is spelled for whoever uses the preset or from the preset's own directory.
     let root = carbon_preset_project("fcs-preset-setup-not-found");
     write(
         &root,
@@ -2107,11 +2106,25 @@ fn a_setup_file_a_preset_lists_that_is_not_found_leaves_the_gate_decided() {
          \x20 testEnvironment: 'jsdom',\n\
          };\n",
     );
-    let found = findings(&root);
-    assert!(!found.is_empty(), "the gate is judged");
-    assert!(
-        found.iter().all(|row| row["outcome"] != "could_not_decide"),
-        "{found:#?}"
+    let unread = |root: &Path| {
+        let found = findings(root);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+        found[0]["evidence"][0]["value"].clone()
+    };
+    assert_eq!(
+        unread(&root),
+        "setup file '<rootDir>/generated/setup.js' that preset 'jest-config-carbon' lists was \
+         not read"
+    );
+    write(
+        &root,
+        "config/jest-config-carbon/index.js",
+        "export default { setupFilesAfterEnv: ['./setup/missing.js'] };\n",
+    );
+    assert_eq!(
+        unread(&root),
+        "setup file './setup/missing.js' that preset 'jest-config-carbon' lists was not read"
     );
 }
 
@@ -2455,6 +2468,482 @@ fn a_missing_setup_file_whose_node_modules_segment_is_walked_back_is_undecided()
         assert_eq!(found.len(), 1, "{spelling}: {found:#?}");
         assert_eq!(found[0]["outcome"], "could_not_decide", "{spelling}");
     }
+}
+
+/// A package whose Jest block is as given, with one test beside it, in a workspace root.
+fn preset_project(name: &str, jest: &str) -> PathBuf {
+    let root = project(name);
+    write(
+        &root,
+        "package.json",
+        r#"{ "private": true, "workspaces": ["packages/*"] }"#,
+    );
+    write(
+        &root,
+        "packages/app/package.json",
+        &format!(r#"{{ "name": "@acme/app", "jest": {jest} }}"#),
+    );
+    write(
+        &root,
+        "packages/app/src/sum.test.js",
+        "test('adds', () => { expect(1 + 2).toBe(3); });\n",
+    );
+    root
+}
+
+/// The one row of `root`, which is undecided at the app's manifest: what it names as unread
+/// and the safeguards it leaves undecided.
+fn undecided_on_preset(root: &Path) -> (String, String) {
+    let found = findings(root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(found[0]["file"], "packages/app/package.json", "{found:#?}");
+    let evidence = |key: &str| {
+        found[0]["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["key"] == key)
+            .map_or_else(String::new, |entry| {
+                entry["value"].as_str().unwrap().to_owned()
+            })
+    };
+    (evidence("unread"), evidence("undecided"))
+}
+
+#[test]
+fn a_jest_preset_that_does_not_resolve_is_one_could_not_decide_row() {
+    let root = preset_project("fcs-preset-missing", r#"{ "preset": "@acme/jest-preset" }"#);
+    assert_eq!(
+        undecided_on_preset(&root),
+        (
+            "preset '@acme/jest-preset' could not be resolved from packages/app/package.json"
+                .to_owned(),
+            "console-guard, restore-mocks".to_owned(),
+        )
+    );
+}
+
+/// Link `packages/jest-preset` into `node_modules` as `@acme/jest-preset`, with its
+/// `jest-preset.js` as given and a `setup.js` that guards the console.
+#[cfg(unix)]
+fn link_workspace_preset(root: &Path, preset: &str) {
+    write(
+        root,
+        "packages/jest-preset/package.json",
+        r#"{ "name": "@acme/jest-preset", "version": "1.0.0" }"#,
+    );
+    write(root, "packages/jest-preset/jest-preset.js", preset);
+    write(root, "packages/jest-preset/setup.js", THROWING_CONSOLE);
+    std::fs::create_dir_all(root.join("node_modules/@acme")).unwrap();
+    std::os::unix::fs::symlink(
+        "../../packages/jest-preset",
+        root.join("node_modules/@acme/jest-preset"),
+    )
+    .unwrap();
+}
+
+/// A setup file that fails a test on a logged error.
+const THROWING_CONSOLE: &str = "beforeEach(() => {
+  jest.spyOn(console, 'error').mockImplementation((...args) => {
+    throw new Error('console.error: ' + args.join(' '));
+  });
+});
+";
+
+#[cfg(unix)]
+#[test]
+fn a_workspace_jest_preset_read_only_in_part_is_one_could_not_decide_row() {
+    let root = preset_project("fcs-preset-partial", r#"{ "preset": "@acme/jest-preset" }"#);
+    link_workspace_preset(
+        &root,
+        "module.exports = {\n  restoreMocks: true,\n  setupFilesAfterEnv: [setupFor('jsdom')],\n};\n",
+    );
+    assert_eq!(
+        undecided_on_preset(&root),
+        (
+            "preset '@acme/jest-preset' (packages/jest-preset/jest-preset.js) was not read \
+             whole: an entry of `setupFilesAfterEnv` that is not a string literal"
+                .to_owned(),
+            "console-guard, restore-mocks".to_owned(),
+        )
+    );
+}
+
+/// Install `@acme/jest-preset` under `node_modules`, with its `jest-preset.js` as given and a
+/// `setup.js` beside it.
+fn install_preset(root: &Path, preset: &str, setup: &str) {
+    let dir = "node_modules/@acme/jest-preset";
+    write(
+        root,
+        &format!("{dir}/package.json"),
+        r#"{ "name": "@acme/jest-preset", "version": "1.0.0" }"#,
+    );
+    write(root, &format!("{dir}/jest-preset.js"), preset);
+    write(root, &format!("{dir}/setup.js"), setup);
+}
+
+#[test]
+fn an_installed_jest_preset_read_whole_that_guards_nothing_is_a_finding_at_the_config() {
+    // The gap is the project's to fix, in its own config: never filed at an installed file.
+    let root = preset_project(
+        "fcs-preset-installed-gap",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = { setupFilesAfterEnv: [require.resolve('./setup.js')] };\n",
+        "beforeAll(() => { server.listen(); });\n",
+    );
+    let found = findings(&root);
+    let at: Vec<(&str, &str)> = found
+        .iter()
+        .map(|row| {
+            (
+                row["file"].as_str().unwrap(),
+                row["evidence"][0]["value"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    let config = "packages/app/package.json";
+    assert_eq!(
+        at,
+        [
+            (config, "console-guard"),
+            (config, "restore-mocks"),
+            (config, "unhandled-request-error"),
+        ],
+        "{found:#?}"
+    );
+}
+
+/// The issue's preset: both safeguards, the setup file through `require.resolve`.
+const GUARDING_PRESET: &str = "module.exports = {
+  testEnvironment: 'jsdom',
+  restoreMocks: true,
+  setupFilesAfterEnv: [require.resolve('./setup.js')],
+};
+";
+
+#[cfg(unix)]
+#[test]
+fn a_setup_file_a_preset_lists_through_require_resolve_is_read() {
+    let root = preset_project("fcs-preset-resolve", r#"{ "preset": "@acme/jest-preset" }"#);
+    link_workspace_preset(&root, GUARDING_PRESET);
+    let found = findings(&root);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn an_installed_jest_preset_read_whole_that_guards_is_silent() {
+    let root = preset_project(
+        "fcs-preset-installed-guards",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(&root, GUARDING_PRESET, THROWING_CONSOLE);
+    let found = findings(&root);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_setup_file_a_preset_resolves_from_a_package_leaves_the_gate_undecided() {
+    let root = preset_project(
+        "fcs-preset-resolve-package",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = { setupFiles: [require.resolve('@acme/polyfills/setup.js')] };\n",
+        "",
+    );
+    assert_eq!(
+        undecided_on_preset(&root).0,
+        "preset '@acme/jest-preset' was not read whole: an entry of `setupFiles` that is not a \
+         string literal"
+    );
+}
+
+#[test]
+fn a_safeguard_the_config_shows_stays_decided_beside_a_preset_that_does_not_resolve() {
+    let root = preset_project(
+        "fcs-preset-own-restore",
+        r#"{ "preset": "@acme/jest-preset", "restoreMocks": true }"#,
+    );
+    assert_eq!(undecided_on_preset(&root).1, "console-guard");
+
+    // With every safeguard shown by the config, the preset leaves nothing to decide.
+    let root = preset_project(
+        "fcs-preset-own-both",
+        r#"{ "preset": "@acme/jest-preset", "restoreMocks": true, "setupFiles": ["./guard.js"] }"#,
+    );
+    write(&root, "packages/app/guard.js", THROWING_CONSOLE);
+    let found = findings(&root);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_jest_preset_that_is_not_a_literal_leaves_the_gate_undecided() {
+    let root = preset_project("fcs-preset-computed", r#"{ "displayName": "app" }"#);
+    write(
+        &root,
+        "packages/app/package.json",
+        r#"{ "name": "@acme/app" }"#,
+    );
+    write(
+        &root,
+        "packages/app/jest.config.js",
+        "module.exports = { preset: process.env.CI ? 'a' : 'b' };\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "`preset` is not a string literal"
+    );
+}
+
+/// A project whose analysed directory is `app`, with a preset that sets both safeguards in
+/// `shared.js` beside that directory.
+fn project_beside_a_shared_preset(name: &str, preset: &str) -> PathBuf {
+    let root = project(name);
+    write(
+        &root,
+        "app/package.json",
+        &format!(r#"{{ "name": "app", "jest": {{ "preset": "{preset}" }} }}"#),
+    );
+    write(
+        &root,
+        "app/sum.test.js",
+        "test('adds', () => { expect(1 + 2).toBe(3); });\n",
+    );
+    write(
+        &root,
+        "shared.js",
+        "export default { restoreMocks: true };\n",
+    );
+    root.join("app")
+}
+
+#[test]
+fn an_installed_jest_preset_is_not_followed_out_of_the_analysed_directory() {
+    let app = project_beside_a_shared_preset("fcs-preset-escapes", "@acme/jest-preset");
+    install_preset(
+        &app,
+        "import shared from '../../../../shared.js';\nexport default shared;\n",
+        "",
+    );
+    let found = findings(&app);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "preset '@acme/jest-preset' was not read whole: preset '../../../../shared.js' \
+         resolves outside the analysed directory"
+    );
+}
+
+#[test]
+fn a_jest_preset_outside_the_analysed_directory_leaves_the_gate_undecided() {
+    let app = project_beside_a_shared_preset("fcs-preset-outside", "../shared.js");
+    let found = findings(&app);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(
+        found[0]["evidence"][0]["value"],
+        "preset '../shared.js' resolves outside the analysed directory"
+    );
+}
+
+#[test]
+fn a_preset_named_in_an_inline_project_leaves_the_gate_undecided() {
+    let root = preset_project(
+        "fcs-preset-in-project",
+        r#"{ "projects": [{ "displayName": "a", "preset": "ts-jest" }, { "preset": "ts-jest" }] }"#,
+    );
+    assert_eq!(
+        undecided_on_preset(&root).0,
+        "preset 'ts-jest' of a `projects` entry is not followed"
+    );
+}
+
+#[test]
+fn a_config_unread_for_two_reasons_names_both_and_lists_no_safeguard_as_decided() {
+    // `rootDir` is not read, or the config's own setup file is not: then nothing the config
+    // shows is decided either, and the row does not list what is left.
+    for (name, key, cause) in [
+        (
+            "fcs-preset-and-opaque",
+            "rootDir: somewhere()",
+            "`rootDir` is not a static project-relative path",
+        ),
+        (
+            "fcs-preset-and-unopened",
+            "setupFiles: ['./generated.js']",
+            "setup file './generated.js' was not read",
+        ),
+    ] {
+        let root = project(name);
+        write(
+            &root,
+            "jest.config.js",
+            &format!("module.exports = {{ preset: '@acme/jest-preset', {key} }};\n"),
+        );
+        write(
+            &root,
+            "src/a.test.js",
+            "test('a', () => { expect(1).toBe(1); });\n",
+        );
+        let found = findings(&root);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(
+            found[0]["evidence"],
+            serde_json::json!([{
+                "key": "unread",
+                "value": format!(
+                    "{cause}; preset '@acme/jest-preset' could not be resolved from jest.config.js"
+                ),
+            }])
+        );
+    }
+}
+
+#[test]
+fn a_setup_file_the_config_itself_lists_through_require_resolve_stays_unread() {
+    // `require.resolve` is read in a preset's list only.
+    let root = project("fcs-own-require-resolve");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { setupFiles: [require.resolve('./setup.js')] };\n",
+    );
+    write(&root, "setup.js", THROWING_CONSOLE);
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+}
+
+#[test]
+fn a_package_a_preset_lists_as_setup_is_passed_over() {
+    // As in the config's own list: a spelling that may name a package that is not installed
+    // does not say that the preset has a setup file nobody read.
+    let root = preset_project(
+        "fcs-preset-package-setup",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = {
+           setupFiles: ['jest-canvas-mock', '<rootDir>/node_modules/polyfill/runtime'],
+           setupFilesAfterEnv: ['jest-extended/all'],
+         };\n",
+        "",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(
+        found.iter().all(|row| row["outcome"] == "finding"),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_setup_file_beside_a_preset_at_the_root_is_read() {
+    // `./setup.js` is the preset's own file, wherever the preset sits: at the root, or in a
+    // directory whose name starts with a dot.
+    for dir in ["", ".config/"] {
+        let root = preset_project(
+            "fcs-preset-at-root",
+            &format!(r#"{{ "preset": "../../{dir}jest-preset.js" }}"#),
+        );
+        write(&root, &format!("{dir}jest-preset.js"), GUARDING_PRESET);
+        assert_eq!(
+            undecided_on_preset(&root),
+            (
+                format!(
+                    "setup file './setup.js' that preset '../../{dir}jest-preset.js' lists was \
+                     not read"
+                ),
+                "console-guard".to_owned(),
+            )
+        );
+        write(&root, &format!("{dir}setup.js"), THROWING_CONSOLE);
+        let found = findings(&root);
+        assert!(found.is_empty(), "{dir}: {found:#?}");
+    }
+}
+
+#[test]
+fn a_jest_preset_whose_projects_are_objects_leaves_the_gate_undecided() {
+    // Each entry sets up its own tests, and only what an entry collects is read.
+    let root = preset_project(
+        "fcs-preset-projects",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = {
+           projects: [{ restoreMocks: true, setupFiles: [require.resolve('./setup.js')] }],
+         };\n",
+        THROWING_CONSOLE,
+    );
+    assert_eq!(
+        undecided_on_preset(&root),
+        (
+            "preset '@acme/jest-preset' was not read whole: what a `projects` entry sets up is \
+             not followed"
+                .to_owned(),
+            "console-guard, restore-mocks".to_owned(),
+        )
+    );
+}
+
+#[test]
+fn a_shared_config_that_is_imported_does_not_list_through_require_resolve() {
+    // `module.exports = require('../shared/base.js')` is the config itself, not a `preset`:
+    // an entry the reader does not read there leaves the gate undecided.
+    let root = preset_project("fcs-imported-require-resolve", "{}");
+    write(
+        &root,
+        "packages/app/package.json",
+        r#"{ "name": "@acme/app" }"#,
+    );
+    write(
+        &root,
+        "packages/app/jest.config.js",
+        "module.exports = require('../shared/base.js');\n",
+    );
+    write(
+        &root,
+        "packages/shared/base.js",
+        "module.exports = { setupFilesAfterEnv: [require.resolve('./setup')] };\n",
+    );
+    write(&root, "packages/shared/setup.js", THROWING_CONSOLE);
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(found[0]["file"], "packages/app/jest.config.js");
+}
+
+#[test]
+fn a_root_dir_file_a_preset_lists_is_read_from_the_config_that_names_the_preset() {
+    let root = preset_project(
+        "fcs-preset-root-dir-file",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = { restoreMocks: true, setupFiles: ['<rootDir>/guard.js'] };\n",
+        "",
+    );
+    write(&root, "packages/app/guard.js", THROWING_CONSOLE);
+    let found = findings(&root);
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 #[test]
