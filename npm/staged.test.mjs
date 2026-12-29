@@ -12,7 +12,7 @@ const { platforms } = JSON.parse(readFileSync(join(rc, 'artifacts.json')));
 const manifests = ['spirolo', ...platforms];
 const tarballs = manifests.map(dir => {
   const { name, version } = JSON.parse(readFileSync(`npm/${dir}/package.json`));
-  return join(rc, `${name.slice(1).replace('/', '-')}-${version}.tgz`);
+  return join(rc, `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`);
 });
 
 test('each installed optional platform package resolves its own real native binary', () => {
