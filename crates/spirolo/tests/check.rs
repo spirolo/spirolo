@@ -281,6 +281,151 @@ fn two_runs_produce_byte_equal_json() {
     );
 }
 
+/// `weak_and_strong` plus a config that gates and a file no reader can read, so `gates` and
+/// `diagnostics` have rows too.
+fn every_kept_table(name: &str) -> PathBuf {
+    let root = weak_and_strong(name);
+    write(
+        &root,
+        "vitest.config.ts",
+        "import { defineConfig } from 'vitest/config'\n\
+         export default defineConfig({ test: { allowOnly: false } })\n",
+    );
+    write(&root, "src/broken.ts", "export const = = 1\n");
+    root
+}
+
+/// The top-level entries of a JSON document `check` printed, as the bytes it printed: the key,
+/// and its lines without the comma that depends on what follows.
+fn top_level_entries(stdout: &[u8]) -> Vec<(String, String)> {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for line in std::str::from_utf8(stdout).unwrap().lines() {
+        if let Some(key) = line
+            .strip_prefix("  \"")
+            .and_then(|rest| rest.split_once('"'))
+        {
+            entries.push((key.0.to_owned(), String::new()));
+        }
+        if line == "{" || line == "}" {
+            continue;
+        }
+        let text = &mut entries.last_mut().unwrap().1;
+        text.push_str(line);
+        text.push('\n');
+    }
+    for (_, text) in &mut entries {
+        let end = text.trim_end_matches([',', '\n']).len();
+        text.truncate(end);
+    }
+    entries
+}
+
+/// Run `check --format json` over `root` with and without `--findings-only`, assert that the
+/// short document is the whole one's four kept entries, byte for byte, and that nothing else
+/// about the run differs; return the short document and the exit code.
+fn findings_only(root: &Path, args: &[&str]) -> (serde_json::Value, Option<i32>) {
+    let run = |extra: &[&str]| {
+        spirolo()
+            .args(["check", "--format", "json"])
+            .args(args)
+            .args(extra)
+            .arg(root)
+            .output()
+            .unwrap()
+    };
+    let full = run(&[]);
+    let short = run(&["--findings-only"]);
+    assert_eq!(
+        String::from_utf8_lossy(&short.stderr),
+        String::from_utf8_lossy(&full.stderr)
+    );
+    assert_eq!(short.status.code(), full.status.code());
+
+    let kept: Vec<(String, String)> = top_level_entries(&full.stdout)
+        .into_iter()
+        .filter(|(key, _)| {
+            ["diagnostics", "findings", "gates", "schema_version"].contains(&key.as_str())
+        })
+        .collect();
+    assert_eq!(top_level_entries(&short.stdout), kept);
+    (
+        serde_json::from_slice(&short.stdout).unwrap(),
+        short.status.code(),
+    )
+}
+
+#[test]
+fn findings_only_json_drops_the_model_tables_and_keeps_every_other_byte() {
+    let root = every_kept_table("findings-only-json");
+
+    let (json, code) = findings_only(&root, &["--all"]);
+
+    assert_eq!(code, Some(0));
+    for table in ["findings", "diagnostics", "gates"] {
+        assert!(
+            !json[table].as_array().unwrap().is_empty(),
+            "the fixture gives {table} a row"
+        );
+    }
+}
+
+#[test]
+fn findings_only_json_against_a_baseline_holds_what_rose_and_still_fails_the_build() {
+    let root = untracked_skips("findings-only-baseline");
+    amend_config(
+        &root,
+        &serde_json::json!({ GATING_RULE: { "severity": "warn" } }),
+        &serde_json::json!({}),
+    );
+    spirolo().arg("ratchet").arg(&root).assert().success();
+    write(
+        &root,
+        "src/new.test.ts",
+        "import { it, expect } from 'vitest'\n\
+         it.skip('is new', () => { expect(sum(1, 2)).toBe(3) })\n",
+    );
+
+    let (json, code) = findings_only(&root, &["--rule", GATING_RULE]);
+
+    assert_eq!(code, Some(1));
+    let files: Vec<&serde_json::Value> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| &finding["file"])
+        .collect();
+    assert_eq!(files, ["src/new.test.ts"]);
+}
+
+#[test]
+fn findings_only_without_the_json_format_is_an_error_that_names_it() {
+    // No project is there, so the message also shows that the options are checked first.
+    let root = weak_and_strong("findings-only-format").join("missing");
+
+    for format in [
+        &[][..],
+        &["--agent"],
+        &["--format", "human"],
+        &["--format", "sarif"],
+        &["--format", "agent"],
+        &["--format", "markdown"],
+        &["--format", "github-annotations"],
+    ] {
+        for command in ["check", "audit", "gate", "hygiene", "flake"] {
+            spirolo()
+                .args([command, "--findings-only"])
+                .args(format)
+                .arg(&root)
+                .assert()
+                .code(2)
+                .stdout("")
+                .stderr(format!(
+                    "spirolo {command}: --findings-only needs --format json\n"
+                ));
+        }
+    }
+}
+
 #[test]
 fn the_agent_view_is_findings_and_explain_only() {
     let root = weak_and_strong("agent-view");
@@ -922,6 +1067,59 @@ fn a_snapshot_beside_a_file_nested_past_the_limit_is_one_unparsed_sibling_findin
         .map(|finding| finding["evidence"][0]["value"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["unparsed-sibling"], "{:#?}", json["findings"]);
+}
+
+#[test]
+fn a_snapshot_beside_a_file_nested_deep_without_brackets_reads_its_imported_calls() {
+    let root = project("snapshot-beside-a-deep-chain");
+    write(
+        &root,
+        "package.json",
+        "{ \"name\": \"deep\", \"devDependencies\": { \"vitest\": \"^3.0.0\" } }\n",
+    );
+    // 100,000 arrows open few brackets at once, so the model parses the file.
+    write(
+        &root,
+        "src/deep.test.ts",
+        &format!(
+            "import {{ it, expect }} from 'vitest'\n\
+             import {{ sharedTests }} from './shared'\n\
+             it('a', () => {{ expect(1).toMatchSnapshot() }})\n\
+             sharedTests()\n\
+             export const f = {}1\n",
+            "() => ".repeat(100_000)
+        ),
+    );
+    write(
+        &root,
+        "src/__snapshots__/deep.test.ts.snap",
+        "// Vitest Snapshot v1\n\nexports[`a 1`] = `1`;\n\nexports[`b 1`] = `2`;\n",
+    );
+
+    let (_, json) = check_json(&root);
+
+    assert!(
+        skipped_files(&json).is_empty(),
+        "{:#?}",
+        json["diagnostics"]
+    );
+    // `b` may come from the imported call, which only the read of the deep file can name.
+    let rows: Vec<&serde_json::Value> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "stale-snapshot")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0]["outcome"], "could_not_decide", "{rows:#?}");
+    assert!(
+        rows[0]["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|evidence| evidence["value"] == "sharedTests"),
+        "{rows:#?}"
+    );
 }
 
 #[test]
