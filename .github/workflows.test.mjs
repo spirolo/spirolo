@@ -451,6 +451,11 @@ test('the VS Code extension runs in a pinned, cached VS Code on every pull reque
   for (const before of ['cargo build --locked -p spirolo --bin spirolo', 'npm ci --prefix editors/vscode --ignore-scripts --no-audit --no-fund']) {
     assert.ok(at(before) >= 0 && at(before) < suite, `before the suite: ${before}`);
   }
+  // Nothing skips the suite or hides its failure.
+  for (const part of [job, ...job.steps]) {
+    assert.equal(part.if, undefined, 'always runs');
+    assert.equal(part['continue-on-error'], undefined, 'a failure fails the job');
+  }
   // One exact VS Code version, written in the runner script only. The cache key follows that file,
   // so a new version is never served the old download.
   const script = readFileSync(new URL('../editors/vscode/test/electron.mjs', import.meta.url), 'utf8');
@@ -459,5 +464,6 @@ test('the VS Code extension runs in a pinned, cached VS Code on every pull reque
   assert.ok(cache >= 0 && cache < suite, 'restores VS Code before the suite');
   assert.match(job.steps[cache].with.key, /hashFiles\('editors\/vscode\/test\/electron\.mjs'\)/);
   assert.equal(job.steps[cache].with['restore-keys'], undefined, 'no fallback to another version');
-  assert.equal(job.steps[suite].env.SPIROLO_VSCODE_CACHE, job.steps[cache].with.path, 'the suite reads the restored folder');
+  assert.deepEqual(job.steps[suite].env, { SPIROLO_VSCODE_CACHE: job.steps[cache].with.path },
+    'the suite reads the restored folder, and nothing else changes what it runs');
 });
