@@ -165,9 +165,17 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
                 .and_then(|import| import.resolved.clone());
         }
     }
+    model.diagnostics.extend(diagnostics);
+    report_unloadable(model, unloadable);
+    resolver
+}
+
+/// One `tsconfig_unloadable` diagnostic per config the resolver could not load, and an entry in
+/// [`Model::tsconfig_faults`] for each that an install does not repair.
+fn report_unloadable(model: &mut Model, unloadable: BTreeMap<String, ResolveError>) {
     for (config, error) in unloadable {
-        let wrong = tsconfig_error(&root, &error);
-        diagnostics.push(Diagnostic {
+        let wrong = tsconfig_error(&model.root, &error);
+        model.diagnostics.push(Diagnostic {
             code: "tsconfig_unloadable".to_owned(),
             severity: Severity::Warning,
             message: format!(
@@ -177,12 +185,10 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
             file: Some(config.clone()),
             span: None,
         });
-        if !is_missing_package(&root, &error) {
+        if !is_missing_package(&model.root, &error) {
             model.tsconfig_faults.insert(config, wrong);
         }
     }
-    model.diagnostics.extend(diagnostics);
-    resolver
 }
 
 /// The project's resolver: oxc with every workspace package aliased to its directory, plus

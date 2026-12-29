@@ -96,8 +96,8 @@ pub(crate) struct Failure {
     collected_reach_unknown: bool,
     /// What is wrong with the configs that fail on a file at fault itself, each once.
     faults: Vec<String>,
-    /// Whether a config failed for want of a package it extends.
-    missing_package: bool,
+    /// How many configs failed for want of a package they extend.
+    missing_package: usize,
     /// Whether the root's dependencies are declared and not installed.
     uninstalled: bool,
 }
@@ -129,7 +129,7 @@ impl Failure {
             tests_reach_unknown: false,
             collected_reach_unknown: false,
             faults,
-            missing_package: configs > model.tsconfig_faults.len(),
+            missing_package: configs.saturating_sub(model.tsconfig_faults.len()),
             uninstalled: uninstalled(root),
         };
         let is_unknown = |reason: &Option<String>| reason.as_deref() == Some("unknown");
@@ -175,7 +175,7 @@ impl Failure {
                 plural(self.faults.len(), "file", "files")
             ));
         }
-        if self.missing_package {
+        if self.missing_package > 0 {
             let (cause, fix) = if self.uninstalled {
                 (
                     "dependencies are not installed (package.json declares them, there is no \
@@ -404,7 +404,7 @@ mod tests {
             tests_reach_unknown: true,
             collected_reach_unknown: true,
             faults: Vec::new(),
-            missing_package: true,
+            missing_package: 1,
             uninstalled: false,
         }
     }
