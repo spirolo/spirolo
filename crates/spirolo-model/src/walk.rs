@@ -29,9 +29,6 @@ pub(crate) const DATA_FILES: [&str; 4] = [
     "stryker.config.json",
 ];
 
-/// The CircleCI config, relative to the project root: the only place CircleCI reads one.
-pub(crate) const CIRCLECI: &str = ".circleci/config.yml";
-
 /// Every JS/TS file under `root`, sorted, with its language, plus every [`DATA_FILES`]
 /// entry as [`Language::Json`].
 ///
@@ -108,13 +105,14 @@ fn unreadable_directory(root: &Path, error: &ignore::Error) -> Option<Diagnostic
 }
 
 /// Every CI workflow file under `root`, sorted: a `.yml`/`.yaml` directly under a
-/// `.github/workflows` directory, and the [`CIRCLECI`] config of the root. These are read as YAML data by [`crate::ci`], never as
-/// modules, so they are discovered on their own rather than joining the JS/TS/JSON walk.
+/// `.github/workflows` directory, and the `.circleci/config.yml` of the root. These are read
+/// as YAML data by [`crate::ci`], never as modules, so they are discovered on their own rather
+/// than joining the JS/TS/JSON walk.
 ///
 /// The same skip list and ignore settings as [`discover`] apply, so a workflow under
 /// `node_modules` (a vendored action's fixtures) is not read.
 pub(crate) fn discover_workflows(root: &Path, respect_gitignore: bool) -> Vec<PathBuf> {
-    let circleci = root.join(CIRCLECI);
+    let circleci = root.join(".circleci/config.yml");
     let mut builder = WalkBuilder::new(root);
     builder
         .hidden(false)

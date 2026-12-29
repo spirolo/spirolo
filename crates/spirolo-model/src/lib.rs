@@ -384,7 +384,7 @@ impl Model {
             }
         }
         // An ignored CircleCI config is a gate all the same, but not named when it is unread.
-        let circleci = root.join(walk::CIRCLECI);
+        let circleci = root.join(".circleci/config.yml");
         if !workflows.contains(&circleci) {
             model
                 .gates
