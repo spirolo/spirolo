@@ -122,7 +122,7 @@ function familyItems(summary, family) {
 }
 
 /**
- * @typedef {{score: number, grade: string, formula_version: number, provisional: boolean,
+ * @typedef {{score: number | null, grade: string | null, not_graded?: string, covers?: string, formula_version: number, provisional: boolean,
  *   lean_true: number, proven: number,
  *   parts: Array<{family: string, title: string, penalty: number, cap: number, ratio: number,
  *     rules: Array<{rule: string, weight: number, flagged: number, subjects: number}>}>,
@@ -141,6 +141,17 @@ const healthRow = (label, rest = {}) => ({
 });
 
 /**
+ * What the Score row opens on: the grade with the files it covers when some were not read, or
+ * in words that there is none, why, and the files the run read.
+ * @param {Health} health
+ */
+function scoreRows(health) {
+  if (health.not_graded) return [healthRow(`Not graded: ${health.not_graded}`), healthRow(`Covers ${health.covers}`)];
+  const covers = health.covers ? ` on ${health.covers}` : '';
+  return [healthRow(`${health.grade} (${Math.round(health.score)})${covers}`)];
+}
+
+/**
  * The Health view from `spirolo/health` (ADR 0003): the Score row (the only one expanded) with
  * the grade; one row per family part with its rules'
  * `flagged/subjects ×weight`; the facts; the untested hotspots, which open their file.
@@ -151,9 +162,7 @@ function healthItems(health) {
   return [
     healthRow('Score', {
       expanded: true,
-      children: [
-        healthRow(`${health.grade} (${Math.round(health.score)})`),
-      ],
+      children: scoreRows(health),
     }),
     ...health.parts.map((part) => healthRow(`${part.title} −${part.penalty.toFixed(1)} / ${part.cap}`, {
       children: part.rules.map((rule) => healthRow(`${rule.rule} ${rule.flagged}/${rule.subjects} ×${rule.weight}`, {

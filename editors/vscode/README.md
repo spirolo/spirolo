@@ -16,7 +16,9 @@ container, one per question, each folding, refreshing and hiding on its own:
   stays visible: the rule's icon in green and the description `✓`, or greyed with `no data`
   when the server has nothing to judge it on. A rule's family is read from the server's answer.
 - **Health**: the provisional score from `spirolo/health`. The `Score` row is open and shows
-  `<grade> (<score>)`. Then one collapsed row per family
+  `<grade> (<score>)`, and `<grade> (<score>) on 38 of 40 files` when some files could not be read.
+  When they could not and the others hold no test, it shows no grade: `Not graded: ` with the
+  reason, then the files the run covers. Then one collapsed row per family
   part, `<title> −<penalty> / <cap>`, expanding to each rule's `<flagged>/<subjects>
   ×<weight>`; a `Tests <n> · <x> expects/test` row; and `Untested hotspots (<shown> of
   <total>)`, whose files (the top 200) open on click.
@@ -44,7 +46,10 @@ is `null` before one) and sends `spirolo/checked` after every pass:
   same way. An unknown family or rule, or both at once, is an `InvalidParams` error. The
   family views ask the summary, then `{rule}` on expand, or `{family}` by folder.
 - `spirolo/health`: the provisional score (formula v1) as `{score, grade,
-  formula_version, provisional, lean_true, proven, parts, facts, hotspots}`.
+  formula_version, provisional, lean_true, proven, parts, facts, hotspots}`. When some files could
+  not be read, `covers` says how many were, as the health line of `spirolo check` does (`38 of
+  40 files`). Where `spirolo check` prints `Health not graded`, `score` and `grade` are `null` and
+  `not_graded` is the reason. Both fields are absent when every file was read.
 - `spirolo/tree` and `spirolo/file`: tree and active-file details; the File view reads `spirolo/file`.
 
 A pass that fails, on a config it cannot read or on an internal error (whose message goes to the
@@ -110,7 +115,8 @@ node --test editors/vscode/binary.test.mjs
 
 The Electron check starts real VS Code, checks that the five family views appear and that
 Health opens on the Score row, expands a rule to list its files, opens a finding at its line,
-saves a test to check refresh, toggles every family view to folders and back, then reopens the
+saves a test to check refresh, breaks the test files to check that the grade gives way to
+words, toggles every family view to folders and back, then reopens the
 same workspace to check persistence. It reads the public providers used by the views; it mocks
 neither VS Code nor the LSP. After `npm ci` in this directory, run:
 

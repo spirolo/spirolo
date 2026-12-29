@@ -10,6 +10,21 @@ async function until(check) {
   return check();
 }
 
+/** The workspace file at `path`, opened as a document. */
+const open = (path) => vscode.workspace.openTextDocument(vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, path));
+
+/** The text of the workspace file at `path`. */
+const textOf = async (path) => (await open(path)).getText();
+
+/** Replaces the text of the workspace file at `path` and saves it, which runs a pass. */
+async function save(path, text) {
+  const document = await open(path);
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(document.uri, new vscode.Range(0, 0, document.lineCount, 0), text);
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  assert.ok(await document.save());
+}
+
 async function run() {
   const extension = vscode.extensions.getExtension('spirolo.spirolo');
   assert.ok(extension, 'Spirolo development extension is installed');
@@ -45,16 +60,25 @@ async function run() {
   assert.equal(vscode.window.activeTextEditor.selection.active.line, Math.max(row.line - 1, 0));
 
   if (process.env.SPIROLO_E2E_PHASE === 'default') {
-    const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'src/widget.test.ts');
-    const document = await vscode.workspace.openTextDocument(uri);
-    const edit = new vscode.WorkspaceEdit();
-    edit.replace(uri, new vscode.Range(0, 0, document.lineCount, 0), document.getText().replace('toBeTruthy()', 'toBe(1)'));
-    assert.ok(await vscode.workspace.applyEdit(edit));
-    assert.ok(await document.save());
+    const fixed = (await textOf('src/widget.test.ts')).replace('toBeTruthy()', 'toBe(1)');
+    await save('src/widget.test.ts', fixed);
     // The fixed rule stays in its view, now as a clean leaf row.
     const clean = async () => (await views.audit.getChildren())
       .some((item) => item.label === 'weak-assertion' && item.description === '✓');
     assert.ok(await until(clean), 'save refreshed the family views');
+
+    // No test file can be read any more: the grade gives way to words, then comes back.
+    const scoreRows = async () => (await views.health.getChildren())[0].children.map((item) => item.label);
+    const graded = await scoreRows();
+    assert.match(graded.join(), /^[A-F] \(\d+\)$/, 'a project read whole shows a bare grade');
+    const pair = await textOf('src/pair.test.ts');
+    await save('src/pair.test.ts', 'const a = ;\n');
+    await save('src/widget.test.ts', 'const a = ;\n');
+    const notGraded = 'Not graded: no test found in the files that were read';
+    assert.ok(await until(async () => (await scoreRows())[0] === notGraded), `Score rows: ${await scoreRows()}`);
+    await save('src/pair.test.ts', pair);
+    await save('src/widget.test.ts', fixed);
+    assert.ok(await until(async () => (await scoreRows()).join() === graded.join()), `Score rows: ${await scoreRows()}`);
   }
   if (['toggle', 'persist'].includes(process.env.SPIROLO_E2E_PHASE)) {
     await vscode.commands.executeCommand('spirolo.groupBy');
