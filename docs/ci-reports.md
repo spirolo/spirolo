@@ -62,12 +62,27 @@ The agent view prints one row per such file before its findings, in the shape
 `spirolo list --agent` gives a diagnostic: `diagnostic`, severity, code, file, message.
 `--format json` carries the same facts in `diagnostics`.
 
-The warning is all that changes. The health score and the rule sections are computed
-from the files that were read, so they can move either way: the findings of an unread
-file are gone, and the files it tested can look untested. The exit code does not change:
-a run where no file could be read still exits 0. The markdown, SARIF and annotation
-formats do not carry the warning. A configuration or data file that cannot be read
-(`package.json`, `jest.config.json`) is not one of these files and is not listed.
+The markdown report opens with the same count and the same three files, in a table.
+
+The grade says what it covers. When some files were not read, the health line of the human
+report counts the files that were: `Health B (78) on 38 of 40 files`. When some files were not
+read and the others hold no test, there is nothing to grade, and both the human and the
+markdown report say so:
+
+```
+Health not graded: no test found in the files that were read
+```
+
+The score itself is computed from the findings in the files that were read, and so are the rule
+sections, so they can move either way: the findings of an unread file are gone, and the files it
+tested can look untested. An unread test file still counts among the test files the score divides
+by. The exit code does not change: a run where no file could be read still exits 0.
+The SARIF and annotation formats do not carry the warning. A family command (`spirolo audit`)
+prints the warning and its own part of the score, without the count of files covered.
+
+Three things are not counted among these files: a configuration or data file that cannot be
+read (`package.json`, `jest.config.json`), a file whose path is not UTF-8, and the files inside
+a directory Spirolo cannot open.
 
 ## When module resolution cannot load
 

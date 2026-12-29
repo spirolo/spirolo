@@ -128,8 +128,7 @@ pub fn render_check_human_with_options(
     let mut out = summary_line(model, elapsed);
     out.push('\n');
     write_health(&mut out, model, ran, findings, options);
-    crate::human::write_unread_warning(&mut out, model);
-    crate::human::write_resolution_warning(&mut out, model);
+    crate::human::write_input_warnings(&mut out, model);
 
     write_ordered_findings(&mut out, ran, findings, options);
 
@@ -155,6 +154,10 @@ pub fn render_check_human_with_options(
 /// The health line under the header (ADR 0003, amended 2026-10-05: no provisional label), from [`crate::score::health`]
 /// over the findings shown: the whole score under `check`, only the family's own part under
 /// a family subcommand. A `--rule` run has no whole to score and prints neither.
+///
+/// The grade speaks only for the files the run read: it says how many of how many when some
+/// were not, and gives way to the reason when the others hold no test
+/// ([`crate::human::Unread`]).
 fn write_health(
     out: &mut String,
     model: &Model,
@@ -189,7 +192,22 @@ fn write_health(
         }
         return;
     }
-    let _ = writeln!(out, "Health {} ({})", health.grade, health.score.round());
+    let covers = match crate::human::unread(model) {
+        None => String::new(),
+        Some(unread) => {
+            if let Some(why) = unread.not_graded {
+                let _ = writeln!(out, "Health not graded: {why}");
+                return;
+            }
+            format!(" on {}", unread.read)
+        }
+    };
+    let _ = writeln!(
+        out,
+        "Health {} ({}){covers}",
+        health.grade,
+        health.score.round()
+    );
 }
 
 /// One ` hidden` line naming how many rows the default view left out: the experimental
@@ -241,14 +259,16 @@ fn write_hidden(out: &mut String, ran: &[Box<dyn Rule>], options: HumanOptions) 
 /// parse and config facts `list` already shows, and a run of thousands would bury the tally.
 /// A config entry the run ignored is here because nothing else in the view says the run
 /// did not do what the config asked; a mutation record the reader skipped, because nothing
-/// else says the mutation rules saw less than the report holds; a mutant location out of
-/// range, because nothing else says the row is not where the report put it. A file above the
-/// size limit or nested too deep to parse is not here: it is a file the run could not read,
-/// and the warning under the health line ([`crate::human::write_unread_warning`]) names it.
-const RUN_NOTES: [&str; 4] = [
+/// else says the mutation rules saw less than the report holds; a killer the report does not
+/// define, for the same reason; a mutant location out of range, because nothing else says the
+/// row is not where the report put it. A file above the size limit or nested too deep to
+/// parse is not here: it is a file the run could not read, and the warning under the health
+/// line ([`crate::human::write_input_warnings`]) names it.
+const RUN_NOTES: [&str; 5] = [
     "untested_hotspot_no_churn",
     "spirolorc_ignored",
     "mutation_record_unreadable",
+    "mutation_test_undefined",
     "mutation_location_out_of_range",
 ];
 
@@ -658,8 +678,7 @@ pub fn render_check_human_baselined_with_options(
     let mut out = summary_line(model, elapsed);
     out.push('\n');
     write_health(&mut out, model, ran, &diff.surfaced, options);
-    crate::human::write_unread_warning(&mut out, model);
-    crate::human::write_resolution_warning(&mut out, model);
+    crate::human::write_input_warnings(&mut out, model);
 
     write_ordered_findings(&mut out, ran, &diff.surfaced, options);
 
