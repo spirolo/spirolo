@@ -13,12 +13,20 @@ Reports test and CI settings that may allow a build to pass without enforcing th
 Opaque configuration produces an undecided result. Recognized inherited presets can
 be reported once rather than once per consumer.
 
+The `coverageThreshold.global` of a Jest `preset` the reader follows and reads whole counts
+for each configuration that names the preset. A `coverageThreshold` in the configuration
+itself replaces the preset's, as Jest applies them: when the preset sets a `global` threshold
+and the configuration's own key sets none, the finding is at the configuration, not at the
+preset (or once at the shared configuration that writes the key, when several import it).
+When the configuration itself was read only in part, the preset's thresholds do not decide
+it, since the unread part may replace them.
+
 A Jest configuration that names a `preset` the reader could not read whole (one that is not
 installed, or whose export is not an object literal) and sets no `coverageThreshold.global`
 itself gives an undecided result that names the preset, since the preset may set one.
 Two cases give the same result although no threshold can come from them, because the reader
 does not tell them apart: a preset named by an entry of `projects`, whose thresholds Jest
-ignores, and a preset read whole that lists by path a setup file that is not read.
+ignores, and a preset read whole that sets none and lists by path a setup file that is not read.
 
 ## What to do
 

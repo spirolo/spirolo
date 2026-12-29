@@ -21,7 +21,9 @@
 //!   preset and neither inherits nor adds thresholds lacks them because the preset does: those
 //!   are reported once at the preset (the root of the gate's chain) with the count of
 //!   inheriting configs as `packages` evidence, never once per package; a config that composes
-//!   no preset keeps its own finding.
+//!   no preset, or whose own `coverageThreshold` drops the thresholds its Jest preset sets,
+//!   keeps its own finding. When a shared config it imports writes that key, the gap is
+//!   reported once there.
 //! - **config unread** (`config-unread`, could not decide): a runner gate the reader could
 //!   not see whole (an unresolvable preset, a function export, a spread) and that declares no
 //!   thresholds the reader *did* see. Whether it gates coverage is undecided, so the row is
@@ -188,8 +190,8 @@ impl GateTruth {
                     // The config was read and declares none, but the Jest preset it names
                     // was not read whole and may.
                     findings.push(self.preset_unread(gate));
-                } else if let Some(preset) = gate.preset_chain.last() {
-                    *lifted.entry(preset.as_str()).or_default() += 1;
+                } else if let Some(preset) = shared_gap(gate) {
+                    *lifted.entry(preset).or_default() += 1;
                 } else {
                     findings.push(self.thresholds_absent(gate, severity));
                 }
@@ -636,6 +638,19 @@ impl GateTruth {
             ordinal: 0,
             proposal: None,
         }
+    }
+}
+
+/// The shared file a gate without thresholds lacks them because of: the root of its preset
+/// chain, or the imported config whose `coverageThreshold` drops those of its Jest preset.
+/// `None` when the gap is the config's own.
+fn shared_gap(gate: &Gate) -> Option<&str> {
+    if gate.drops_preset_thresholds {
+        gate.coverage_threshold_in
+            .as_deref()
+            .filter(|file| *file != gate.source)
+    } else {
+        gate.preset_chain.last().map(String::as_str)
     }
 }
 
