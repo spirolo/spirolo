@@ -22,7 +22,7 @@ Each tool returns one text block holding the JSON document the CLI prints for th
 
 | Tool | Arguments | Same as |
 | --- | --- | --- |
-| `check` | optional `root`, `config`, `rule`, `all` | `spirolo check <root> --format json` |
+| `check` | optional `root`, `config`, `rule`, `all`, `findings_only` | `spirolo check <root> --format json` |
 | `explain` | `query` (a finding id or a rule name); optional `root`, `config` | `spirolo explain <query> <root> --format json` |
 | `impact` | `files` (changed paths); optional `root` | `spirolo impact <files...> --root <root> --format json` |
 | `list` | optional `root` | `spirolo list <root> --format json` |
@@ -31,6 +31,9 @@ Each tool returns one text block holding the JSON document the CLI prints for th
 `root` defaults to the server's working directory. Changed paths are relative to it. `check`
 applies the baseline and the default view, like the CLI, and each finding carries `rule_status`.
 Findings that would fail a CLI gate still return a successful result.
+
+The `check` document also holds every module and every test case. Pass `findings_only: true` to
+get only `schema_version`, `findings`, `diagnostics` and `gates`, as `--findings-only` does.
 
 ## Behaviour
 
