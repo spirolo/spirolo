@@ -1,6 +1,11 @@
 //! Formula-v1 seam tests. Base rows have the shape of a real `check` capture with neutral
 //! names (see `fixtures/health/README.md`); targeted populations below are hand-built
 //! inputs, as #311 requires.
+
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use serde_json::Value;
 use spirolo_model::Model;
 use spirolo_report::score::health;
@@ -523,6 +528,60 @@ fn any_decided_weak_hotspot_row_flags_its_module_once() {
         .unwrap();
     assert_eq!((part.rules[0].subjects, part.rules[0].flagged), (1, 1));
     assert_eq!(answer.hotspots.total, 1);
+}
+
+#[test]
+fn the_hotspot_population_counts_only_hotspot_rows_with_complexity_and_weakness() {
+    let hotspot = finding("untested-hotspot");
+    let mut no_weakness = hotspot.clone();
+    no_weakness.location.file = "no-weakness.ts".to_owned();
+    no_weakness.evidence.retain(|e| e.key != "weakness");
+    let mut no_complexity = hotspot.clone();
+    no_complexity.location.file = "no-complexity.ts".to_owned();
+    no_complexity.evidence.retain(|e| e.key != "complexity");
+    let mut other_rule = finding("weak-assertion");
+    other_rule.location.file = "other-rule.ts".to_owned();
+    other_rule.evidence.clone_from(&hotspot.evidence);
+    let answer = health(
+        &[hotspot, no_weakness, no_complexity, other_rule],
+        &Model::default(),
+        table(),
+    );
+    let part = answer
+        .parts
+        .iter()
+        .find(|part| part.family == "impact")
+        .unwrap();
+    assert_eq!((part.rules[0].subjects, part.rules[0].flagged), (1, 1));
+}
+
+#[test]
+fn a_module_with_several_hotspot_rows_ranks_by_its_most_complex_one() {
+    let hotspot = finding("untested-hotspot");
+    let mut findings: Vec<_> = (0..200)
+        .map(|i| {
+            let mut f = hotspot.clone();
+            f.location.file = format!("module{i:03}.ts");
+            evidence(&mut f, "complexity", 10);
+            evidence(&mut f, "weakness", 0.1);
+            f
+        })
+        .collect();
+    // Ranked by its complexity of 20, module200 is in the top 200; ranked by its 1, it is cut.
+    for complexity in [1, 20] {
+        let mut f = hotspot.clone();
+        f.location.file = "module200.ts".to_owned();
+        evidence(&mut f, "complexity", complexity);
+        evidence(&mut f, "weakness", 0.5);
+        findings.push(f);
+    }
+    let answer = health(&findings, &Model::default(), table());
+    let part = answer
+        .parts
+        .iter()
+        .find(|part| part.family == "impact")
+        .unwrap();
+    assert_eq!((part.rules[0].subjects, part.rules[0].flagged), (200, 1));
 }
 
 #[test]

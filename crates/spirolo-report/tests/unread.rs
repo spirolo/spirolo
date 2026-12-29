@@ -1,5 +1,10 @@
 //! The agent rows for files a run could not read. The module row and both diagnostics are
 //! what `spirolo list --format json` gives for a Jest test written with Flow.
+
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use spirolo_model::Model;
 
 fn model(diagnostics: serde_json::Value) -> Model {

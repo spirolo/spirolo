@@ -21,16 +21,16 @@ use spirolo_rules::Finding;
 use crate::inputs;
 
 /// Where the normalized run files live, relative to the project root.
-pub const RUNS_DIR: &str = ".spirolo/runs";
+pub(crate) const RUNS_DIR: &str = ".spirolo/runs";
 
 /// The quarantine file, relative to the project root.
-pub const QUARANTINE_FILE: &str = ".spirolo/quarantine.json";
+pub(crate) const QUARANTINE_FILE: &str = ".spirolo/quarantine.json";
 
 /// The sidecar a run's reports may sit beside.
 const SIDECAR: &str = "run.json";
 
 /// What `spirolo flake ingest` was asked to do.
-pub struct Ingest<'a> {
+pub(crate) struct Ingest<'a> {
     /// Globs naming the reports, relative to the root.
     pub globs: &'a [String],
     /// The tree hash every report was made on, overriding any sidecar.
@@ -51,7 +51,10 @@ pub struct Ingest<'a> {
 /// A message naming what is missing when no report matches, a report has no tree hash, a
 /// sidecar does not parse, `--run-id` is given for more than one report, or a file cannot
 /// be read or written. Nothing is written when a report is refused.
-pub fn ingest(root: &Path, request: &Ingest<'_>) -> Result<(Vec<String>, Vec<Diagnostic>), String> {
+pub(crate) fn ingest(
+    root: &Path,
+    request: &Ingest<'_>,
+) -> Result<(Vec<String>, Vec<Diagnostic>), String> {
     let reports = inputs::find_reports(root, request.globs);
     if reports.is_empty() {
         return Err(format!("no report matches {}", request.globs.join(" ")));
@@ -157,7 +160,7 @@ fn read_report(context: &RunContext, bytes: &[u8]) -> RunTables {
 
 /// Read every run file under `.spirolo/runs/` into `Run` rows joined to `test_cases`, sorted.
 /// No directory is no runs.
-pub fn read_runs(root: &Path, test_cases: &[TestCase]) -> (Vec<Run>, Vec<Diagnostic>) {
+pub(crate) fn read_runs(root: &Path, test_cases: &[TestCase]) -> (Vec<Run>, Vec<Diagnostic>) {
     let mut runs = Vec::new();
     let mut diagnostics = Vec::new();
     let Ok(entries) = std::fs::read_dir(root.join(RUNS_DIR)) else {
@@ -191,7 +194,7 @@ pub fn read_runs(root: &Path, test_cases: &[TestCase]) -> (Vec<Run>, Vec<Diagnos
 ///
 /// A message when the existing file cannot be read or does not parse, in which case it is
 /// left as it was, or when the new file cannot be written.
-pub fn quarantine(root: &Path, findings: &[Finding], runs: &[Run]) -> Result<(), String> {
+pub(crate) fn quarantine(root: &Path, findings: &[Finding], runs: &[Run]) -> Result<(), String> {
     let path = root.join(QUARANTINE_FILE);
     let mut file = match std::fs::read(&path) {
         Ok(bytes) => QuarantineFile::parse(&bytes).map_err(|error| {

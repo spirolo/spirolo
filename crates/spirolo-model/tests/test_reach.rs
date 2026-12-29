@@ -3,6 +3,10 @@
 //! disk give real references and real resolution; the model crate has no recognisers, so
 //! each test adds the `TestCase` row that makes a file a test file.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
 use spirolo_model::{

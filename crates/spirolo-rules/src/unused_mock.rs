@@ -308,13 +308,13 @@ impl UnusedMock {
 
 /// The directory part of a repo-relative slash path — everything before the last `/`, or the
 /// empty string for a path at the root.
-pub fn parent_dir(path: &str) -> String {
+pub(crate) fn parent_dir(path: &str) -> String {
     path.rsplit_once('/')
         .map_or_else(String::new, |(dir, _)| dir.to_owned())
 }
 
 /// Whether `file` lies at or below `dir` (the empty `dir` is the repo root — every file).
-pub fn under(dir: &str, file: &str) -> bool {
+pub(crate) fn under(dir: &str, file: &str) -> bool {
     dir.is_empty() || file == dir || file.starts_with(&format!("{dir}/"))
 }
 
@@ -322,7 +322,7 @@ pub fn under(dir: &str, file: &str) -> bool {
 /// directory the way an inherited-from-root or config-relative spelling is written, or `None`
 /// when no module answers to it. Tries the spelling as a repo-relative path first, then joined
 /// with the gate directory.
-pub fn resolve_setup(
+pub(crate) fn resolve_setup(
     gate_dir: &str,
     spelling: &str,
     by_path: &HashMap<&str, &Module>,
@@ -337,7 +337,7 @@ pub fn resolve_setup(
 
 /// Join `dir` and a possibly-`./`/`../` relative `spelling` into a normalised repo-relative
 /// slash path.
-pub fn normalise_join(dir: &str, spelling: &str) -> String {
+pub(crate) fn normalise_join(dir: &str, spelling: &str) -> String {
     let mut parts: Vec<&str> = if dir.is_empty() {
         Vec::new()
     } else {

@@ -44,7 +44,7 @@ use spirolo_rules::{Evidence, Finding};
 /// specifier joined to the file's directory: `flake-candidate` and `duplicate-test` resolve
 /// a relative import that way (a bare worktree gives `flake-candidate` the findings an
 /// installed one does), and `data-layer-mock` also matches a mock by its specifier.
-pub const DEPENDENT: [&str; 4] = [
+pub(crate) const DEPENDENT: [&str; 4] = [
     "orphan-test",
     "untested-hotspot",
     "unused-mock",
@@ -52,14 +52,14 @@ pub const DEPENDENT: [&str; 4] = [
 ];
 
 /// The diagnostic code of a run whose module resolution could not load.
-pub const CODE: &str = "module_resolution_failed";
+pub(crate) const CODE: &str = "module_resolution_failed";
 
 /// How many failed directories the diagnostic names before it counts the rest.
 const SCOPES_NAMED: usize = 3;
 
 /// A run whose module resolution could not load: which configs failed, under which
 /// directories, and how much it left unresolved.
-pub struct Failure {
+pub(crate) struct Failure {
     /// The repo-relative directories of the configs that failed, sorted; `""` is the root.
     scopes: Vec<String>,
     /// How many configs failed.
@@ -72,7 +72,7 @@ pub struct Failure {
 
 impl Failure {
     /// The failure of `model`, built from `root`, or `None` when every tsconfig loaded.
-    pub fn of(model: &Model, root: &Path) -> Option<Self> {
+    pub(crate) fn of(model: &Model, root: &Path) -> Option<Self> {
         let mut scopes: Vec<String> = model
             .diagnostics
             .iter()
@@ -112,7 +112,7 @@ impl Failure {
     /// `warning` whose `; `-separated clauses (what was left unresolved, the cause, the fix,
     /// what is marked) the human report prints one a line; else an `info` the report prints
     /// as one closing ` note`.
-    pub fn diagnostic(&self, marked: usize) -> Diagnostic {
+    pub(crate) fn diagnostic(&self, marked: usize) -> Diagnostic {
         let imports = format!(
             "{} {}",
             self.imports,
@@ -174,7 +174,7 @@ impl Failure {
     /// Mark every row of a [`DEPENDENT`] rule under a failed config as unreliable: an
     /// `unreliable` evidence entry, kept in key order, and a suffix on the message. Returns
     /// how many rows it marked.
-    pub fn mark(&self, findings: &mut [Finding]) -> usize {
+    pub(crate) fn mark(&self, findings: &mut [Finding]) -> usize {
         let mut marked = 0;
         for finding in findings.iter_mut().filter(|finding| {
             DEPENDENT.contains(&finding.rule) && self.covers(&finding.location.file)

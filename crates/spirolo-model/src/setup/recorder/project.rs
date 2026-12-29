@@ -76,6 +76,9 @@ impl Project<'_> {
             return Some(*module);
         }
         let source = std::fs::read_to_string(&file).ok()?;
+        if crate::nesting::too_deep(&source) {
+            return None;
+        }
         let source_type = SourceType::from_path(&file).ok()?;
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &source, source_type).parse();

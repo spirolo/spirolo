@@ -2,16 +2,16 @@
 source: crates/spirolo/src/display_tests.rs
 expression: "human_view(&root, Some(family))"
 ---
-2 files · 1 test files · 17 tests (17 vitest) · 26 expects · 0 handlers · 0 configs · 0ms
+2 files · 1 test files · 8 tests (8 vitest) · 11 expects · 0 handlers · 0 configs · 0ms
 Weak tests −25.0 / 25
 
 ── Weak tests (audit) ────────────────────────────────────────
 
 ● weak-assertion (2 files, 3 findings)
-  project 8 of 26 assertions carry no value (30.8%, ceiling 6.0%)
+  project 5 of 11 assertions carry no value (45.5%, ceiling 6.0%)
   engine.test.ts (2)
-    :200 test "should handle empty data object" asserts only value-less matchers (toBeDefined)
-    :208 test "should handle complex data objects" asserts only value-less matchers (toBeDefined)
+    :35 test "should handle an empty data object" asserts only value-less matchers (toBeDefined)
+    :39 test "should handle a nested data object" asserts only value-less matchers (toBeDefined, toBeTruthy)
   A test's assertions check no produced value, only that one exists, so a wrong value still passes. · spirolo explain weak-assertion
   To accept today's rows: spirolo ratchet
 

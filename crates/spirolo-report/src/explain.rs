@@ -6,27 +6,34 @@ use std::fmt::Write as _;
 use serde_json::json;
 use spirolo_rules::{status, Finding, Location, Rule};
 
+use crate::terminal::escape_controls;
+
 /// A finding as `explain <id>` prints it: the rule and location, the message, one line per
 /// related location and per evidence value, the explain text, then the status line.
 pub fn explain_human(finding: &Finding) -> String {
     let mut out = format!(
         "{}  {}\n{}\n",
         finding.rule,
-        position(&finding.location),
-        finding.message
+        escape_controls(&position(&finding.location)),
+        escape_controls(&finding.message)
     );
     for related in &finding.related {
         let _ = writeln!(
             out,
             "related  {}  {}",
-            related.label,
-            position(&related.location)
+            escape_controls(&related.label),
+            escape_controls(&position(&related.location))
         );
     }
     for evidence in &finding.evidence {
-        let _ = writeln!(out, "evidence  {}  {}", evidence.key, evidence.value);
+        let _ = writeln!(
+            out,
+            "evidence  {}  {}",
+            evidence.key,
+            escape_controls(&evidence.value)
+        );
     }
-    let _ = writeln!(out, "explain  {}", finding.explain);
+    let _ = writeln!(out, "explain  {}", escape_controls(&finding.explain));
     let _ = writeln!(out, "{}", status::status_line(finding.rule));
     out
 }
@@ -48,6 +55,8 @@ fn position(location: &Location) -> String {
 pub fn explain_rule_json(rule: &dyn Rule) -> String {
     let row = status::status(rule.name());
     let mut block = json!(row);
+    // A status row is a struct, and a derived `Serialize` writes a struct as a JSON object.
+    #[allow(clippy::expect_used)]
     let object = block
         .as_object_mut()
         .expect("a status row serializes to a JSON object");
@@ -80,6 +89,8 @@ pub fn explain_rule_json(rule: &dyn Rule) -> String {
 /// `editor_severity` (`1`–`4`, or `null` for a `listed` row).
 pub fn explain_json(finding: &Finding) -> String {
     let mut document = crate::findings::finding_json(finding);
+    // `finding_json` builds an object literal.
+    #[allow(clippy::expect_used)]
     let object = document
         .as_object_mut()
         .expect("a finding serializes to a JSON object");
@@ -209,9 +220,7 @@ fn status_block(rule: &str) -> String {
 /// document the binary prints.
 fn pretty(document: &mut serde_json::Value) -> String {
     crate::canonicalise(document);
-    let mut json = serde_json::to_string_pretty(document).expect("a JSON value re-serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 #[cfg(test)]
@@ -227,6 +236,8 @@ mod tests {
     }
 
     #[test]
+    // The test checks the links against the pages on disk; the crate itself reads no file.
+    #[allow(clippy::disallowed_methods)]
     fn every_linked_page_exists_and_every_rule_page_is_linked() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for rule in spirolo_rules::registry() {

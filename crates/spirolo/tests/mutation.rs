@@ -2,14 +2,17 @@
 //! `inputs.mutation` names, joins their tests to the model and shows the `Mutants` table,
 //! with a diagnostic for every report the rule cannot use.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use serde_json::Value;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// Write `contents` to `root/relative`, creating parent directories.
 fn write(root: &Path, relative: &str, contents: &str) {
@@ -204,4 +207,60 @@ fn a_mutation_glob_that_matches_nothing_is_an_empty_table_not_an_error() {
     assert_eq!(json["mutants"], serde_json::json!([]));
     assert_eq!(json["mutation_reports"], serde_json::json!([]));
     assert_eq!(json["mutation_tests"], serde_json::json!([]));
+}
+
+#[test]
+fn a_skipped_mutation_record_is_a_note_in_the_check_view() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mutation-record-note");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    write(
+        &root,
+        "reports/mutation/mutation.json",
+        r#"{"files": {"src/add.ts": {"mutants": [{"status": "Survived"}]}}}"#,
+    );
+
+    let output = spirolo().arg("check").arg(&root).output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("is not readable and was skipped"))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            " note   reports/mutation/mutation.json: mutant 0 of file `src/add.ts` is not \
+             readable and was skipped: missing field `id`"
+        ],
+        "{stdout}"
+    );
+}
+
+#[test]
+fn a_mutant_location_out_of_range_is_a_note_in_the_check_view() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mutation-location-note");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    write(
+        &root,
+        "reports/mutation/mutation.json",
+        r#"{"files": {"src/add.ts": {"source": "ab\ncd\n", "mutants": [{"id": "0",
+            "status": "Survived",
+            "location": {"start": {"line": 1, "column": 9}, "end": {"line": 2, "column": 2}}}]}}}"#,
+    );
+
+    let output = spirolo().arg("check").arg(&root).output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("is out of range"))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            " note   reports/mutation/mutation.json: the location of mutant `0` of file \
+             `src/add.ts` is out of range: start 1:9 is past the end of line 1"
+        ],
+        "{stdout}"
+    );
 }

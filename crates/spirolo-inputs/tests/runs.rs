@@ -6,6 +6,9 @@
 //! documents: vitest's Jest-compatible JSON (`testResults[].assertionResults[]`), vitest's
 //! `junit` reporter (`testsuite`/`testcase`), and Maven Surefire's retry children.
 
+mod damage;
+
+use proptest::prelude::*;
 use spirolo_inputs::{read_junit_xml, read_vitest_json, RunContext, RunTables};
 use spirolo_model::{Diagnostic, JoinedCase, Run, RunOutcome, Severity, Span, TestCase, TestKind};
 
@@ -285,11 +288,22 @@ fn a_vitest_json_report_yields_one_row_per_result() {
 
 #[test]
 fn a_vitest_json_report_with_no_results_yields_no_rows_and_no_diagnostics() {
-    for report in [r#"{"startTime": 1790848800000, "testResults": []}"#, "{}"] {
-        let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
+    let report = r#"{"startTime": 1790848800000, "testResults": []}"#;
+    let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
 
-        assert_eq!(tables.runs, vec![], "{report}");
-        assert_eq!(tables.diagnostics, vec![], "{report}");
+    assert_eq!(tables.runs, vec![]);
+    assert_eq!(tables.diagnostics, vec![]);
+}
+
+/// Vitest writes `testResults` in every report, empty when no file ran; a report without it,
+/// or with its key damaged, says nothing about which tests ran, so it is no vitest report.
+#[test]
+fn a_vitest_json_report_without_test_results_is_one_diagnostic_and_no_rows() {
+    let report = "reports/run-1.json";
+    for bytes in ["{}", r#"{"startTime": 1790848800000, "testResultz": []}"#] {
+        let tables = read_vitest_json(&context(report), bytes.as_bytes(), &[]);
+
+        assert_unreadable(&tables, report, "vitest JSON");
     }
 }
 
@@ -305,15 +319,182 @@ fn vitest_json_that_does_not_parse_is_one_diagnostic_and_no_rows() {
     }
 }
 
-/// One result without its `status` is not skipped on its own: the whole report is
-/// unreadable, the well-formed results beside it included.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// JSON whose top level is not an object is no vitest report, whatever it holds; the last
+/// one is an array shaped like the report's fields in order.
 #[test]
-fn a_vitest_result_without_its_status_makes_the_whole_report_unreadable() {
-    let report = VITEST_JSON.replacen(r#""status": "todo","#, "", 1);
-    let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
+fn vitest_json_whose_top_level_is_not_an_object_is_one_diagnostic_and_no_rows() {
+    let report = "reports/run-1.json";
+    for bytes in ["null", r#""report""#, "[]", "[1790848800000, []]"] {
+        let tables = read_vitest_json(&context(report), bytes.as_bytes(), &[]);
 
-    assert_unreadable(&tables, "report.json", "vitest JSON");
+        assert_unreadable(&tables, report, "vitest JSON");
+    }
+}
+
+/// A result without its `title` or its `status` is skipped on its own, with one warning
+/// naming the file and the result's index; the results beside it and the other file's are
+/// kept. Vitest always writes both fields, so the report is one damaged after the run.
+#[test]
+fn a_vitest_result_without_its_title_or_status_is_skipped_alone_with_one_diagnostic() {
+    for field in ["title", "status"] {
+        let damaged = r#"{"ancestorTitles": [], "title": "keeps two decimals", "status": "failed",
+            "duration": 3.4, "failureMessages": ["AssertionError: expected 1 to be 1.01"]}"#
+            .replacen(&format!(r#""{field}": "#), r#""other": "#, 1);
+        let report = format!(
+            r#"{{"startTime": 1790848800000, "testResults": [
+                {{"name": "/work/shop/src/price.test.ts", "status": "failed", "message": "",
+                  "assertionResults": [
+                    {{"ancestorTitles": [], "title": "rounds half up", "status": "passed",
+                      "duration": 1.6, "failureMessages": []}},
+                    {damaged},
+                    {{"ancestorTitles": [], "title": "is parked", "status": "skipped",
+                      "failureMessages": []}}
+                  ]}},
+                {{"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+                  "assertionResults": [
+                    {{"ancestorTitles": [], "title": "adds", "status": "passed",
+                      "duration": 2, "failureMessages": []}},
+                    {{"ancestorTitles": [], "title": "empties", "status": "passed",
+                      "duration": 1, "failureMessages": []}}
+                  ]}}
+            ]}}"#
+        );
+        let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+        assert_eq!(
+            outcomes(&tables.runs),
+            vec![
+                ("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0)),
+                ("src/basket.test.ts", "empties", RunOutcome::Passed, Some(0)),
+                ("src/price.test.ts", "is parked", RunOutcome::Skipped, None),
+                (
+                    "src/price.test.ts",
+                    "rounds half up",
+                    RunOutcome::Passed,
+                    Some(0)
+                ),
+            ],
+            "{field}"
+        );
+        assert_eq!(
+            tables.diagnostics,
+            vec![warning(
+                "run_record_unreadable",
+                "reports/run-1.json",
+                &format!(
+                    "reports/run-1.json: result 1 of src/price.test.ts is not readable and is \
+                     not recorded: missing field `{field}`"
+                ),
+            )],
+            "{field}"
+        );
+    }
+}
+
+/// A file result without its `name` cannot be placed in the tree: its results are not
+/// recorded, with one warning naming the entry's index, and the other file's rows are kept.
+#[test]
+fn a_vitest_file_without_its_name_is_one_diagnostic_and_the_other_files_are_kept() {
+    let report = r#"{"startTime": 1790848800000, "testResults": [
+        {"status": "passed", "message": "",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "rounds half up", "status": "passed",
+            "duration": 1.6, "failureMessages": []}
+         ]},
+        {"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "adds", "status": "passed",
+            "duration": 2, "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 is not readable and its results are not \
+             recorded: missing field `name`",
+        )]
+    );
+}
+
+/// Vitest writes `assertionResults` for every file, empty when the file has no test. A file
+/// result without it, its key damaged after the run, cannot say which of its tests ran: it is
+/// not recorded, with one warning naming its index, and the other file's rows are kept.
+#[test]
+fn a_vitest_file_without_its_results_is_one_diagnostic_and_the_other_files_are_kept() {
+    let report = r#"{"startTime": 1790848800000, "testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed", "message": "",
+         "assertionResultz": [
+           {"ancestorTitles": [], "title": "rounds half up", "status": "passed",
+            "duration": 1.6, "failureMessages": []}
+         ]},
+        {"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "adds", "status": "passed",
+            "duration": 2, "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 is not readable and its results are not \
+             recorded: missing field `assertionResults`",
+        )]
+    );
+}
+
+/// A file result or a result written as an array has no `name`, `title` or `status`, even
+/// when its items are those fields in order: each is skipped with one warning, as the top
+/// level is, and the rest is kept.
+#[test]
+fn a_vitest_file_or_result_written_as_an_array_is_one_diagnostic_each() {
+    let report = r#"{"startTime": 1790848800000, "testResults": [
+        ["/work/shop/src/price.test.ts", "passed", "", []],
+        {"name": "/work/shop/src/basket.test.ts", "status": "passed", "message": "",
+         "assertionResults": [
+           [[], "empties", "passed"],
+           {"ancestorTitles": [], "title": "adds", "status": "passed",
+            "duration": 2, "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/basket.test.ts", "adds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            warning(
+                "run_record_unreadable",
+                "reports/run-1.json",
+                "reports/run-1.json: file result 0 is not readable and its results are not \
+                 recorded: invalid type: sequence, expected an object",
+            ),
+            warning(
+                "run_record_unreadable",
+                "reports/run-1.json",
+                "reports/run-1.json: result 0 of src/basket.test.ts is not readable and is \
+                 not recorded: invalid type: sequence, expected an object",
+            ),
+        ]
+    );
 }
 
 /// A report that leaves out what the reader can do without: no start time, a result with
@@ -321,7 +502,8 @@ fn a_vitest_result_without_its_status_makes_the_whole_report_unreadable() {
 #[test]
 fn a_vitest_result_with_only_its_title_and_status_is_still_a_row() {
     let report = r#"{"testResults": [
-        {"name": "src/price.test.ts", "assertionResults": [{"title": "rounds", "status": "passed"}]}
+        {"name": "src/price.test.ts", "status": "passed", "message": "",
+         "assertionResults": [{"title": "rounds", "status": "passed"}]}
     ]}"#;
     let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
 
@@ -392,14 +574,18 @@ fn vitest_retries_are_counted_from_the_messages_of_the_failed_attempts() {
     );
 }
 
+/// Vitest writes `duration` in milliseconds, a float, or leaves it out or `null` when a test
+/// has none. A number reads as whole milliseconds, rounded; a negative one is no duration and
+/// one diagnostic naming the value; no `duration` is no duration and no diagnostic.
 #[test]
-fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zero() {
+fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_is_a_diagnostic() {
     let results = [
         vitest_result("a", "passed", "2.5", &[]),
         vitest_result("b", "passed", "2.49", &[]),
         vitest_result("c", "passed", "-3", &[]),
         vitest_result("d", "passed", "0", &[]),
         vitest_result("e", "passed", "null", &[]),
+        r#"{"title": "f", "status": "passed"}"#.to_owned(),
     ]
     .join(",");
     let tables = read_vitest_json(
@@ -418,10 +604,50 @@ fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zer
         vec![
             ("a", Some(3), Some(STARTED)),
             ("b", Some(2), Some(STARTED)),
-            ("c", Some(0), Some(STARTED)),
+            ("c", None, Some(STARTED)),
             ("d", Some(0), Some(STARTED)),
             ("e", None, Some(STARTED)),
+            ("f", None, Some(STARTED)),
         ]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_time_unreadable",
+            "report.json",
+            "report.json: test \"c\" in src/price.test.ts has duration -3, which is not a \
+             duration in milliseconds; its row is kept with no duration",
+        )]
+    );
+}
+
+/// The report's `startTime` is the start of every row. A negative one names no instant vitest
+/// could have started at: the rows are kept with no start and the report has one diagnostic.
+#[test]
+fn a_negative_vitest_start_time_is_one_diagnostic_and_the_rows_have_no_start() {
+    let report = r#"{"startTime": -5, "testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "failed", "message": "hook threw",
+         "assertionResults": [
+            {"title": "a", "status": "passed", "duration": 1},
+            {"title": "b", "status": "passed", "duration": 1}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("report.json"), report.as_bytes(), &[]);
+
+    let starts: Vec<(&str, Option<u64>)> = tables
+        .runs
+        .iter()
+        .map(|run| (run.title.as_str(), run.started_at_ms))
+        .collect();
+    assert_eq!(starts, vec![("", None), ("a", None), ("b", None)]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_time_unreadable",
+            "report.json",
+            "report.json: the report's startTime -5 is not a time in milliseconds since the Unix \
+             epoch; its rows are kept with no start",
+        )]
     );
 }
 
@@ -431,12 +657,14 @@ fn vitest_milliseconds_are_rounded_to_whole_ones_and_a_negative_one_reads_as_zer
 #[test]
 fn a_vitest_file_outside_the_root_is_a_diagnostic_and_its_results_are_not_recorded() {
     let passed = r#"{"title": "rounds", "status": "passed"}"#;
+    let file = r#""status": "passed", "message": """#;
     let report = format!(
         r#"{{"testResults": [
-            {{"name": "src/relative.test.ts", "assertionResults": [{passed}]}},
-            {{"name": "/work/shop/src/inside.test.ts", "assertionResults": [{passed}]}},
-            {{"name": "/work/shop-old/src/sibling.test.ts", "assertionResults": [{passed}, {passed}]}},
-            {{"name": "/elsewhere/src/far.test.ts", "assertionResults": []}}
+            {{"name": "src/relative.test.ts", {file}, "assertionResults": [{passed}]}},
+            {{"name": "/work/shop/src/inside.test.ts", {file}, "assertionResults": [{passed}]}},
+            {{"name": "/work/shop-old/src/sibling.test.ts", {file},
+              "assertionResults": [{passed}, {passed}]}},
+            {{"name": "/elsewhere/src/far.test.ts", {file}, "assertionResults": []}}
         ]}}"#
     );
     // The root as a user may write it, with its trailing slash.
@@ -556,6 +784,181 @@ fn a_vitest_file_that_failed_outside_its_tests_gets_a_file_level_row() {
                 Some(0),
             ),
         ]
+    );
+}
+
+/// Vitest marks a file `passed` or `failed`, nothing else. A file status it never writes,
+/// damaged after the run, cannot say whether the file failed outside its tests: one warning
+/// names the file result, and its results are kept as written, with no file-level row.
+#[test]
+fn a_vitest_file_status_neither_passed_nor_failed_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "status": "Failed", "message": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has the status \"Failed\", \
+             neither `passed` nor `failed`: it gets no file-level row, and its results are \
+             recorded as written",
+        )]
+    );
+}
+
+/// The status is the report's text, not Spirolo's: the warning quotes it with its escapes,
+/// so a status that holds a line break stays on the warning's one line.
+#[test]
+fn a_vitest_file_status_is_quoted_in_its_diagnostic() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed\n", "message": "",
+         "assertionResults": []}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/price.test.ts) has the status \"passed\\n\", \
+             neither `passed` nor `failed`: it gets no file-level row, and its results are \
+             recorded as written",
+        )]
+    );
+}
+
+/// Vitest writes a `status` on every file result. One without it, its key damaged after the
+/// run, cannot say whether the file failed outside its tests: one warning names the file
+/// result, and its results are kept as written, with no file-level row.
+#[test]
+fn a_vitest_file_without_its_status_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "statuz": "failed", "message": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `status`: it gets no \
+             file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// Vitest writes a `message` on every file result, empty unless the file itself failed. A
+/// failed file without it, its key damaged after the run, cannot say whether it failed
+/// outside its tests: one warning names the file result, and its results are kept as written,
+/// with no file-level row.
+#[test]
+fn a_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/hook.test.ts", "status": "failed", "messagz": "seed failed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "reads the seeded rows", "status": "skipped",
+            "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![(
+            "src/hook.test.ts",
+            "reads the seeded rows",
+            RunOutcome::Skipped,
+            None
+        )]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/hook.test.ts) has no `message`: it gets \
+             no file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// A passed file without its `message` did not fail, yet it is not the shape vitest writes:
+/// the warning says what the reader does, and claims nothing about the file.
+#[test]
+fn a_passed_vitest_file_without_its_message_is_one_diagnostic_and_its_results_are_kept() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/price.test.ts", "status": "passed",
+         "assertionResults": [
+           {"ancestorTitles": [], "title": "rounds", "status": "passed", "failureMessages": []}
+         ]}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![("src/price.test.ts", "rounds", RunOutcome::Passed, Some(0))]
+    );
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/price.test.ts) has no `message`: it gets no \
+             file-level row, and its results are recorded as written",
+        )]
+    );
+}
+
+/// A file result with an unknown status and no message is one bad record: one warning
+/// names both.
+#[test]
+fn a_vitest_file_with_an_unknown_status_and_no_message_is_one_diagnostic() {
+    let report = r#"{"testResults": [
+        {"name": "/work/shop/src/load.test.ts", "status": "Failed", "assertionResults": []}
+    ]}"#;
+    let tables = read_vitest_json(&context("reports/run-1.json"), report.as_bytes(), &[]);
+
+    assert_eq!(tables.runs, vec![]);
+    assert_eq!(
+        tables.diagnostics,
+        vec![warning(
+            "run_record_unreadable",
+            "reports/run-1.json",
+            "reports/run-1.json: file result 0 (src/load.test.ts) has the status \"Failed\", \
+             neither `passed` nor `failed`, and has no `message`: it gets no file-level row, \
+             and its results are recorded as written",
+        )]
     );
 }
 
@@ -886,13 +1289,19 @@ fn junit_retry_children_read_as_passed_on_retry_unless_the_case_still_failed() {
 /// The start of the run a report gives when its one suite is stamped `timestamp`, and the
 /// duration of its one case when the case's `time` is `time`.
 fn junit_start_and_duration(timestamp: &str, time: &str) -> (Option<u64>, Option<u64>) {
+    let tables = junit_report(timestamp, time);
+    (tables.runs[0].started_at_ms, tables.runs[0].duration_ms)
+}
+
+/// What the reader gives for a report whose one suite is stamped `timestamp` and whose one
+/// case takes `time`.
+fn junit_report(timestamp: &str, time: &str) -> RunTables {
     let report = format!(
         r#"<testsuite name="src/price.test.ts" timestamp="{timestamp}" tests="1">
   <testcase classname="src/price.test.ts" name="rounds" time="{time}"/>
 </testsuite>"#
     );
-    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
-    (tables.runs[0].started_at_ms, tables.runs[0].duration_ms)
+    read_junit_xml(&context("report.xml"), report.as_bytes(), &[])
 }
 
 #[test]
@@ -902,17 +1311,20 @@ fn a_junit_suite_timestamp_in_utc_reads_as_milliseconds_since_the_unix_epoch() {
         ("1970-01-01T00:00:00.007Z", 7),
         ("2000-01-31T12:30:45Z", 949_321_845_000),
         ("2001-12-31T01:02:03.5Z", 1_009_760_523_500),
+        ("2000-02-29T00:00:00Z", 951_782_400_000),
         ("2024-02-29T23:59:59.999Z", 1_709_251_199_999),
         ("2024-03-01T00:00:00.0004Z", 1_709_251_200_000),
         ("2026-10-01T10:00:00.25Z", STARTED + 250),
+        ("292278994-08-18T00:00:00Z", 9_223_372_036_915_200_000),
     ];
     for (stamp, ms) in stamps {
         assert_eq!(junit_start_and_duration(stamp, "0").0, Some(ms), "{stamp}");
     }
 }
 
-/// A timestamp with no `Z` names no zone, and one that is not a date and a time names no
-/// instant: the rows are kept with no start.
+/// A timestamp with no `Z` names no zone, one that is not a date and a time names no
+/// instant, and one before the Unix epoch or too far after it has no whole milliseconds
+/// since it: the rows are kept with no start.
 #[test]
 fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_start() {
     let stamps = [
@@ -924,26 +1336,61 @@ fn a_junit_suite_timestamp_the_reader_cannot_place_leaves_the_rows_without_a_sta
         "2026-10-01T10:00:00.12xZ",
         "yesterdayZ",
         "1969-12-31T23:59:59Z",
+        "584556020-01-01T00:00:00Z",
+        "9223372036854775807-12-31T23:59:59Z",
         "",
     ];
     for stamp in stamps {
-        assert_eq!(junit_start_and_duration(stamp, "0").0, None, "{stamp:?}");
+        let tables = junit_report(stamp, "0");
+        assert_eq!(tables.runs[0].started_at_ms, None, "{stamp:?}");
+        assert_eq!(tables.diagnostics, vec![], "{stamp:?}");
     }
 }
 
-/// A negative or non-finite `time` (`NaN` and `inf` parse as numbers) reads as a duration
-/// of zero, not as no duration; only a `time` that parses as no number reads as none.
-/// Current behaviour, pinned so a change is a decision and not an endorsement; see #27.
+/// A timestamp in the shape the reader places, `YYYY-MM-DDTHH:MM:SSZ`, whose date or time of
+/// day does not exist: a month outside 1 to 12, a day past the month's length, an hour over
+/// 23, a minute or a second over 59. It is not read as a start, and is one diagnostic.
 #[test]
-fn junit_seconds_read_as_whole_milliseconds_a_negative_or_non_finite_time_as_zero_a_word_as_none() {
+fn a_junit_suite_timestamp_that_does_not_exist_is_one_diagnostic_and_no_start() {
+    let stamps = [
+        "2026-13-01T00:00:00Z",
+        "2026-00-01T00:00:00Z",
+        "2026-02-30T00:00:00Z",
+        "2025-02-29T00:00:00Z",
+        "2100-02-29T00:00:00Z",
+        "2026-04-31T00:00:00Z",
+        "2026-10-00T00:00:00Z",
+        "2026-10-01T24:00:00Z",
+        "2026-10-01T10:60:00Z",
+        "2026-10-01T10:00:60Z",
+    ];
+    for stamp in stamps {
+        let tables = junit_report(stamp, "0");
+        assert_eq!(tables.runs[0].started_at_ms, None, "{stamp}");
+        assert_eq!(
+            tables.diagnostics,
+            vec![warning(
+                "run_time_unreadable",
+                "report.xml",
+                &format!(
+                    "report.xml: suite \"src/price.test.ts\" has timestamp {stamp:?}, which is \
+                     not a date and time that exist; it is not read as the run's start"
+                ),
+            )],
+        );
+    }
+}
+
+/// `time` is in seconds: Surefire's schema types it `xs:float`, and vitest (2.1.9 and 4)
+/// writes it as a plain decimal. It reads as whole milliseconds, rounded.
+#[test]
+fn junit_seconds_read_as_whole_milliseconds() {
     let times = [
         ("0.0026", Some(3)),
         ("0.0024", Some(2)),
         ("1.5", Some(1500)),
-        ("-1", Some(0)),
-        ("NaN", Some(0)),
-        ("inf", Some(0)),
-        ("fast", None),
+        ("1.2E1", Some(12_000)),
+        ("0", Some(0)),
     ];
     for (time, ms) in times {
         assert_eq!(
@@ -952,6 +1399,62 @@ fn junit_seconds_read_as_whole_milliseconds_a_negative_or_non_finite_time_as_zer
             "{time}"
         );
     }
+}
+
+/// A `time` that is not a number, or is `NaN`, an infinity or negative, is no duration: each
+/// such row is kept with none and is one diagnostic naming the value as written. Vitest
+/// writes an infinite duration as `∞`. A case with no `time` has no duration and no
+/// diagnostic.
+#[test]
+fn a_junit_time_that_is_not_a_duration_is_one_diagnostic_per_row_and_no_duration() {
+    let report = r#"<testsuite name="src/price.test.ts" timestamp="2026-10-01T10:00:00Z">
+  <testcase classname="src/price.test.ts" name="a" time="NaN"/>
+  <testcase classname="src/price.test.ts" name="b" time="inf"/>
+  <testcase classname="src/price.test.ts" name="c" time="-1"/>
+  <testcase classname="src/price.test.ts" name="d" time="fast"/>
+  <testcase classname="src/price.test.ts" name="e" time="∞"/>
+  <testcase classname="src/price.test.ts" name="f"/>
+  <testcase classname="src/price.test.ts" name="g" time="0.002"/>
+</testsuite>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let durations: Vec<(&str, Option<u64>)> = tables
+        .runs
+        .iter()
+        .map(|run| (run.title.as_str(), run.duration_ms))
+        .collect();
+    assert_eq!(
+        durations,
+        vec![
+            ("a", None),
+            ("b", None),
+            ("c", None),
+            ("d", None),
+            ("e", None),
+            ("f", None),
+            ("g", Some(2)),
+        ]
+    );
+    let unreadable = |name: &str, time: &str| {
+        warning(
+            "run_time_unreadable",
+            "report.xml",
+            &format!(
+                "report.xml: test {name:?} in src/price.test.ts has time {time:?}, which is not \
+                 a duration in seconds; its row is kept with no duration"
+            ),
+        )
+    };
+    assert_eq!(
+        tables.diagnostics,
+        vec![
+            unreadable("a", "NaN"),
+            unreadable("b", "inf"),
+            unreadable("c", "-1"),
+            unreadable("d", "fast"),
+            unreadable("e", "∞"),
+        ]
+    );
 }
 
 /// Vitest (2.1.9 and 4 alike) records a failure outside the tests as a failed testcase
@@ -1097,6 +1600,151 @@ fn a_failed_junit_case_named_after_its_file_in_a_suite_named_otherwise_is_a_test
     );
 }
 
+/// Vitest's `junit` reporter (2.1.9 and 4.1.12 write the same shape) when a `beforeAll`
+/// inside `describe("seeded")` throws: the tests it stopped are `skipped`, and one failed
+/// case named with the describe's own title follows them.
+const DESCRIBE_HOOK_JUNIT: &str = r#"<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="5" failures="1" errors="0" time="0.005">
+    <testsuite name="src/hook.test.ts" timestamp="2026-10-01T10:00:00.000Z" hostname="builder" tests="5" failures="1" errors="0" skipped="3" time="0.005">
+        <testcase classname="src/hook.test.ts" name="seeded &gt; reads the rows" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="src/hook.test.ts" name="seeded &gt; counts the rows" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="src/hook.test.ts" name="steady &gt; adds" time="0.001">
+        </testcase>
+        <testcase classname="src/hook.test.ts" name="steady &gt; is parked" time="0">
+            <skipped/>
+        </testcase>
+        <testcase classname="src/hook.test.ts" name="seeded" time="0.003">
+            <failure message="seed failed" type="Error">
+Error: seed failed
+ ❯ src/hook.test.ts:5:11
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>
+"#;
+
+/// The tests a describe's `beforeAll` stopped read as failed; its sibling describe keeps
+/// its outcomes, and the test skipped on purpose stays skipped.
+#[test]
+fn junit_tests_a_describe_hook_stopped_read_as_failed_and_a_parked_one_stays_skipped() {
+    let tables = read_junit_xml(&context("report.xml"), DESCRIBE_HOOK_JUNIT.as_bytes(), &[]);
+
+    let file = "src/hook.test.ts";
+    assert_eq!(tables.diagnostics, vec![]);
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![
+            (file, "seeded", RunOutcome::Failed, Some(0)),
+            (file, "seeded > counts the rows", RunOutcome::Failed, None),
+            (file, "seeded > reads the rows", RunOutcome::Failed, None),
+            (file, "steady > adds", RunOutcome::Passed, Some(0)),
+            (file, "steady > is parked", RunOutcome::Skipped, None),
+        ]
+    );
+}
+
+/// Vitest writes the same failed case for a describe whose `afterAll` threw, after its tests
+/// ran: a test under it that ran, even in a nested describe, shows the hook stopped none, so
+/// its parked test stays skipped.
+#[test]
+fn a_junit_describe_hook_that_failed_after_its_tests_ran_leaves_its_parked_test_skipped() {
+    let report = r#"<testsuite name="src/hook.test.ts" tests="3" failures="1" skipped="1">
+  <testcase classname="src/hook.test.ts" name="teardown &gt; on exit &gt; closes" time="0.001">
+  </testcase>
+  <testcase classname="src/hook.test.ts" name="teardown &gt; is parked" time="0">
+    <skipped/>
+  </testcase>
+  <testcase classname="src/hook.test.ts" name="teardown" time="0.001">
+    <failure message="teardown failed" type="Error"/>
+  </testcase>
+</testsuite>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let file = "src/hook.test.ts";
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![
+            (file, "teardown", RunOutcome::Failed, Some(0)),
+            (file, "teardown > is parked", RunOutcome::Skipped, None),
+            (
+                file,
+                "teardown > on exit > closes",
+                RunOutcome::Passed,
+                Some(0)
+            ),
+        ]
+    );
+}
+
+/// The failed case of a nested describe carries its own title, not its path: the tests
+/// under the describe path that ends in it read as failed, and the outer describe's test
+/// that ran keeps its outcome.
+#[test]
+fn junit_tests_a_nested_describe_hook_stopped_read_as_failed() {
+    let report = r#"<testsuite name="src/hook.test.ts" tests="3" failures="1" skipped="1">
+  <testcase classname="src/hook.test.ts" name="cart &gt; adds" time="0.001">
+  </testcase>
+  <testcase classname="src/hook.test.ts" name="cart &gt; seeded &gt; totals" time="0">
+    <skipped/>
+  </testcase>
+  <testcase classname="src/hook.test.ts" name="seeded" time="0.003">
+    <failure message="seed failed" type="Error"/>
+  </testcase>
+</testsuite>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let file = "src/hook.test.ts";
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![
+            (file, "cart > adds", RunOutcome::Passed, Some(0)),
+            (file, "cart > seeded > totals", RunOutcome::Failed, None),
+            (file, "seeded", RunOutcome::Failed, Some(0)),
+        ]
+    );
+}
+
+/// An outer describe's `beforeAll` stops the tests of its nested describes too, and its
+/// failed case marks only its own file: a parked describe with the same title in another
+/// file stays skipped.
+#[test]
+fn junit_tests_under_a_stopped_describe_read_as_failed_in_its_file_only() {
+    let report = r#"<testsuites name="vitest tests" tests="4" failures="1" errors="0">
+  <testsuite name="src/basket.test.ts" tests="1" failures="0" errors="0" skipped="1">
+    <testcase classname="src/basket.test.ts" name="basket &gt; is parked" time="0">
+      <skipped/>
+    </testcase>
+  </testsuite>
+  <testsuite name="src/cart.test.ts" tests="3" failures="1" errors="0" skipped="2">
+    <testcase classname="src/cart.test.ts" name="basket &gt; totals" time="0">
+      <skipped/>
+    </testcase>
+    <testcase classname="src/cart.test.ts" name="basket &gt; empty &gt; lists" time="0">
+      <skipped/>
+    </testcase>
+    <testcase classname="src/cart.test.ts" name="basket" time="0.003">
+      <failure message="seed failed" type="Error"/>
+    </testcase>
+  </testsuite>
+</testsuites>"#;
+    let tables = read_junit_xml(&context("report.xml"), report.as_bytes(), &[]);
+
+    let (basket, cart) = ("src/basket.test.ts", "src/cart.test.ts");
+    assert_eq!(
+        outcomes(&tables.runs),
+        vec![
+            (basket, "basket > is parked", RunOutcome::Skipped, None),
+            (cart, "basket", RunOutcome::Failed, Some(0)),
+            (cart, "basket > empty > lists", RunOutcome::Failed, None),
+            (cart, "basket > totals", RunOutcome::Failed, None),
+        ]
+    );
+}
+
 #[test]
 fn a_junit_row_joins_the_test_with_its_file_and_title_path_and_an_unmatched_row_is_kept() {
     let tables = read_junit_xml(&context("report.xml"), VITEST_JUNIT.as_bytes(), &model());
@@ -1112,4 +1760,63 @@ fn a_junit_row_joins_the_test_with_its_file_and_title_path_and_an_unmatched_row_
             ("sits at the top level", Some(&price_case_at(50))),
         ]
     );
+}
+
+// ------------------------------------------------------------ damaged copies
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    /// A copy of a valid vitest JSON report, cut short or with one byte replaced, reads
+    /// without panicking, and yields fewer rows only with a diagnostic the intact report does
+    /// not give. That diagnostic is `run_report_unreadable` only when the copy is not a JSON
+    /// object with a `testResults` array: below that, a record that does not fit is skipped
+    /// alone.
+    #[test]
+    fn a_damaged_vitest_report_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::copies(&[VITEST_JSON, FILE_LEVEL_JSON])
+    ) {
+        let context = context("report.json");
+        let intact = read_vitest_json(&context, copy.intact.as_bytes(), &[]);
+        let damaged = read_vitest_json(&context, &copy.bytes, &[]);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            damaged.runs.len() >= intact.runs.len() || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            intact.runs.len() - damaged.runs.len(),
+            intact.runs.len()
+        );
+        let document = serde_json::from_slice::<serde_json::Value>(&copy.bytes).is_ok_and(
+            |report| report.get("testResults").is_some_and(serde_json::Value::is_array),
+        );
+        prop_assert!(
+            !document || new.iter().all(|diagnostic| diagnostic.code != "run_report_unreadable"),
+            "a JSON object with a testResults array read as unreadable: {new:?}"
+        );
+    }
+
+    /// A copy of a valid `JUnit` report, cut short or with one byte replaced, reads without
+    /// panicking, and yields fewer rows only with a diagnostic the intact report does not
+    /// give. That diagnostic is `run_report_unreadable` only when the copy is not
+    /// well-formed XML: below that, a test case that cannot be placed is skipped alone.
+    #[test]
+    fn a_damaged_junit_report_loses_rows_only_with_a_diagnostic_that_says_so(
+        copy in damage::copies(&[VITEST_JUNIT, FILE_LEVEL_JUNIT, DESCRIBE_HOOK_JUNIT])
+    ) {
+        let context = context("report.xml");
+        let intact = read_junit_xml(&context, copy.intact.as_bytes(), &[]);
+        let damaged = read_junit_xml(&context, &copy.bytes, &[]);
+        let new = damage::new_diagnostics(&intact.diagnostics, &damaged.diagnostics);
+        prop_assert!(
+            damaged.runs.len() >= intact.runs.len() || !new.is_empty(),
+            "{} rows of {} lost with no diagnostic",
+            intact.runs.len() - damaged.runs.len(),
+            intact.runs.len()
+        );
+        let document = roxmltree::Document::parse(&String::from_utf8_lossy(&copy.bytes)).is_ok();
+        prop_assert!(
+            !document || new.iter().all(|diagnostic| diagnostic.code != "run_report_unreadable"),
+            "well-formed XML read as unreadable: {new:?}"
+        );
+    }
 }

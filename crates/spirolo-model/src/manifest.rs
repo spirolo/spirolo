@@ -10,7 +10,7 @@ use crate::{Diagnostic, GateTool, Severity};
 
 /// One `package.json` the walk found.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Manifest {
+pub(crate) struct Manifest {
     /// Repo-relative, slash-separated directory the manifest sits in; `""` at the root.
     pub dir: String,
     /// The `name` field, when the manifest declares one.
@@ -33,7 +33,7 @@ pub struct Manifest {
 /// Read one manifest. A file that is not valid JSON is a `manifest_invalid` diagnostic
 /// and no manifest: the package cannot be named, so nothing aliases to it, but the
 /// directory is still not silently guessed to be a package.
-pub fn read(path: &str, source: &str) -> Result<Manifest, Diagnostic> {
+pub(crate) fn read(path: &str, source: &str) -> Result<Manifest, Diagnostic> {
     match serde_json::from_str::<serde_json::Value>(source) {
         Ok(value) => Ok(Manifest {
             dir: path

@@ -47,6 +47,10 @@ is `null` before one) and sends `spirolo/checked` after every pass:
   formula_version, provisional, lean_true, proven, parts, facts, hotspots}`.
 - `spirolo/tree` and `spirolo/file`: tree and active-file details; the File view reads `spirolo/file`.
 
+A pass that fails, on a config it cannot read or on an internal error (whose message goes to the
+server's stderr), shows a message and sends `spirolo/checked` with `findings: -1`; the last good
+pass's diagnostics stay, and the next save runs a pass again.
+
 Editor severity is capped by each rule's measured status: only a proven rule shows as Warning or
 Error. An `info` row of a rule the default view shows (proven or advisory) is Information; an
 `info` row of a rule shown only under `spirolo lsp --all` (experimental, FAIL, DROPPED) is a Hint.
