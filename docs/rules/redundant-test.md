@@ -6,8 +6,9 @@ Groups tests that kill the same nonempty set of mutants in an existing mutation 
 
 The rule reads per-test `killedBy` data from Stryker reports. Reports with truncated
 results from bail, or without per-test data, produce an undecided result. A group
-that kills only emptied-block mutants is also undecided. Without a mutation report,
-the rule has no evidence to report.
+that kills only emptied-block mutants is also undecided. A test id in `killedBy` that
+no definition in the report's `testFiles` carries is left out of the groups, and one
+diagnostic names such ids. Without a mutation report, the rule has no evidence to report.
 
 The explanation distinguishes matching normalized bodies from differing bodies.
 It is more cautious when bodies differ or a report test cannot be joined to a

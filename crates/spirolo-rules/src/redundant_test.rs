@@ -73,7 +73,9 @@ impl Rule for RedundantTest {
 
 impl RedundantTest {
     /// Group the tests of one usable report by their kill set and push a finding for every
-    /// group of two or more with a non-empty kill set.
+    /// group of two or more with a non-empty kill set. Only a test the report defines joins
+    /// a group: a `killed_by` id with no definition names nothing a finding could show, and
+    /// the reader's `mutation_test_undefined` diagnostic says so.
     fn group_report(
         &self,
         model: &Model,
@@ -82,37 +84,42 @@ impl RedundantTest {
         propose: bool,
         findings: &mut Vec<Finding>,
     ) {
-        // Each test's kill set: the sorted mutant ids it killed, within this report.
-        let mut kill_sets: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let defined = defined_tests(model, &report.path);
+
+        // Each defined test's kill set: the sorted mutant ids it killed, within this report.
+        let mut kill_sets: BTreeMap<&str, (&MutationTest, Vec<&str>)> = BTreeMap::new();
         for mutant in &report_mutants(model, &report.path) {
             for killer in &mutant.killed_by {
-                kill_sets.entry(killer).or_default().push(&mutant.id);
+                if let Some(test) = defined.get(killer.as_str()) {
+                    let (_, killed) = kill_sets.entry(killer).or_insert((test, Vec::new()));
+                    killed.push(&mutant.id);
+                }
             }
         }
 
-        // Group test ids by their (non-empty) kill set. The key is the joined mutant ids, so
+        // Group tests by their (non-empty) kill set. The key is the joined mutant ids, so
         // two tests that killed exactly the same mutants land in one group.
-        let mut groups: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-        for (test_id, mutants) in &kill_sets {
+        let mut groups: BTreeMap<String, Vec<&MutationTest>> = BTreeMap::new();
+        for (test, mutants) in kill_sets.values() {
             if mutants.is_empty() {
                 continue;
             }
-            groups.entry(mutants.join(",")).or_default().push(test_id);
+            groups.entry(mutants.join(",")).or_default().push(test);
         }
 
         let mutants = report_mutants(model, &report.path);
-        for (key, test_ids) in groups {
-            if test_ids.len() < 2 {
+        for (key, members) in groups {
+            if members.len() < 2 {
                 continue;
             }
             let ids: Vec<&str> = key.split(',').collect();
             let killed = ids.len();
             let group = Group {
-                test_ids: &test_ids,
+                members,
                 killed,
                 equivalent: only_emptied_blocks(&mutants, &ids),
             };
-            findings.push(self.finding(model, report, &group, severity, propose));
+            findings.push(self.finding(model, report, group, severity, propose));
         }
     }
 
@@ -197,16 +204,12 @@ impl RedundantTest {
         &self,
         model: &Model,
         report: &MutationReport,
-        group: &Group,
+        group: Group,
         severity: Severity,
         propose: bool,
     ) -> Finding {
         let killed = group.killed;
-        let mut members: Vec<&MutationTest> = group
-            .test_ids
-            .iter()
-            .filter_map(|id| named_test(model, &report.path, id))
-            .collect();
+        let mut members = group.members;
         members.sort_by(|a, b| {
             location_of(a)
                 .cmp(&location_of(b))
@@ -284,8 +287,8 @@ fn only_emptied_blocks(mutants: &[&Mutants], ids: &[&str]) -> bool {
 
 /// One group of tests with an identical kill set, as the rule found it in a report.
 struct Group<'a> {
-    /// The report ids of the members.
-    test_ids: &'a [&'a str],
+    /// The members, two or more, as the report defines them.
+    members: Vec<&'a MutationTest>,
     /// How many mutants the members jointly kill.
     killed: usize,
     /// Whether every one of those mutants only empties a block, so the members are
@@ -377,13 +380,16 @@ fn report_mutants<'a>(model: &'a Model, report: &str) -> Vec<&'a Mutants> {
         .collect()
 }
 
-/// The `MutationTest` row for a test id in a report, or `None` when the report named no such
-/// test.
-fn named_test<'a>(model: &'a Model, report: &str, id: &str) -> Option<&'a MutationTest> {
-    model
-        .mutation_tests
-        .iter()
-        .find(|test| test.report == report && test.id == id)
+/// The tests one report defines, by their id in it. The first row of an id defined twice
+/// stands for it.
+fn defined_tests<'a>(model: &'a Model, report: &str) -> BTreeMap<&'a str, &'a MutationTest> {
+    let mut defined = BTreeMap::new();
+    for test in &model.mutation_tests {
+        if test.report == report {
+            defined.entry(test.id.as_str()).or_insert(test);
+        }
+    }
+    defined
 }
 
 /// A member's display location: the joined `TestCase`'s file and span when the test joined
