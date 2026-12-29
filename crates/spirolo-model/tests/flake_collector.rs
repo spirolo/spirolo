@@ -210,10 +210,17 @@ fn a_page_clock_install_or_fixed_time_is_a_clock_guard() {
 }
 
 #[test]
-fn a_runner_mock_of_the_file_system_is_a_guard_and_one_of_another_module_is_not() {
+fn a_runner_mock_of_the_file_system_or_crypto_is_a_guard_and_one_of_another_module_is_not() {
     assert_eq!(
         guards("mocks.test.ts"),
-        [(5, "vi.mock('node:fs')".to_owned(), vec![FlakeSource::Fs])]
+        [
+            (5, "vi.mock('node:fs')".to_owned(), vec![FlakeSource::Fs]),
+            (
+                14,
+                "vi.doMock('node:crypto')".to_owned(),
+                vec![FlakeSource::Crypto]
+            ),
+        ]
     );
 }
 
