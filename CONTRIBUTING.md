@@ -48,6 +48,11 @@ which is not a required check: the nextest suite and the doctests on macOS and W
 [`Cargo.toml`](Cargo.toml), read from that file, so a change to `rust-version` changes the
 version that job builds with).
 
+It also runs [`.github/workflows/vscode.yml`](.github/workflows/vscode.yml), which is not a
+required check either: it builds the binary and runs the extension's Electron suite in a real
+VS Code on Ubuntu. To run the suite locally, see
+[the extension's README](editors/vscode/README.md#tests).
+
 The structure baseline ([`scripts/public/structure-baseline.json`](scripts/public/structure-baseline.json))
 records, for each workspace crate, numbers that say how far it is from
 [the architecture](docs/architecture.md): filesystem call sites, files that use oxc, external
