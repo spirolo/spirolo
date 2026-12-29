@@ -773,10 +773,20 @@ pub fn render_check_agent(model: &Model, findings: &[Finding]) -> String {
 /// No version bump, since adding a key never bumps [`crate::SCHEMA_VERSION`]. Keys are
 /// sorted at every depth like the base document, so two runs over the same tree are
 /// byte-equal.
-pub fn to_check_json(model: &Model, findings: &[Finding]) -> String {
-    // Why neither can fail: the `# Panics` section of `crate::to_json`, which reads the same model.
-    #[allow(clippy::expect_used)]
-    let mut document = serde_json::to_value(model).expect("the model serializes infallibly");
+///
+/// With `findings_only`, the model's `diagnostics` and `gates` are the only tables in the
+/// document: `schema_version`, `findings` and those two are written as the whole document
+/// writes them, and every other table is absent. The version is the same, since what is there
+/// keeps its meaning and only a caller that asked for less gets less.
+pub fn to_check_json(model: &Model, findings: &[Finding], findings_only: bool) -> String {
+    let mut document = if findings_only {
+        json!({ "diagnostics": model.diagnostics, "gates": model.gates })
+    } else {
+        // Why neither this nor the object below can fail: the `# Panics` section of
+        // `crate::to_json`, which reads the same model.
+        #[allow(clippy::expect_used)]
+        serde_json::to_value(model).expect("the model serializes infallibly")
+    };
     #[allow(clippy::expect_used)]
     let object = document
         .as_object_mut()

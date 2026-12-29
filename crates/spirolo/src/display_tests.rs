@@ -24,7 +24,7 @@ fn machine_formats_differ_from_all_only_by_omitting_rows_hidden_by_default() {
         assert!(shown.iter().any(|finding| finding.rule == "orphan-test"));
         assert!(!shown.is_empty() && shown.len() < run.findings.len());
         let render = |format: &str, findings: &[spirolo_rules::Finding]| match format {
-            "json" => spirolo_report::to_check_json(&run.model, findings),
+            "json" => spirolo_report::to_check_json(&run.model, findings, false),
             "sarif" => spirolo_report::to_sarif(findings, super::VERSION),
             "markdown" => spirolo_report::render_check_markdown(&run.model, findings),
             "agent" => spirolo_report::render_check_agent(&run.model, findings),

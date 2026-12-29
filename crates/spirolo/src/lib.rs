@@ -217,6 +217,10 @@ struct ListArgs {
 
 /// The arguments `check`, `audit` and `gate` share: a root, a format, a config path and a
 /// single-rule filter.
+///
+/// Each bool is a switch of its own on the command line, not a state, so the
+/// `struct_excessive_bools` lint is allowed here.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args)]
 struct CheckArgs {
     /// Project root to read. Defaults to the current directory.
@@ -227,6 +231,10 @@ struct CheckArgs {
     /// Shorthand for `--format agent`.
     #[arg(long, conflicts_with = "format")]
     agent: bool,
+    /// With `--format json`, leave out the model's tables: only `schema_version`, `findings`,
+    /// `diagnostics` and `gates` are printed, each unchanged.
+    #[arg(long)]
+    findings_only: bool,
     /// Read this config file instead of `.spirolorc.jsonc` in the root.
     #[arg(long)]
     config: Option<PathBuf>,
@@ -537,6 +545,15 @@ fn render_check(
     family: Option<Family>,
     propose: bool,
 ) -> Result<(String, u8), String> {
+    let format = if args.agent {
+        Format::Agent
+    } else {
+        args.format
+    };
+    if args.findings_only && format != Format::Json {
+        return Err("--findings-only needs --format json".to_owned());
+    }
+
     let run = try_build_run(
         args.path.as_deref(),
         args.config.as_deref(),
@@ -547,12 +564,6 @@ fn render_check(
     )?;
 
     let baseline = baseline::load(&run.root)?;
-
-    let format = if args.agent {
-        Format::Agent
-    } else {
-        args.format
-    };
 
     // Against a baseline, `check` renders only what rose; without one, it renders every
     // finding, as before.
@@ -575,7 +586,9 @@ fn render_check(
                         not_applied: &run.not_applied,
                     },
                 ),
-                Format::Json => spirolo_report::to_check_json(&run.model, &diff.surfaced),
+                Format::Json => {
+                    spirolo_report::to_check_json(&run.model, &diff.surfaced, args.findings_only)
+                }
                 Format::Sarif => spirolo_report::to_sarif(&diff.surfaced, VERSION),
                 Format::Agent => spirolo_report::render_check_agent(&run.model, &diff.surfaced),
                 Format::Markdown => {
@@ -605,7 +618,9 @@ fn render_check(
                     not_applied: &run.not_applied,
                 },
             ),
-            Format::Json => spirolo_report::to_check_json(&run.model, &findings),
+            Format::Json => {
+                spirolo_report::to_check_json(&run.model, &findings, args.findings_only)
+            }
             Format::Sarif => spirolo_report::to_sarif(&findings, VERSION),
             Format::Agent => spirolo_report::render_check_agent(&run.model, &findings),
             Format::Markdown => spirolo_report::render_check_markdown(&run.model, &findings),
