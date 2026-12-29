@@ -196,3 +196,66 @@ fn the_markdown_view_keeps_a_hostile_path_and_reason_inside_their_cells() {
         "{report}"
     );
 }
+
+/// A model that read one file and holds one diagnostic for each `(code, path)`, none of them
+/// about a file with a `Module` row.
+fn without_rows(unread: &[(&str, &str)]) -> Model {
+    let diagnostics: Vec<serde_json::Value> = unread
+        .iter()
+        .map(|(code, path)| {
+            serde_json::json!({
+                "code": code, "file": path, "severity": "error", "message": "why", "span": null,
+            })
+        })
+        .collect();
+    let mut model = model(serde_json::Value::Array(diagnostics));
+    model.modules[0].parse_status = spirolo_model::ParseStatus::Parsed;
+    model
+}
+
+/// The line of the markdown summary that counts what was not read, and the one that counts
+/// what its table leaves out, when there is one.
+fn counts(model: &Model) -> (String, Option<String>) {
+    let report = spirolo_report::render_check_markdown(model, &[]);
+    let find = |wanted: &str| report.lines().find(|line| line.contains(wanted));
+    (
+        find("could not be read:").unwrap().to_owned(),
+        find("more")
+            .filter(|line| line.starts_with("and "))
+            .map(str::to_owned),
+    )
+}
+
+#[test]
+fn directories_are_counted_in_the_plural_and_never_as_files() {
+    let directory = "unreadable_directory";
+    let model = without_rows(&[(directory, "a"), (directory, "b")]);
+    assert_eq!(
+        counts(&model),
+        (
+            "2 directories could not be read: nothing in them was checked.".to_owned(),
+            None
+        )
+    );
+}
+
+#[test]
+fn the_rest_is_called_files_only_when_it_holds_no_directory() {
+    let file = "manifest_invalid";
+    let rest = |unread: &[(&str, &str)]| counts(&without_rows(unread)).1;
+    assert_eq!(
+        rest(&[(file, "a"), (file, "b"), (file, "c"), (file, "d")]).as_deref(),
+        Some("and 1 more file (spirolo list shows them)")
+    );
+    // The directory is among the three named, so the rest is files.
+    let first = ("unreadable_directory", "a");
+    assert_eq!(
+        rest(&[first, (file, "b"), (file, "c"), (file, "d"), (file, "e")]).as_deref(),
+        Some("and 2 more files (spirolo list shows them)")
+    );
+    let last = ("unreadable_directory", "d");
+    assert_eq!(
+        rest(&[(file, "a"), (file, "b"), (file, "c"), last]).as_deref(),
+        Some("and 1 more (spirolo list shows them)")
+    );
+}

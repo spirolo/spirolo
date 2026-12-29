@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
 
-use crate::Language;
+use crate::{Diagnostic, Language, Severity};
 
 /// Directories never walked, whatever `.gitignore` says.
 ///
@@ -33,9 +33,12 @@ pub(crate) const DATA_FILES: [&str; 4] = [
 /// entry as [`Language::Json`].
 ///
 /// Sorting happens here rather than after extraction so the parallel phase cannot make
-/// the output depend on thread scheduling. Unreadable directories are skipped silently:
-/// a walk error is not a fact about the project's tests.
-pub(crate) fn discover(root: &Path, respect_gitignore: bool) -> Vec<(PathBuf, Language)> {
+/// the output depend on thread scheduling. A directory that cannot be read hides its files,
+/// so it is one `unreadable_directory` diagnostic; an ignored or skipped one is never opened.
+pub(crate) fn discover(
+    root: &Path,
+    respect_gitignore: bool,
+) -> (Vec<(PathBuf, Language)>, Vec<Diagnostic>) {
     let mut builder = WalkBuilder::new(root);
     builder
         // Hidden files are walked: `.github/workflows` is a gate source.
@@ -56,9 +59,14 @@ pub(crate) fn discover(root: &Path, respect_gitignore: bool) -> Vec<(PathBuf, La
                 .is_some_and(|name| SKIPPED_DIRECTORIES.contains(&name))
         });
 
+    let mut unread = Vec::new();
     let mut files: Vec<(PathBuf, Language)> = builder
         .build()
-        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            entry
+                .map_err(|error| unread.push(unreadable_directory(root, &error)))
+                .ok()
+        })
         .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .filter_map(|entry| {
             let language = language_of(entry.path())?;
@@ -67,7 +75,31 @@ pub(crate) fn discover(root: &Path, respect_gitignore: bool) -> Vec<(PathBuf, La
         .collect();
 
     files.sort();
-    files
+    (files, unread)
+}
+
+/// The diagnostic for a directory the walk could not read. The walk gives an error a path
+/// except when a listing breaks off half way: that one is told of the root.
+fn unreadable_directory(root: &Path, error: &ignore::Error) -> Diagnostic {
+    let path = match error {
+        ignore::Error::WithPath { path, .. } => path.as_path(),
+        _ => root,
+    };
+    // The walk's own message repeats the absolute path; the system's error under it does not.
+    let mut reason: Option<&dyn std::error::Error> = error.io_error().map(|error| error as _);
+    while let Some(source) = reason.and_then(std::error::Error::source) {
+        reason = Some(source);
+    }
+    Diagnostic {
+        code: "unreadable_directory".to_owned(),
+        severity: Severity::Error,
+        file: Some(crate::escaped_relative(root, path)),
+        span: None,
+        message: reason.map_or_else(
+            || "the directory could not be read".to_owned(),
+            |reason| format!("the directory could not be read: {reason}"),
+        ),
+    }
 }
 
 /// Every GitHub Actions workflow file under `root`, sorted: a `.yml`/`.yaml` directly under

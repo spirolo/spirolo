@@ -78,7 +78,7 @@ when the parser gave one, the line, then a count of the rest.
   src/legacy/menu.js:14 Unexpected token
 ```
 
-The agent view prints one row per such file before its findings, in the shape
+The agent view prints one row per such file or directory before its findings, in the shape
 `spirolo list --agent` gives a diagnostic: `diagnostic`, severity, code, file, message.
 `--format json` carries the same facts in `diagnostics`.
 
@@ -100,9 +100,23 @@ by. The exit code does not change: a run where no file could be read still exits
 The SARIF and annotation formats do not carry the warning. A family command (`spirolo audit`)
 prints the warning and its own part of the score, without the count of files covered.
 
-Three things are not counted among these files: a configuration or data file that cannot be
-read (`package.json`, `jest.config.json`), a file whose path is not UTF-8, and the files inside
-a directory Spirolo cannot open.
+A configuration or data file is named and counted among these files when it cannot be read or
+parsed: a `package.json`, `jest.config.json`, `stryker.conf.json` or `stryker.config.json`, and
+a CI workflow Spirolo cannot read. One that was read is not in the total, so the total can be
+higher than the files the first line of the report counts.
+
+A file whose path is not UTF-8 is not read either. Every view names it with the bytes that are
+not UTF-8 escaped, `src/a\xe9.test.js`, and its code in JSON is `path_not_utf8`.
+
+A directory Spirolo cannot open is named once, with the code `unreadable_directory`. The files
+in it are not known, so it is counted apart, in the warning and in the grade:
+
+```
+Health A (93) on 38 of 40 files, 1 directory not read
+! 2 of 40 files and 1 directory could not be read: nothing in them was checked
+```
+
+An ignored directory, and one Spirolo never enters (`node_modules`), is not named.
 
 ## When module resolution cannot load
 

@@ -69,10 +69,9 @@ pub fn render_check_markdown(model: &Model, findings: &[Finding]) -> String {
     out
 }
 
-/// The files the run could not read, before anything the summary says about the others: why
-/// there is no grade when there is none, how many files of how many, then a table of the first
-/// ones with the line and the reason, then a count of the rest. Nothing when every file was
-/// read.
+/// The files and directories the run could not read, before anything the summary says about the others: why
+/// there is no grade when there is none, how many of how many, then a table of the first ones
+/// with the line and the reason, then a count of the rest. Nothing when everything was read.
 fn write_unread(out: &mut String, model: &Model) {
     let Some(unread) = crate::human::unread(model) else {
         return;
@@ -82,7 +81,7 @@ fn write_unread(out: &mut String, model: &Model) {
     }
     let _ = writeln!(out, "{}.\n", unread.count);
     out.push_str("| File | Reason |\n| --- | --- |\n");
-    for (module, why) in unread.named {
+    for (path, why) in unread.named {
         let line = why
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
@@ -92,7 +91,7 @@ fn write_unread(out: &mut String, model: &Model) {
         let _ = writeln!(
             out,
             "| {}{line} | {} |",
-            cell(&escape_controls(&module.path)),
+            cell(&escape_controls(path)),
             cell(&escape_controls(reason)),
         );
     }

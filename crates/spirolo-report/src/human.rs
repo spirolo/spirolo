@@ -4,12 +4,12 @@
 //! knows that the JSON does not is how long the run took.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::Duration;
 
 use serde::Serialize;
-use spirolo_model::{Diagnostic, Model, Module, ParseStatus, Severity, TestKind};
+use spirolo_model::{Diagnostic, Model, ParseStatus, Severity, TestKind};
 
 use crate::terminal::escape_controls;
 
@@ -234,12 +234,37 @@ fn format_elapsed(elapsed: Duration) -> String {
 /// How many files the unread-files warning, human or markdown, names before it counts the rest.
 const UNREAD_SHOWN: usize = 3;
 
-/// The files the run could not read at all ([`ParseStatus::Failed`]: not parsed, in a
-/// language Spirolo does not read, or never reaching the parser), in path order, each with
-/// the diagnostic that says why when the model has one: the file's first error, or without
-/// an error its first diagnostic. No rule saw anything in them, so a run that lists some has
-/// not checked the whole project.
-fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
+/// The codes that say a file was not read, for the files that have no `Module` row, whose
+/// diagnostic is all the model says of them: a data file (`package.json`, `jest.config.json`)
+/// that was opened and could not be parsed, a CI workflow that could not be read, and a file
+/// whose path is not UTF-8.
+const UNREAD_FILE_CODES: [&str; 5] = [
+    "manifest_invalid",
+    "parse_failed",
+    "nesting_too_deep",
+    "path_not_utf8",
+    "unreadable_file",
+];
+
+/// The code of a directory the run could not read: the files in it are not known.
+const UNREAD_DIRECTORY_CODE: &str = "unreadable_directory";
+
+/// One input the run could not read, a file or a directory: the path as the model spells it,
+/// and the diagnostic that says why when the model has one.
+type UnreadInput<'a> = (&'a str, Option<&'a Diagnostic>);
+
+/// Whether the input is a directory: it is counted apart, since what it holds is not known.
+fn is_directory((_, why): &UnreadInput<'_>) -> bool {
+    why.is_some_and(|diagnostic| diagnostic.code == UNREAD_DIRECTORY_CODE)
+}
+
+/// Everything the run could not read at all, in path order: every module the model holds as
+/// [`ParseStatus::Failed`] (not parsed, in a language Spirolo does not read, or never
+/// reaching the parser) with the file's first error, or without an error its first
+/// diagnostic; every file without a row that a diagnostic says was not read
+/// ([`UNREAD_FILE_CODES`]); and every directory ([`UNREAD_DIRECTORY_CODE`]). No rule saw
+/// anything in them, so a run that lists some has not checked the whole project.
+fn unread_inputs(model: &Model) -> Vec<UnreadInput<'_>> {
     let mut why: BTreeMap<&str, &Diagnostic> = BTreeMap::new();
     for diagnostic in &model.diagnostics {
         let Some(file) = diagnostic.file.as_deref() else {
@@ -252,15 +277,27 @@ fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
             why.insert(file, diagnostic);
         }
     }
-    model
+    let modules: BTreeSet<&str> = model.modules.iter().map(|m| m.path.as_str()).collect();
+    let mut unread: Vec<UnreadInput<'_>> = model
         .modules
         .iter()
         .filter(|module| module.parse_status == ParseStatus::Failed)
-        .map(|module| (module, why.get(module.path.as_str()).copied()))
-        .collect()
+        .map(|module| {
+            let path = module.path.as_str();
+            (path, why.get(path).copied())
+        })
+        .collect();
+    unread.extend(model.diagnostics.iter().filter_map(|diagnostic| {
+        let path = diagnostic.file.as_deref()?;
+        let input = (path, Some(diagnostic));
+        let file = UNREAD_FILE_CODES.contains(&diagnostic.code.as_str());
+        (is_directory(&input) || (file && !modules.contains(path))).then_some(input)
+    }));
+    unread.sort_by_key(|(path, _)| *path);
+    unread
 }
 
-/// What the human and markdown reports say about the files the run could not read, so that
+/// What the human and markdown reports say about what the run could not read, so that
 /// both say the same.
 pub(crate) struct Unread<'a> {
     /// Why the run has no health grade, or `None` when it has one: files were not read and
@@ -268,64 +305,97 @@ pub(crate) struct Unread<'a> {
     /// `__tests__` counts as a test file and holds none, and an unread test no runner config
     /// claims is not known as a test file.
     pub(crate) not_graded: Option<&'static str>,
-    /// How many files the grade covers: `3 of 5 files`.
+    /// What the grade covers: `3 of 5 files`, and the directories it leaves out.
     pub(crate) read: String,
-    /// The sentence that opens the warning: how many of how many files.
+    /// The sentence that opens the warning: how many of how many files, and how many
+    /// directories.
     pub(crate) count: String,
-    /// The first [`UNREAD_SHOWN`] of [`unread_files`].
-    pub(crate) named: Vec<(&'a Module, Option<&'a Diagnostic>)>,
-    /// The count of the files past the named ones, when there are some.
+    /// The first [`UNREAD_SHOWN`] of [`unread_inputs`].
+    pub(crate) named: Vec<UnreadInput<'a>>,
+    /// The count of the inputs past the named ones, when there are some.
     pub(crate) rest: Option<String>,
 }
 
-/// The [`Unread`] of a run, `None` when every file was read.
+/// The [`Unread`] of a run, `None` when everything was read.
 pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
-    let mut named = unread_files(model);
-    let unread = named.len();
-    if unread == 0 {
+    let mut named = unread_inputs(model);
+    if named.is_empty() {
         return None;
     }
-    let files = model.modules.len();
+    let directories = named.iter().filter(|input| is_directory(input)).count();
+    let unread = named.len() - directories;
+    let read = model
+        .modules
+        .iter()
+        .filter(|module| module.parse_status != ParseStatus::Failed)
+        .count();
+    // A file without a `Module` row joins the total only because it is one of the unread.
+    let files = read + unread;
+    let of_files = format!("{unread} of {files} files");
+    let of_directories = match directories {
+        1 => "1 directory".to_owned(),
+        count => format!("{count} directories"),
+    };
+    let (covers, what) = match (unread, directories) {
+        (_, 0) => (format!("{read} of {files} files"), of_files),
+        (0, _) => (
+            format!("{read} files, {of_directories} not read"),
+            of_directories,
+        ),
+        _ => (
+            format!("{read} of {files} files, {of_directories} not read"),
+            format!("{of_files} and {of_directories}"),
+        ),
+    };
+    let them = if (unread, directories) == (0, 1) {
+        "it"
+    } else {
+        "them"
+    };
     let read_a_test = model
         .test_cases
         .iter()
         .any(|case| case.kind == TestKind::Test);
-    named.truncate(UNREAD_SHOWN);
-    let more = unread - named.len();
-    let plural = if more == 1 { "file" } else { "files" };
+    let more = named.split_off(named.len().min(UNREAD_SHOWN));
+    let kind = match (more.len(), more.iter().any(is_directory)) {
+        (1, false) => " file",
+        (_, false) => " files",
+        (_, true) => "",
+    };
     Some(Unread {
         not_graded: (!read_a_test).then_some("no test found in the files that were read"),
-        read: format!("{} of {files} files", files - unread),
-        count: format!("{unread} of {files} files could not be read: nothing in them was checked"),
+        read: covers,
+        count: format!("{what} could not be read: nothing in {them} was checked"),
         named,
-        rest: (more > 0).then(|| format!("and {more} more {plural} (spirolo list shows them)")),
+        rest: (!more.is_empty())
+            .then(|| format!("and {} more{kind} (spirolo list shows them)", more.len())),
     })
 }
 
 /// The warnings a check-family human report prints under its health line, about input the run
-/// went without: the files it could not read, then a module resolution that could not load.
+/// went without: what it could not read, then a module resolution that could not load.
 pub(crate) fn write_input_warnings(out: &mut String, model: &Model) {
     write_unread_warning(out, model);
     write_resolution_warning(out, model);
 }
 
-/// The warning a check-family human report prints under its health line when some files
-/// could not be read: how many of how many, then the first [`UNREAD_SHOWN`] with the line and
+/// The warning a check-family human report prints under its health line when some files or
+/// directories could not be read: how many, then the first [`UNREAD_SHOWN`] with the line and
 /// the reason (the reason alone when it opens with the path), then a count of the rest.
-/// Nothing when every file was read.
+/// Nothing when everything was read.
 fn write_unread_warning(out: &mut String, model: &Model) {
     let Some(unread) = unread(model) else {
         return;
     };
     let _ = writeln!(out, "! {}", unread.count);
-    for (module, why) in &unread.named {
+    for (path, why) in &unread.named {
         let line = why
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
         // A reason that opens with the path (a file above the size limit, a file nested too
         // deep) already names the file: the row is the reason alone, not the path twice.
         match why {
-            Some(diagnostic) if diagnostic.message.starts_with(module.path.as_str()) => {
+            Some(diagnostic) if diagnostic.message.starts_with(path) => {
                 let _ = writeln!(
                     out,
                     "  {}",
@@ -339,7 +409,7 @@ fn write_unread_warning(out: &mut String, model: &Model) {
                 let _ = writeln!(
                     out,
                     "  {}{line}{reason}",
-                    crate::terminal::escape_controls(&module.path)
+                    crate::terminal::escape_controls(path)
                 );
             }
         }
@@ -349,27 +419,27 @@ fn write_unread_warning(out: &mut String, model: &Model) {
     }
 }
 
-/// The agent rows for the files the run could not read: one `diagnostic` row a file, in the
-/// shape `spirolo list --agent` gives a diagnostic, however many files there are. A file the
+/// The agent rows for what the run could not read: one `diagnostic` row a file or directory,
+/// in the shape `spirolo list --agent` gives a diagnostic, however many there are. A file the
 /// model gives no reason for is an `error` `parse_failed` row that says only that. Empty
-/// when every file was read.
+/// when everything was read.
 #[must_use]
 pub(crate) fn agent_unread_rows(model: &Model) -> String {
     let mut out = String::new();
-    for (module, why) in unread_files(model) {
+    for (path, why) in unread_inputs(model) {
         let _ = match why {
             Some(diagnostic) => writeln!(
                 out,
                 "diagnostic\t{}\t{}\t{}\t{}",
                 token(&diagnostic.severity),
                 diagnostic.code,
-                crate::terminal::escape_controls(&module.path),
+                crate::terminal::escape_controls(path),
                 crate::terminal::escape_controls(&diagnostic.message),
             ),
             None => writeln!(
                 out,
                 "diagnostic\terror\tparse_failed\t{}\tthe file could not be read",
-                crate::terminal::escape_controls(&module.path),
+                crate::terminal::escape_controls(path),
             ),
         };
     }

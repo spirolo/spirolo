@@ -77,6 +77,7 @@ mod value_less;
 mod walk;
 mod workspace;
 
+use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -313,7 +314,7 @@ impl Model {
         // silently. Paths in the tables stay relative to this root either way.
         let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
         let root = canonical.as_path();
-        let files = walk::discover(root, options.respect_gitignore);
+        let (files, unread_directories) = walk::discover(root, options.respect_gitignore);
         // Compile the handler globs once, before the parallel phase, so every file matches
         // against the same shared matcher rather than rebuilding it per file.
         let (handler_globs, glob_diagnostics) = compile_globs(
@@ -333,6 +334,7 @@ impl Model {
             diagnostics: glob_diagnostics,
             ..Self::default()
         };
+        model.diagnostics.extend(unread_directories);
         // Constant facts are keyed by module path, so the whole-project fold can follow an
         // import to the file that exports the name once resolution has run.
         let mut fold_facts = std::collections::HashMap::new();
@@ -372,23 +374,16 @@ impl Model {
             model.diagnostics.extend(diagnostics);
         }
         // CI workflows are YAML, not modules: read them on their own after the JS/TS gates are
-        // in, and append one CI gate per workflow. A workflow the model cannot read as UTF-8 is
-        // skipped silently, the same way an unreadable directory is — an unread workflow is not
-        // a fact about the suite's gates.
-        for path in walk::discover_workflows(root, options.respect_gitignore) {
-            let Some(spelling) = relative_slash(root, &path) else {
-                continue;
-            };
-            if let Ok(source) = std::fs::read_to_string(&path) {
-                model.gates.push(ci::read_workflow(&spelling, &source));
+        // in, and append one CI gate per workflow. CircleCI is a root CI entry point too;
+        // GitHub may host only housekeeping jobs.
+        for path in walk::discover_workflows(root, options.respect_gitignore)
+            .into_iter()
+            .chain([root.join(".circleci/config.yml")])
+        {
+            match read_workflow(root, &path) {
+                Ok(gate) => model.gates.extend(gate),
+                Err(unread) => model.diagnostics.push(unread),
             }
-        }
-
-        // CircleCI is a root CI entry point too; GitHub may host only housekeeping jobs.
-        if let Ok(source) = std::fs::read_to_string(root.join(".circleci/config.yml")) {
-            model
-                .gates
-                .push(ci::read_workflow(".circleci/config.yml", &source));
         }
         ci::expand_steps(root, &manifests, &mut model.gates);
 
@@ -517,16 +512,7 @@ fn read_file(
 ) -> FileFacts {
     let Some(spelling) = relative_slash(root, path) else {
         return FileFacts {
-            diagnostics: vec![Diagnostic {
-                code: "path_not_utf8".to_owned(),
-                severity: Severity::Error,
-                file: None,
-                span: None,
-                message: format!(
-                    "{} has no UTF-8 spelling relative to the root",
-                    path.display()
-                ),
-            }],
+            diagnostics: vec![path_not_utf8(root, path)],
             ..FileFacts::empty()
         };
     };
@@ -553,6 +539,59 @@ fn read_file(
                 error.utf8_error().valid_up_to()
             ),
         ),
+    }
+}
+
+/// `path` relative to `root` for a diagnostic to show when [`relative_slash`] has no spelling
+/// for it: separated by `/`, with every byte that is not UTF-8 written `\xe9`. It names the
+/// file to a reader and opens nothing; the root itself is `.`.
+fn escaped_relative(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let mut out = String::new();
+    for component in relative.components() {
+        if !out.is_empty() {
+            out.push('/');
+        }
+        for chunk in component.as_os_str().as_encoded_bytes().utf8_chunks() {
+            out.push_str(chunk.valid());
+            for byte in chunk.invalid() {
+                let _ = write!(out, "\\x{byte:02x}");
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push('.');
+    }
+    out
+}
+
+/// The one diagnostic for a file whose path is not UTF-8, named in its escaped spelling.
+fn path_not_utf8(root: &Path, path: &Path) -> Diagnostic {
+    Diagnostic {
+        code: "path_not_utf8".to_owned(),
+        severity: Severity::Error,
+        file: Some(escaped_relative(root, path)),
+        span: None,
+        message: "the path is not valid UTF-8: not read".to_owned(),
+    }
+}
+
+/// The CI gate of the workflow at `path`, `None` when no file is there, or the diagnostic
+/// that says why the file could not be read.
+fn read_workflow(root: &Path, path: &Path) -> Result<Option<Gate>, Diagnostic> {
+    let Some(spelling) = relative_slash(root, path) else {
+        return Err(path_not_utf8(root, path));
+    };
+    match std::fs::read_to_string(path) {
+        Ok(source) => Ok(Some(ci::read_workflow(&spelling, &source))),
+        Err(error) if path.is_file() => Err(Diagnostic {
+            code: "unreadable_file".to_owned(),
+            severity: Severity::Error,
+            file: Some(spelling),
+            span: None,
+            message: error.to_string(),
+        }),
+        Err(_) => Ok(None),
     }
 }
 
