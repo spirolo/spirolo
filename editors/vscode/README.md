@@ -121,4 +121,5 @@ npm --prefix editors/vscode run test:electron               # macOS
 
 VS Code 1.96.4 is downloaded into `target/vscode-test` by default; `SPIROLO_VSCODE_EXECUTABLE`
 can select an already installed executable, and `SPIROLO_TEST_BINARY` can select another spirolo
-binary. No test runner is executed in the fixture workspace.
+binary. No test runner is executed in the fixture workspace. Each pull request runs this check
+on Ubuntu ([`vscode.yml`](../../.github/workflows/vscode.yml)); it is not a required check.

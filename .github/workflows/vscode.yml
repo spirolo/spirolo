@@ -1,0 +1,32 @@
+name: vscode
+permissions:
+  contents: read
+# Starts the extension in a real VS Code, which `just ci` does not do. It is not a required check.
+on:
+  push: { branches: [main] }
+  pull_request:
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  electron:
+    name: extension in VS Code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The version and the components rust-toolchain.toml names, as in the required check.
+      - run: rustup toolchain install
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: '22' }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --locked -p spirolo --bin spirolo
+      - run: npm ci --prefix editors/vscode --no-audit --no-fund
+      # electron.mjs names the VS Code version it downloads, so its hash is the key.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vscode-test
+          key: vscode-test-${{ runner.os }}-${{ hashFiles('editors/vscode/test/electron.mjs') }}
+      - run: xvfb-run -a npm --prefix editors/vscode run test:electron
+        env:
+          SPIROLO_VSCODE_CACHE: ${{ runner.temp }}/vscode-test

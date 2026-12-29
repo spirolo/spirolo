@@ -202,8 +202,8 @@ test('every job that runs Rust installs the one version pinned in rust-toolchain
       installs += 1;
     }
   }
-  assert.equal(installs, 5,
-    'the required check, the tests on macOS and Windows, the mutation shards, the mutation run on a diff and the release build');
+  assert.equal(installs, 6,
+    'the required check, the tests on macOS and Windows, the extension in VS Code, the mutation shards, the mutation run on a diff and the release build');
   // And the one job that installs the minimum version instead.
   assert.ok(documents.find(({ name }) => name === 'platforms.yml').workflow.jobs.minimum);
 });
@@ -433,4 +433,31 @@ test('one job builds with the minimum Rust version, read from Cargo.toml', () =>
       rmSync(directory, { recursive: true });
     }
   }
+});
+
+test('the VS Code extension runs in a pinned, cached VS Code on every pull request, outside the required check', () => {
+  const extension = documents.find(({ name }) => name === 'vscode.yml')?.workflow;
+  assert.ok(extension, 'vscode.yml');
+  const ci = documents.find(({ name }) => name === 'ci.yml').workflow;
+  assert.deepEqual(extension.on, ci.on, 'the events the required check runs on');
+  const { electron: job, ...others } = extension.jobs;
+  assert.deepEqual(others, {}, 'one job of its own');
+  assert.ok(!job.name.startsWith(ci.jobs.snapshot.name), 'not the required check');
+  assert.equal(job['runs-on'], 'ubuntu-latest');
+  // The suite drives the binary of this checkout, and needs a display.
+  const at = run => job.steps.findIndex(step => step.run === run);
+  const suite = at('xvfb-run -a npm --prefix editors/vscode run test:electron');
+  assert.ok(suite >= 0, 'runs every phase of the suite');
+  for (const before of ['cargo build --locked -p spirolo --bin spirolo', 'npm ci --prefix editors/vscode --no-audit --no-fund']) {
+    assert.ok(at(before) >= 0 && at(before) < suite, `before the suite: ${before}`);
+  }
+  // One exact VS Code version, written in the runner script only. The cache key follows that file,
+  // so a new version is never served the old download.
+  const script = readFileSync(new URL('../editors/vscode/test/electron.mjs', import.meta.url), 'utf8');
+  assert.match(script, /\bversion: '\d+\.\d+\.\d+'/, 'an exact VS Code version');
+  const cache = job.steps.findIndex(step => step.uses?.startsWith('actions/cache@'));
+  assert.ok(cache >= 0 && cache < suite, 'restores VS Code before the suite');
+  assert.match(job.steps[cache].with.key, /hashFiles\('editors\/vscode\/test\/electron\.mjs'\)/);
+  assert.equal(job.steps[cache].with['restore-keys'], undefined, 'no fallback to another version');
+  assert.equal(job.steps[suite].env.SPIROLO_VSCODE_CACHE, job.steps[cache].with.path, 'the suite reads the restored folder');
 });
