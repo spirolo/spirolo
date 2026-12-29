@@ -109,6 +109,23 @@ and using those tools: a static finding answers a different question.
 
 The [tooling comparison](docs/landscape.md) explains that division of work.
 
+## Leaving paths out
+
+Spirolo reads every runner configuration it finds, including those of examples and
+fixtures. To leave paths out of a run, list them in a file named `.ignore` at the
+root of the project you check, in `.gitignore` syntax:
+
+```gitignore
+examples/
+integration-tests/
+**/__fixtures__/
+```
+
+Tests, source files and runner configurations under those paths are then left out of
+the analysis, for every rule. A setup file there is still read when a configuration
+that remains lists it. Paths in the project's `.gitignore` are left out already. Some
+other tools, such as ripgrep, also read `.ignore`.
+
 ## How far to trust it
 
 **No rule is proven yet.** The measurements below record how often sampled findings
