@@ -339,7 +339,7 @@ fn check_leaves_the_model_tables_out_when_asked_for_findings_only() {
     let printed = |extra: &[&str]| {
         let output = Command::cargo_bin("spirolo")
             .unwrap()
-            .args(["check", "--format", "json", "--rule", "dead-skip"])
+            .args(["check", "--format", "json"])
             .args(extra)
             .current_dir(&root)
             .output()
@@ -354,17 +354,15 @@ fn check_leaves_the_model_tables_out_when_asked_for_findings_only() {
         "the short document has a finding: {short}"
     );
 
-    // The text itself, not the parsed document: the tool prints the command's bytes.
+    // The text itself, not the parsed document: the tool prints the command's bytes. No rule is
+    // named, so a view wider than the command's default would show.
     let answered = |arguments: &Value| call("check", arguments)["content"][0]["text"].clone();
+    assert_eq!(answered(&json!({"root":root, "findings_only":true})), short);
     assert_eq!(
-        answered(&json!({"root":root, "rule":"dead-skip", "findings_only":true})),
-        short
-    );
-    assert_eq!(
-        answered(&json!({"root":root, "rule":"dead-skip", "findings_only":false})),
+        answered(&json!({"root":root, "findings_only":false})),
         whole
     );
-    assert_eq!(answered(&json!({"root":root, "rule":"dead-skip"})), whole);
+    assert_eq!(answered(&json!({"root":root})), whole);
 }
 
 #[test]
