@@ -24,7 +24,9 @@
 //!
 //! **Expectations.** Every `expect(…)` chain a named function writes, by that name, reduced
 //! to its matcher, its negation and its first argument, so a rule can tell what a helper
-//! asserts without re-reading it.
+//! asserts without re-reading it. A Chai chain also gives each property it reads
+//! (`to.exist` in `expect(x).to.exist.and.equal(y)`), since Chai checks each in turn, and
+//! the name of the matcher it ends in without its argument.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -184,6 +186,18 @@ impl Walker<'_> {
         self.holders.names.uses.push((offset, name.to_owned()));
     }
 
+    /// Record an expectation the current code writes, when that code has a name.
+    fn expects(&mut self, expectation: Expectation) {
+        if let Enclosing::Named(name) = &self.current {
+            self.holders
+                .names
+                .expects
+                .entry(name.clone())
+                .or_default()
+                .insert(expectation);
+        }
+    }
+
     /// Link the named code `from` to `to`, as though it referenced it.
     fn link(&mut self, from: &str, to: &str) {
         self.holders
@@ -232,27 +246,114 @@ fn expectation_of(source: &str, call: &CallExpression<'_>) -> Option<Expectation
     let Expression::StaticMemberExpression(matcher) = call.callee.get_inner_expression() else {
         return None;
     };
+    let (root, negated) = expect_root(&matcher.object)?;
+    if !opens_expect(&root.callee) {
+        return None;
+    }
+    let argument = call.arguments.first().and_then(|argument| {
+        let span = argument.span();
+        source.get(span.start as usize..span.end as usize)
+    });
+    Some(Expectation {
+        matcher: matcher.property.name.to_string(),
+        negated,
+        argument: argument.map(str::to_owned),
+    })
+}
+
+/// The call a member chain is rooted in, reached through static members only, and whether an
+/// odd number of `.not` links sit on the way down.
+fn expect_root<'e, 'a>(object: &'e Expression<'a>) -> Option<(&'e CallExpression<'a>, bool)> {
     let mut negated = false;
-    let mut node = &matcher.object;
+    let mut node = object;
     loop {
         match node.get_inner_expression() {
             Expression::StaticMemberExpression(member) => {
                 negated ^= member.property.name == "not";
                 node = &member.object;
             }
-            Expression::CallExpression(root) if opens_expect(&root.callee) => {
-                let argument = call.arguments.first().and_then(|argument| {
-                    let span = argument.span();
-                    source.get(span.start as usize..span.end as usize)
-                });
-                return Some(Expectation {
-                    matcher: matcher.property.name.to_string(),
-                    negated,
-                    argument: argument.map(str::to_owned),
-                });
-            }
+            Expression::CallExpression(root) => return Some((root, negated)),
             _ => return None,
         }
+    }
+}
+
+/// The links of a Chai chain that assert nothing when they end it: the language chains, the
+/// flags (`always` is sinon-chai's, `eventually` chai-as-promised's,
+/// `rendered` and `trimmed` chai-dom's), the assertions that
+/// check something only when called, and the `resolves` / `rejects` of a Jest-style chain.
+const CHAI_LINKS: &[&str] = &[
+    "a",
+    "all",
+    "also",
+    "always",
+    "an",
+    "and",
+    "any",
+    "at",
+    "be",
+    "been",
+    "but",
+    "contain",
+    "contains",
+    "deep",
+    "does",
+    "eventually",
+    "has",
+    "have",
+    "include",
+    "includes",
+    "is",
+    "itself",
+    "length",
+    "lengthOf",
+    "nested",
+    "not",
+    "of",
+    "ordered",
+    "own",
+    "rejects",
+    "rendered",
+    "resolves",
+    "same",
+    "still",
+    "that",
+    "to",
+    "trimmed",
+    "which",
+    "with",
+];
+
+/// Whether a member name that ends an `expect` chain without a call is a Chai property
+/// assertion: any name but a [link](CHAI_LINKS) or a Jest-style matcher someone forgot to
+/// call (`toBeNull`). A plugin's own properties count, so no list of them is kept.
+fn is_chai_property(name: &str) -> bool {
+    let uncalled_matcher = name
+        .strip_prefix("to")
+        .is_some_and(|rest| rest.starts_with(char::is_uppercase));
+    !uncalled_matcher && CHAI_LINKS.binary_search(&name).is_err()
+}
+
+impl Expectation {
+    /// The Chai property assertion `member` is (`expect(x).to.not.exist`,
+    /// `expect(x).to.be.null`), with its `expect(…)` call: a chain that asserts by reading
+    /// its last property. `None` for a member that is no such chain. A member that is the
+    /// callee of a call, or a link of a longer chain, reads the same: a caller that counts
+    /// chains leaves those out.
+    #[must_use]
+    pub fn of_property<'e, 'a>(
+        member: &'e StaticMemberExpression<'a>,
+    ) -> Option<(Self, &'e CallExpression<'a>)> {
+        let matcher = member.property.name.as_str();
+        let (root, negated) = expect_root(&member.object)?;
+        (opens_expect(&root.callee) && is_chai_property(matcher)).then(|| {
+            let expectation = Self {
+                matcher: matcher.to_owned(),
+                negated,
+                argument: None,
+            };
+            (expectation, root)
+        })
     }
 }
 
@@ -418,15 +519,8 @@ impl<'a> Visit<'a> for Walker<'_> {
         if self.dynamic(call) {
             self.name(call.span.start, FlakeNames::DYNAMIC);
         }
-        if let Enclosing::Named(name) = &self.current {
-            if let Some(expectation) = expectation_of(self.source, call) {
-                self.holders
-                    .names
-                    .expects
-                    .entry(name.clone())
-                    .or_default()
-                    .insert(expectation);
-            }
+        if let Some(expectation) = expectation_of(self.source, call) {
+            self.expects(expectation);
         }
         if self.current == Enclosing::Module && runs_at_load(call) {
             self.at_load
@@ -503,6 +597,9 @@ impl<'a> Visit<'a> for Walker<'_> {
     }
 
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        if let Some((expectation, _)) = Expectation::of_property(member) {
+            self.expects(expectation);
+        }
         walk::walk_static_member_expression(self, member);
         self.name(member.property.span.start, member.property.name.as_str());
     }

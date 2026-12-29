@@ -495,3 +495,92 @@ fn an_index_into_a_list_query_for_a_node_there_before_any_render_is_no_element_r
         assert!(!reads_an_element(body), "{body} reads no element");
     }
 }
+
+// ------------------------------------------------------------------- Chai properties
+
+/// Each assertion of a test body as (matcher, negated, subject), in source order.
+fn read(body: &str) -> Vec<(String, bool, String)> {
+    assertions_of(&format!(
+        "import {{ it }} from 'vitest'\nimport {{ expect }} from 'chai'\nit('t', async () => {{ {body} }})\n"
+    ))
+    .into_iter()
+    .map(|a| (a.matcher.unwrap(), a.negated, a.subject.unwrap()))
+    .collect()
+}
+
+/// One expected row of [`read`] on the subject `x`.
+fn on_x(matcher: &str, negated: bool) -> Vec<(String, bool, String)> {
+    vec![(matcher.to_owned(), negated, "x".to_owned())]
+}
+
+#[test]
+fn a_chai_property_assertion_is_recorded_without_a_call() {
+    for (body, matcher, negated) in [
+        ("expect(x).to.be.null;", "null", false),
+        ("expect(x).to.be.undefined;", "undefined", false),
+        ("expect(x).to.exist;", "exist", false),
+        ("expect(x).to.not.exist;", "exist", true),
+        ("expect(x).not.to.exist;", "exist", true),
+        ("expect(x).to.be.ok;", "ok", false),
+        ("expect(x).to.be.empty;", "empty", false),
+    ] {
+        assert_eq!(read(body), on_x(matcher, negated), "{body}");
+    }
+}
+
+#[test]
+fn a_chai_chain_counts_once_whether_it_ends_in_a_property_or_a_call() {
+    for (body, matcher, negated) in [
+        ("expect(x).to.equal(null);", "equal", false),
+        ("expect(x).to.not.equal(null);", "equal", true),
+        ("(expect(x).to.equal)(null);", "equal", false),
+        ("expect(x).to.exist.and.be.visible;", "visible", false),
+        ("expect(x).to.exist.and.equal(y);", "equal", false),
+        ("(expect(x).to.exist).and.be.visible;", "visible", false),
+        (
+            "await waitFor(() => expect(x).to.not.exist);",
+            "exist",
+            true,
+        ),
+        ("return expect(x).to.be.rejected;", "rejected", false),
+    ] {
+        assert_eq!(read(body), on_x(matcher, negated), "{body}");
+    }
+}
+
+#[test]
+fn a_chain_that_ends_in_a_link_or_an_uncalled_matcher_is_no_assertion() {
+    for body in [
+        "expect(x).to.be;",
+        "expect(x).not;",
+        "expect(x).to.have.length;",
+        "expect(x).resolves;",
+        "expect(x).toBeNull;",
+        "expect.anything;",
+        "check(x).to.be.null;",
+        "x.exist;",
+    ] {
+        assert_eq!(read(body), [], "{body}");
+    }
+    assert_eq!(
+        read("expect(x).to.be.an('array').that.is.empty;"),
+        on_x("an", false),
+        "a chain is read up to its first call"
+    );
+}
+
+/// `to.be.ok` passes against any truthy value, called or not, as `assert.ok(x)` does. Every
+/// other Chai property is outside the value-less table, so it carries a value.
+#[test]
+fn of_the_chai_properties_only_ok_is_value_less() {
+    assert!(!carries_value("expect(x).to.be.ok"));
+    for body in [
+        "expect(x).to.not.be.ok",
+        "expect(x).to.exist",
+        "expect(x).to.be.null",
+        "expect(x).to.be.true",
+        "expect(spy).to.have.been.calledOnce",
+    ] {
+        assert!(carries_value(body), "{body}");
+    }
+}
