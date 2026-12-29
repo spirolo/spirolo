@@ -78,13 +78,17 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
         }
         let mut invariants = SetupInvariants::unread();
         // The mock-reset invariant is half in the config: `restoreMocks: true` on the gate is
-        // as good as an `afterEach(restoreAllMocks)`.
-        let restore_in_config = gate.restore_mocks == Some(true);
+        // as good as an `afterEach(restoreAllMocks)`, unless a spread may replace it.
+        let behind_spread = |key: &str| gate.behind_spread.iter().any(|behind| behind == key);
+        let restore_in_config = gate.restore_mocks == Some(true) && !behind_spread("restoreMocks");
 
         // Read every setup file the gate loads, unioning their signals, and keep the
         // inherited ones' apart so a server a preset starts is known to be the preset's.
         let mut signals = FileSignals::default();
         let mut inherited_signals = FileSignals::default();
+        // The signals of the files no spread may replace: only these are safeguards that hold.
+        let mut held_signals = FileSignals::default();
+        let config_read = !gate.opaque || gate.spreads_only;
         let mut preset_unread: Vec<String> = Vec::new();
         let mut own_file: Option<String> = None;
         let mut inherited_file: Option<String> = None;
@@ -96,7 +100,7 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
             // inside it is read in its place. It is undecided even when a preset lists it,
             // since the reader knows exactly which file it cannot see.
             if named.root_dir_outside {
-                if named.by_path && !gate.opaque {
+                if named.by_path && config_read {
                     invariants.unopened.push(spelling.clone());
                 }
                 continue;
@@ -120,8 +124,8 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
                 }
                 // A file the config itself names by path and the reader does not read guards
                 // an unknown amount: the gate is undecided on it, never judged as if the file
-                // were empty. A gate already opaque says so through its own causes.
-                if named.by_path && !gate.opaque && !gate.inherited_setup_files.contains(spelling) {
+                // were empty. A gate opaque for more than a spread says so through its own causes.
+                if named.by_path && config_read && !gate.inherited_setup_files.contains(spelling) {
                     invariants.unopened.push(spelling.clone());
                 }
                 continue;
@@ -143,6 +147,12 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
             if inherited {
                 inherited_signals.union(file_signals);
             }
+            let moved_by_spread = gate.tool == GateTool::Jest
+                && spelling.starts_with("<rootDir>")
+                && behind_spread("rootDir");
+            if !behind_spread(spelling) && !moved_by_spread {
+                held_signals.union(file_signals);
+            }
             signals.union(file_signals);
         }
 
@@ -155,16 +165,16 @@ pub(crate) fn analyze(model: &mut Model, module_resolver: &crate::resolve::Works
         // A finding on this gate points at the config's own setup file when it has one, else
         // at the first inherited one; the rule falls back to the config when there is none.
         invariants.setup_file = own_file.or(inherited_file);
-        invariants.console_guard = present(signals.console_guard);
-        invariants.restore_mocks = present(restore_in_config || signals.restore_all_mocks);
+        invariants.console_guard = present(held_signals.console_guard);
+        invariants.restore_mocks = present(restore_in_config || held_signals.restore_all_mocks);
         // The two MSW invariants are judged only when a mock server is present.
         invariants.unhandled_request_error = if msw_present {
-            present(signals.unhandled_request_error)
+            present(held_signals.unhandled_request_error)
         } else {
             Invariant::NotApplicable
         };
         invariants.global_server = if msw_present {
-            present(signals.global_server)
+            present(held_signals.global_server)
         } else {
             Invariant::NotApplicable
         };

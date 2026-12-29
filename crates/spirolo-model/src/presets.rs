@@ -185,6 +185,10 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         || !inherited.collection_roots.is_empty()
         || inherited.collection_root.is_some();
 
+    // A preset the config names before a spread may not be the one Jest loads.
+    if gate.behind_spread.iter().any(|key| key == "preset") {
+        gate.behind_spread.extend_from_slice(&inherited.setup_files);
+    }
     let own = std::mem::replace(&mut gate.setup_files, inherited.setup_files);
     for spelling in own {
         if !gate.setup_files.contains(&spelling) {
@@ -317,6 +321,11 @@ impl Follower<'_> {
         for spelling in &mut piece.setup_files {
             let written = spelling.clone();
             if let Some(from_root) = self.spell_from_root(&preset, spelling) {
+                for behind in &mut piece.behind_spread {
+                    if *behind == written {
+                        behind.clone_from(&from_root);
+                    }
+                }
                 *spelling = from_root;
             }
             if names_a_path(&written) {

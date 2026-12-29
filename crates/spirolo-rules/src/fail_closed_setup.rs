@@ -15,15 +15,16 @@
 //!
 //! Each invariant that is [`Invariant::Absent`] is one finding naming it and the setup file;
 //! an invariant that holds is silent. A gate the reader could not see whole (an unresolvable
-//! preset, a function export, a spread — [`Gate::opaque`], with the cause in
-//! [`Gate::unread`]) has setup files it does not know, and so does a gate that lists a setup
+//! preset, a function export: [`Gate::opaque`], with the cause in [`Gate::unread`]) has setup files it does not know, and so does a gate that lists a setup
 //! file the reader did not read (`SetupInvariants::unopened`), so each is one
 //! [`Outcome::CouldNotDecide`] row saying what could not be read, never four decided
 //! absences. A Jest gate whose `preset` was not followed ([`Gate::preset_unread`]) was read
 //! itself: what it shows holds, and only the invariants it does not show are undecided, in
-//! the same single row. The two MSW invariants are judged only when a mock
-//! server is present ([`Invariant::NotApplicable`] otherwise), so a project with no MSW is
-//! never told to configure one. A gate that collects no test file and that no other run loads
+//! the same single row. So is a gate unread only for a spread ([`Gate::spreads_only`]): an
+//! invariant the config shows after the last spread holds, and the others are undecided. The
+//! two MSW invariants are judged only when a mock server is present
+//! ([`Invariant::NotApplicable`] otherwise), so a project with no MSW is never told to
+//! configure one. A gate that collects no test file and that no other run loads
 //! as a project ([`Gate::collects_no_tests`]: a fixture app's `jest` block) protects nothing,
 //! so it is not judged at all.
 //!
@@ -78,13 +79,13 @@ impl Rule for FailClosedSetup {
             .filter(|gate| !gate.collects_no_tests);
         // A gate the reader could not see whole has setup files it does not know, and so
         // does one that lists a setup file the reader did not read: its invariants are
-        // undecided, not absent. So are those a gate does not show while a Jest preset it
-        // names was not followed. One could-not-decide row per such gate; the decided gates
-        // are judged invariant by invariant.
+        // undecided, not absent. So are those a gate does not show while a spread or a Jest
+        // preset it names was not followed. One could-not-decide row per such gate; the
+        // decided gates are judged invariant by invariant.
         let (unread, gates): (Vec<&Gate>, Vec<&Gate>) = runners.partition(|gate| {
-            gate.opaque
+            (gate.opaque && !gate.spreads_only)
                 || !gate.setup.unopened.is_empty()
-                || (!gate.preset_unread.is_empty() && !missing(gate).is_empty())
+                || ((gate.opaque || !gate.preset_unread.is_empty()) && !missing(gate).is_empty())
         });
 
         let mut findings: Vec<Finding> = unread
@@ -156,7 +157,24 @@ impl FailClosedSetup {
                 unread,
                 explain,
             )
-        } else if gate.opaque {
+        } else if gate.spreads_only && !missing(gate).is_empty() {
+            let unread = [gate.unread.clone(), setup_files_unread(gate)]
+                .concat()
+                .join("; ");
+            let explain = format!(
+                "The reader does not follow a spread: {unread}. A spread can set any of the \
+                 four fail-closed invariants, and replaces what is written before it, so one \
+                 the config does not show after its last spread cannot be called absent: this \
+                 row is not a finding and never fails the build. Write the safeguard after \
+                 the last spread of its object, or check what the spread supplies by hand."
+            );
+            (
+                "a spread in the runner config was not followed, so the setup invariants the \
+                 config does not show after it are undecided",
+                unread,
+                explain,
+            )
+        } else if gate.opaque && !gate.spreads_only {
             let unread = gate.unread.join("; ");
             let explain = format!(
                 "The reader could not decide this config statically: {unread}. Its setup \
@@ -191,7 +209,8 @@ impl FailClosedSetup {
         };
         let mut evidence = vec![Evidence::new("unread", unread)];
         // The config was read, so what it shows is decided: say which invariants are not.
-        if !gate.preset_unread.is_empty() && !gate.opaque && gate.setup.unopened.is_empty() {
+        let config_read = !gate.opaque || gate.spreads_only;
+        if config_read && gate.setup.unopened.is_empty() {
             evidence.push(Evidence::new("undecided", missing(gate).join(", ")));
         }
         Finding {

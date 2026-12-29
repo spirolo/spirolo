@@ -421,6 +421,7 @@ pub fn read_parts(tool: GateTool, parts: &[ConfigPart<'_>], gate: &mut Gate) {
 ///
 /// A spread at the top level (`{ ...require('./base'), … }`) mixes in a value the reader
 /// cannot see, so the gate is opaque even though the fields written alongside it are read.
+/// [`Gate::behind_spread`] names those of them the spread may replace.
 pub fn read_config(tool: GateTool, object: &ObjectExpression<'_>, gate: &mut Gate) {
     note_spreads(object, gate);
     match tool {
@@ -442,6 +443,14 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
             }
         }
     }
+    // What this part writes replaces what a spread in an earlier one could set.
+    let writes_root_dir = part.collection_root.is_some() || part.root_dir_outside;
+    gate.behind_spread.retain(|key| match key.as_str() {
+        "restoreMocks" => part.restore_mocks.is_none(),
+        "rootDir" => !writes_root_dir,
+        "preset" => part.jest_preset.is_none(),
+        _ => true,
+    });
     append(&mut gate.include, part.include);
     append(&mut gate.test_regex, part.test_regex);
     gate.collection_projects.extend(part.collection_projects);
@@ -479,14 +488,17 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
     gate.test_dir = part.test_dir.or_else(|| gate.test_dir.take());
     gate.test_runner = part.test_runner.or_else(|| gate.test_runner.take());
     gate.mutation_break = part.mutation_break.or(gate.mutation_break);
+    let spreads_only = (gate.spreads_only || !gate.opaque) && (part.spreads_only || !part.opaque);
     for what in part.unread {
         gate.could_not_read(what);
     }
     gate.opaque |= part.opaque;
+    gate.spreads_only = gate.opaque && spreads_only;
     gate.snapshot_resolver |= part.snapshot_resolver;
     gate.selection_unapplied |= part.selection_unapplied;
     gate.jest_preset = part.jest_preset.or_else(|| gate.jest_preset.take());
     append(&mut gate.preset_unread, part.preset_unread);
+    append(&mut gate.behind_spread, part.behind_spread);
 }
 
 /// Mark the gate opaque when an object mixes in a spread (`...x`), whose value the reader
@@ -497,14 +509,34 @@ fn note_spreads(object: &ObjectExpression<'_>, gate: &mut Gate) {
         .iter()
         .any(|property| matches!(property, ObjectPropertyKind::SpreadProperty(_)))
     {
+        let spreads_only = gate.spreads_only || !gate.opaque;
         gate.could_not_read("a spread (`...`) in the config object");
+        gate.spreads_only = spreads_only;
     }
+}
+
+/// Whether a spread in `object` may replace its `key`: one written after the key, or any
+/// spread when the object does not write the key.
+fn behind_spread(object: &ObjectExpression<'_>, key: &str) -> bool {
+    let properties = &object.properties;
+    let from = properties
+        .iter()
+        .position(|p| p.key().and_then(string_name) == Some(key))
+        .unwrap_or(0);
+    properties[from..]
+        .iter()
+        .any(|property| matches!(property, ObjectPropertyKind::SpreadProperty(_)))
 }
 
 /// Vitest keeps its runner options under a `test` key; a config without one gates nothing.
 fn read_vitest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     if named_property(object, "root").is_some() {
         gate.selection_unapplied = true;
+    }
+    // A spread after `test`, or in a config without one, may supply the whole object.
+    let test_behind_spread = behind_spread(object, "test");
+    if test_behind_spread {
+        gate.behind_spread.push("restoreMocks".to_owned());
     }
     let Some(test) = prop(object, "test").and_then(object_value) else {
         return;
@@ -515,6 +547,9 @@ fn read_vitest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     }
     note_spreads(test, gate);
     read_runner_common(test, gate);
+    if test_behind_spread {
+        gate.behind_spread.extend_from_slice(&gate.setup_files);
+    }
     read_collection_projects(GateTool::Vitest, test, gate);
     if let Some(unstub) = named_property(test, "unstubGlobals") {
         gate.unstub_globals = data_value(unstub)
@@ -554,6 +589,9 @@ fn unread_scalar<T>(gate: &mut Gate, key: &str, literal: &str) -> Option<T> {
 fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     read_runner_common(object, gate);
     if let Some(preset) = named_property(object, "preset") {
+        if behind_spread(object, "preset") {
+            gate.behind_spread.push("preset".to_owned());
+        }
         gate.jest_preset = data_value(preset).and_then(string_value);
         if gate.jest_preset.is_none() {
             gate.preset_unread
@@ -562,6 +600,9 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     }
     if let Some(roots) = named_property(object, "roots") {
         gate.collection_roots = string_array(roots, "roots", gate);
+    }
+    if behind_spread(object, "rootDir") {
+        gate.behind_spread.push("rootDir".to_owned());
     }
     if let Some(root) = named_property(object, "rootDir") {
         let dir = gate.source.rsplit_once('/').map_or("", |(dir, _)| dir);
@@ -608,6 +649,9 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     }
     if let Some(after) = named_property(object, "setupFilesAfterEnv") {
         let extra = values_array(after, "setupFilesAfterEnv", gate, setup_reader(gate));
+        if behind_spread(object, "setupFilesAfterEnv") {
+            gate.behind_spread.extend_from_slice(&extra);
+        }
         gate.setup_files.extend(extra);
     }
     if let Some(global) = prop(object, "coverageThreshold")
@@ -682,11 +726,17 @@ fn read_runner_common(object: &ObjectExpression<'_>, gate: &mut Gate) {
     }
     if let Some(setup) = named_property(object, "setupFiles") {
         gate.setup_files = values_array(setup, "setupFiles", gate, setup_reader(gate));
+        if behind_spread(object, "setupFiles") {
+            gate.behind_spread.extend_from_slice(&gate.setup_files);
+        }
     }
     if let Some(restore) = named_property(object, "restoreMocks") {
         gate.restore_mocks = data_value(restore)
             .and_then(bool_value)
             .or_else(|| unread_scalar(gate, "restoreMocks", "boolean"));
+    }
+    if behind_spread(object, "restoreMocks") {
+        gate.behind_spread.push("restoreMocks".to_owned());
     }
     if let Some(clear) = named_property(object, "clearMocks") {
         gate.clear_mocks = data_value(clear)

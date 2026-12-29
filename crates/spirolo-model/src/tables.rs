@@ -1198,7 +1198,7 @@ pub struct SetupInvariants {
     /// undecided while this is not empty, whatever they say. Never listed: a spelling that
     /// may name a package (`jest-canvas-mock`, `jest-extended/all`), a plain or absolute
     /// path, a setup file a preset lists, and anything on a gate that is already
-    /// [`Gate::opaque`].
+    /// [`Gate::opaque`] for more than a spread ([`Gate::spreads_only`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unopened: Vec<String>,
 }
@@ -1342,6 +1342,16 @@ pub struct Gate {
     /// so a rule that says "could not decide" can say what. Empty when the config was read
     /// whole. Every entry is recorded through [`Gate::could_not_read`].
     pub unread: Vec<String>,
+    /// True when all the reader could not decide about this config is a spread (`...x`) in the
+    /// config object: what the config writes after it is known. An in-memory fact.
+    #[serde(skip)]
+    pub spreads_only: bool,
+    /// What a spread the reader did not follow may replace, because no config object writes it
+    /// after its last spread: `restoreMocks`, Jest's `rootDir` and `preset`, and each setup
+    /// file as [`Gate::setup_files`] spells it. The setup reader takes no safeguard from
+    /// these, nor from a `<rootDir>` file while `rootDir` is one of them. An in-memory fact.
+    #[serde(skip)]
+    pub behind_spread: Vec<String>,
     /// True when the config sets a custom `resolveSnapshotPath` — a snapshot-path convention
     /// the model cannot follow, so `stale-snapshot` says "could not decide" for the whole
     /// project rather than report every `.snap` as orphaned. An in-memory fact for the rule,
@@ -1405,6 +1415,7 @@ impl Gate {
             self.unread.push(what);
         }
         self.opaque = true;
+        self.spreads_only = false;
     }
 
     /// The gate before any field is read: the source and tool decided, everything else
@@ -1442,6 +1453,8 @@ impl Gate {
             steps: Vec::new(),
             opaque: false,
             unread: Vec::new(),
+            spreads_only: false,
+            behind_spread: Vec::new(),
             snapshot_resolver: false,
             jest_preset: None,
             preset_unread: Vec::new(),

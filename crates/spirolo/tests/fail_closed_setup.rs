@@ -2991,3 +2991,343 @@ fn a_config_under_a_path_the_ignore_file_lists_is_not_judged() {
     let after = findings(&root);
     assert_eq!(after, Vec::<Value>::new(), "{after:#?}");
 }
+
+/// A setup file that fails a test on a logged error, in a runner whose `mocks` global is given.
+fn guarding_setup(mocks: &str) -> String {
+    format!(
+        "beforeEach(() => {{\n\
+         \x20 {mocks}.spyOn(console, 'error').mockImplementation((...args) => {{\n\
+         \x20   throw new Error(args.join(' '));\n\
+         \x20 }});\n\
+         }});\n"
+    )
+}
+
+/// A project with the given runner config, a `guard.js` beside it that guards the console, and
+/// one test.
+fn spread_project(name: &str, config: &str, source: &str) -> PathBuf {
+    let root = project(name);
+    write(&root, config, source);
+    let mocks = if config.starts_with("jest") {
+        "jest"
+    } else {
+        "vi"
+    };
+    write(&root, "guard.js", &guarding_setup(mocks));
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    root
+}
+
+#[test]
+fn a_vitest_config_whose_safeguards_follow_the_spread_is_silent() {
+    let root = spread_project(
+        "fcs-spread-first",
+        "vitest.config.ts",
+        "import { defineConfig } from 'vitest/config';\n\
+         const shared = { environment: 'jsdom' as const };\n\
+         export default defineConfig({\n\
+         \x20 test: { ...shared, restoreMocks: true, setupFiles: ['./guard.js'] },\n\
+         });\n",
+    );
+    assert_eq!(findings(&root), Vec::<Value>::new());
+}
+
+/// The outcome of the one row of `root`, and the safeguards it leaves undecided.
+fn undecided_safeguards(root: &Path) -> (String, String) {
+    let found = findings(root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let undecided = found[0]["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["key"] == "undecided")
+        .map_or("", |entry| entry["value"].as_str().unwrap());
+    (
+        found[0]["outcome"].as_str().unwrap().to_owned(),
+        undecided.to_owned(),
+    )
+}
+
+/// A could-not-decide row that leaves exactly `safeguards` undecided.
+fn undecided(safeguards: &str) -> (String, String) {
+    ("could_not_decide".to_owned(), safeguards.to_owned())
+}
+
+#[test]
+fn a_mock_reset_written_before_the_spread_is_undecided_and_the_row_names_it() {
+    let root = spread_project(
+        "fcs-spread-after-restore",
+        "vitest.config.ts",
+        "export default {\n\
+         \x20 test: { restoreMocks: true, ...shared, setupFiles: ['./guard.js'] },\n\
+         };\n",
+    );
+    assert_eq!(undecided_safeguards(&root), undecided("restore-mocks"));
+}
+
+#[test]
+fn a_setup_file_listed_before_the_spread_is_undecided_and_the_row_names_what_it_guards() {
+    for (name, config, source) in [
+        (
+            "fcs-spread-after-setup",
+            "vitest.config.ts",
+            "export default {\n\
+             \x20 test: { setupFiles: ['./guard.js'], ...shared, restoreMocks: true },\n\
+             };\n",
+        ),
+        (
+            "fcs-spread-after-jest-setup",
+            "jest.config.js",
+            "module.exports = {\n\
+             \x20 setupFilesAfterEnv: ['./guard.js'],\n\
+             \x20 ...require('./base'),\n\
+             \x20 restoreMocks: true,\n\
+             };\n",
+        ),
+    ] {
+        let root = spread_project(name, config, source);
+        assert_eq!(
+            undecided_safeguards(&root),
+            undecided("console-guard"),
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn a_spread_written_after_the_test_object_may_replace_everything_in_it() {
+    let root = spread_project(
+        "fcs-spread-after-test",
+        "vitest.config.ts",
+        "export default {\n\
+         \x20 test: { restoreMocks: true, setupFiles: ['./guard.js'] },\n\
+         \x20 ...shared,\n\
+         };\n",
+    );
+    assert_eq!(
+        undecided_safeguards(&root),
+        undecided("console-guard, restore-mocks")
+    );
+}
+
+#[test]
+fn a_later_merge_config_object_decides_what_an_earlier_spread_could_set() {
+    let root = spread_project(
+        "fcs-spread-merged-over",
+        "vitest.config.ts",
+        "import { mergeConfig } from 'vitest/config';\n\
+         export default mergeConfig(\n\
+         \x20 { test: { ...shared, setupFiles: ['./guard.js'] } },\n\
+         \x20 { test: { restoreMocks: true } },\n\
+         );\n",
+    );
+    assert_eq!(findings(&root), Vec::<Value>::new());
+}
+
+#[test]
+fn a_spread_in_a_later_merge_config_object_may_replace_an_earlier_mock_reset() {
+    // `mergeConfig` lets the later scalar win and concatenates the lists, so the setup file
+    // of the first object stays whatever the second one spreads.
+    for (name, later) in [
+        ("fcs-spread-merged-test", "{ test: { ...shared } }"),
+        ("fcs-spread-merged-top", "{ ...shared }"),
+    ] {
+        let root = spread_project(
+            name,
+            "vitest.config.ts",
+            &format!(
+                "import {{ mergeConfig }} from 'vitest/config';\n\
+                 export default mergeConfig(\n\
+                 \x20 {{ test: {{ restoreMocks: true, setupFiles: ['./guard.js'] }} }},\n\
+                 \x20 {later},\n\
+                 );\n"
+            ),
+        );
+        assert_eq!(
+            undecided_safeguards(&root),
+            undecided("restore-mocks"),
+            "{later}"
+        );
+    }
+}
+
+#[test]
+fn a_root_dir_setup_file_is_undecided_while_a_spread_may_set_root_dir() {
+    // Where `<rootDir>/guard.js` is hangs on `rootDir`, which the base config may set.
+    let config = |keys: &str| {
+        format!(
+            "module.exports = {{\n\
+             \x20 ...require('./base'),\n\
+             \x20 {keys}\n\
+             \x20 restoreMocks: true,\n\
+             \x20 setupFilesAfterEnv: ['<rootDir>/guard.js'],\n\
+             }};\n"
+        )
+    };
+    let root = spread_project("fcs-spread-root-dir", "jest.config.js", &config(""));
+    assert_eq!(undecided_safeguards(&root), undecided("console-guard"));
+
+    let root = spread_project(
+        "fcs-spread-own-root-dir",
+        "jest.config.js",
+        &config("rootDir: __dirname,"),
+    );
+    assert_eq!(findings(&root), Vec::<Value>::new());
+}
+
+#[test]
+fn a_root_dir_the_package_writes_over_a_shared_spread_places_its_setup_file() {
+    let root = spread_project(
+        "fcs-spread-merged-root-dir",
+        "jest.config.js",
+        "module.exports = Object.assign({}, require('./config/base.js'), {\n\
+         \x20 rootDir: __dirname,\n\
+         });\n",
+    );
+    write(
+        &root,
+        "config/base.js",
+        "module.exports = {\n\
+         \x20 ...require('./common.js'),\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['<rootDir>/guard.js'],\n\
+         };\n",
+    );
+    assert_eq!(findings(&root), Vec::<Value>::new());
+}
+
+#[test]
+fn a_spread_in_a_shared_config_leaves_the_setup_files_before_it_undecided() {
+    let root = spread_project(
+        "fcs-spread-in-shared",
+        "jest.config.js",
+        "module.exports = require('./config/base.js');\n",
+    );
+    write(
+        &root,
+        "config/base.js",
+        "module.exports = {\n\
+         \x20 setupFilesAfterEnv: ['./guard.js'],\n\
+         \x20 ...require('./common.js'),\n\
+         \x20 restoreMocks: true,\n\
+         };\n",
+    );
+    write(&root, "config/guard.js", &guarding_setup("jest"));
+    assert_eq!(undecided_safeguards(&root), undecided("console-guard"));
+}
+
+#[test]
+fn what_a_jest_preset_guards_holds_only_when_the_preset_follows_the_spread() {
+    let config = |keys: &str| format!("module.exports = {{ {keys}, restoreMocks: true }};\n");
+    let preset = "module.exports = { setupFilesAfterEnv: ['./guard.js'] };\n";
+
+    let root = spread_project(
+        "fcs-spread-before-preset",
+        "jest.config.js",
+        &config("...shared, preset: './preset/jest-preset.js'"),
+    );
+    write(&root, "preset/jest-preset.js", preset);
+    write(&root, "preset/guard.js", &guarding_setup("jest"));
+    assert_eq!(findings(&root), Vec::<Value>::new());
+
+    let root = spread_project(
+        "fcs-spread-after-preset",
+        "jest.config.js",
+        &config("preset: './preset/jest-preset.js', ...shared"),
+    );
+    write(&root, "preset/jest-preset.js", preset);
+    write(&root, "preset/guard.js", &guarding_setup("jest"));
+    assert_eq!(undecided_safeguards(&root), undecided("console-guard"));
+}
+
+#[test]
+fn a_setup_file_beside_a_spread_that_is_not_read_leaves_the_gate_undecided() {
+    // Without the spread each config is undecided on the file, so it is with it. The spread is
+    // a cause only where a safeguard is not shown after it.
+    for (name, keys, unread) in [
+        (
+            "fcs-spread-and-unopened",
+            "...shared, restoreMocks: true, setupFiles: ['./guard.js', './gone.js']",
+            "setup file './gone.js' was not read",
+        ),
+        (
+            "fcs-spread-missing-and-unopened",
+            "...shared, setupFiles: ['./guard.js', './gone.js']",
+            "a spread (`...`) in the config object; setup file './gone.js' was not read",
+        ),
+    ] {
+        let root = spread_project(
+            name,
+            "vitest.config.ts",
+            &format!("export default {{ test: {{ {keys} }} }};\n"),
+        );
+        let found = findings(&root);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0]["outcome"], "could_not_decide");
+        assert_eq!(
+            found[0]["evidence"],
+            serde_json::json!([{ "key": "unread", "value": unread }]),
+        );
+    }
+}
+
+#[test]
+fn only_what_follows_the_last_of_several_spreads_is_decided() {
+    for (name, keys, left) in [
+        (
+            "fcs-spreads-between",
+            "...a, restoreMocks: true, ...b, setupFiles: ['./guard.js']",
+            Some("restore-mocks"),
+        ),
+        (
+            "fcs-spreads-before",
+            "...a, ...b, restoreMocks: true, setupFiles: ['./guard.js']",
+            None,
+        ),
+    ] {
+        let root = spread_project(
+            name,
+            "vitest.config.ts",
+            &format!("export default {{ ...base, test: {{ {keys} }} }};\n"),
+        );
+        match left {
+            Some(left) => assert_eq!(undecided_safeguards(&root), undecided(left), "{keys}"),
+            None => assert_eq!(findings(&root), Vec::<Value>::new(), "{keys}"),
+        }
+    }
+}
+
+#[test]
+fn a_test_object_after_the_spread_shows_its_safeguards_and_leaves_the_others_undecided() {
+    let root = spread_project(
+        "fcs-spread-parent",
+        "vitest.config.ts",
+        "export default { ...shared, test: { restoreMocks: true } };\n",
+    );
+    assert_eq!(undecided_safeguards(&root), undecided("console-guard"));
+}
+
+#[test]
+fn a_config_unread_for_more_than_its_spread_stays_undecided_as_a_whole() {
+    for (name, keys) in [
+        (
+            "fcs-spread-then-other",
+            "...shared, include: [glob()], restoreMocks: true, setupFiles: ['./guard.js']",
+        ),
+        (
+            "fcs-other-then-merged-spread",
+            "include: [glob()] } }, { test: { ...shared, restoreMocks: true, setupFiles: ['./guard.js']",
+        ),
+    ] {
+        let root = spread_project(
+            name,
+            "vitest.config.ts",
+            &format!("export default mergeConfig({{ test: {{ {keys} }} }});\n"),
+        );
+        assert_eq!(undecided_safeguards(&root), undecided(""), "{keys}");
+    }
+}
