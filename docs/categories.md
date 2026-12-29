@@ -51,6 +51,8 @@ local data; your runner must decide how to use them.
 ## Where to inspect next
 
 `spirolo impact` uses changed paths and the import graph to identify related tests.
+A test file that could not be read is never selected: the report and the JSON
+`diagnostics` name the files that could not be read, and `--print` names them on stderr.
 [untested-hotspot](rules/untested-hotspot.md) ranks source modules by churn,
 complexity and static test reach. Neither is a substitute for execution coverage.
 

@@ -1,7 +1,7 @@
 //! The views of `spirolo impact` and `spirolo impact --hotspots`, on impacts and hotspot
 //! rankings built here.
 
-use spirolo_model::{Diagnostic, Severity};
+use spirolo_model::{Diagnostic, Model, Severity};
 use spirolo_rules::{Hotspot, Hotspots, Impact, Selected};
 
 fn selected(rank: usize, file: &str, distance: Option<u32>) -> Selected {
@@ -49,7 +49,7 @@ fn impact() -> Impact {
 #[test]
 fn the_impact_view_lists_each_selected_file_with_its_rank_and_evidence() {
     assert_eq!(
-        spirolo_report::render_impact_human(&impact()),
+        spirolo_report::render_impact_human(&impact(), &Model::default()),
         "3 test files selected for 3 changed files\n\
          1  src/cart.test.ts      changed\n\
          2  src/price.test.ts     paired, last-failed, imports 1, median 40 ms\n\
@@ -67,7 +67,7 @@ fn the_impact_view_counts_one_file_in_the_singular() {
         ..Impact::default()
     };
     assert_eq!(
-        spirolo_report::render_impact_human(&impact),
+        spirolo_report::render_impact_human(&impact, &Model::default()),
         "1 test file selected for 1 changed file\n1  src/cart.test.ts  changed\n"
     );
 }
@@ -75,7 +75,7 @@ fn the_impact_view_counts_one_file_in_the_singular() {
 #[test]
 fn the_impact_document_carries_every_selected_file_in_rank_order_with_sorted_keys() {
     assert_eq!(
-        spirolo_report::impact_to_json(&impact()),
+        spirolo_report::impact_to_json(&impact(), &Model::default()),
         r#"{
   "changed": [
     "src/cart.test.ts",
@@ -127,11 +127,18 @@ fn the_impact_document_carries_every_selected_file_in_rank_order_with_sorted_key
 
 #[test]
 fn the_print_view_is_the_selected_paths_on_one_line_or_nothing() {
+    let model = Model::default();
     assert_eq!(
-        spirolo_report::render_impact_print(&impact()),
-        "src/cart.test.ts src/price.test.ts e2e/checkout.test.ts\n"
+        spirolo_report::render_impact_print(&impact(), &model),
+        (
+            "src/cart.test.ts src/price.test.ts e2e/checkout.test.ts\n".to_owned(),
+            String::new()
+        )
     );
-    assert_eq!(spirolo_report::render_impact_print(&Impact::default()), "");
+    assert_eq!(
+        spirolo_report::render_impact_print(&Impact::default(), &model),
+        (String::new(), String::new())
+    );
 }
 
 fn hotspot(file: &str, churn: u32, complexity: u32, weakness: f64) -> Hotspot {

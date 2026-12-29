@@ -419,6 +419,22 @@ fn impact_returns_the_document_of_impact_for_a_changed_source() {
 }
 
 #[test]
+fn impact_returns_the_entry_of_a_test_file_that_was_not_read() {
+    let root = fixture("impact-unread");
+    std::fs::write(
+        root.join("src/price.test.ts"),
+        "it('adds', () => {\n  (;\n})\n",
+    )
+    .unwrap();
+    let expected = cli(&["impact", SOURCE, "--format", "json"], &root);
+    assert_eq!(expected["diagnostics"][0]["file"], "src/price.test.ts");
+    assert_eq!(
+        document(&call("impact", &json!({"root":root, "files":[SOURCE]}))),
+        expected
+    );
+}
+
+#[test]
 fn list_returns_the_document_of_list() {
     let root = fixture("list");
     let expected = cli(&["list", "--format", "json"], &root);

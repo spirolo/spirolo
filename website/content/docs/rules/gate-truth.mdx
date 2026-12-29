@@ -17,6 +17,10 @@ If the project relies on that gate, set it in the config or add the CI step. A c
 
 With `claims` in [the config](/docs/configuration#keys-for-the-weak-tests-and-merge-gate-rules), the rule also checks what your docs say about the gates ("thresholds enforced") against the real config.
 
+The global coverage thresholds of a Jest `preset` Spirolo can follow and read whole count for each config that names it. A `coverageThreshold` in the config itself replaces the preset's, as in Jest. A shared preset that sets none is reported once, at the preset, with the number of configs that inherit the gap; an installed one is reported at the config.
+
+A config that cannot be read statically and shows no thresholds gives a *could not decide* row. So does a Jest config that sets no global threshold itself and names a `preset` Spirolo could not follow or read whole: the row names the preset, since it may set one.
+
 ## Make it gate
 
 It reports at `info` until you raise it:
