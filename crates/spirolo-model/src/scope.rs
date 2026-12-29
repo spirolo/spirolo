@@ -38,10 +38,10 @@ use crate::{Diagnostic, Gate, GateTool, Model, Severity, TestFile, TestKind, Unc
 
 /// Vitest's default `include`, as Vitest documents it
 /// (`**/*.{test,spec}.?(c|m)[jt]s?(x)`), spelled for [`globset`].
-pub(crate) const VITEST_DEFAULT_INCLUDE: [&str; 1] = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"];
+const VITEST_DEFAULT_INCLUDE: [&str; 1] = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"];
 
 /// Vitest's default `exclude`, as Vitest documents it.
-pub(crate) const VITEST_DEFAULT_EXCLUDE: [&str; 5] = [
+const VITEST_DEFAULT_EXCLUDE: [&str; 5] = [
     "**/node_modules/**",
     "**/dist/**",
     "**/cypress/**",
@@ -50,7 +50,7 @@ pub(crate) const VITEST_DEFAULT_EXCLUDE: [&str; 5] = [
 ];
 
 /// Jest 30's default `testMatch`, including CommonJS/ES-module extensions.
-pub(crate) const JEST_DEFAULT_TEST_MATCH: [&str; 2] = [
+const JEST_DEFAULT_TEST_MATCH: [&str; 2] = [
     "**/__tests__/**/*.?([mc])[jt]s?(x)",
     "**/?(*.)+(spec|test).?([mc])[jt]s?(x)",
 ];
@@ -76,10 +76,10 @@ fn jest_default_match(manifests: &[Manifest], dir: &str) -> &'static [&'static s
 }
 
 /// Jest's default `testPathIgnorePatterns` — regular expressions, not globs.
-pub(crate) const JEST_DEFAULT_IGNORE: [&str; 1] = ["/node_modules/"];
+const JEST_DEFAULT_IGNORE: [&str; 1] = ["/node_modules/"];
 
 /// Playwright's default `testMatch`, as Playwright documents it.
-pub(crate) const PLAYWRIGHT_DEFAULT_TEST_MATCH: [&str; 1] = ["**/*.@(spec|test).?(c|m)[jt]s?(x)"];
+const PLAYWRIGHT_DEFAULT_TEST_MATCH: [&str; 1] = ["**/*.@(spec|test).?(c|m)[jt]s?(x)"];
 
 /// Drop every recognised case in a file its framework's runner would not collect, and
 /// hand back the compiled scopes so a later step can ask the same question. `package_dirs`

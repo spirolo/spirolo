@@ -224,6 +224,8 @@ VS Code extension is not published yet. Before 1.0, any alpha may change command
 and rule behaviour; the [changelog](CHANGELOG.md) lists every change.
 
 Static analysis can miss dynamic configuration and patterns it does not model.
+A source file above 10 MiB, or nested deeper than 1,000 brackets, is not read; the report
+names it with the other files it could not read.
 If a TypeScript configuration cannot load, Spirolo reports module-resolution problems
 and marks the findings that depend on an unresolved import as unreliable. Install
 missing dependencies and resolve the configuration warning before relying on those rows.

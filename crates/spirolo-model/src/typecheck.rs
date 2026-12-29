@@ -8,11 +8,7 @@
 //! not literal JSON, or an `include` it would inherit through `extends` — covers an unknown
 //! set, read as everything under its directory rather than as nothing.
 
-use oxc_allocator::Allocator;
-use oxc_parser::Parser;
-use oxc_span::SourceType;
-
-use crate::config_reader::{data_value, export_parts, literal_strings, named_property, ConfigPart};
+use crate::config_reader::{data_value, literal_strings, named_property, read_object};
 use crate::manifest::Manifest;
 use crate::scope::invokes;
 
@@ -125,25 +121,19 @@ fn tsc_check(root: &std::path::Path, dir: &str, project: &str) -> TypeCheck {
 fn tsconfig_globs(source: &str) -> Option<(Vec<String>, Vec<String>)> {
     // A tsconfig is JSON with comments and trailing commas, which a JavaScript object
     // literal accepts as written.
-    if crate::nesting::too_deep(source) {
-        return None;
-    }
     let wrapped = format!("module.exports = {source}");
-    let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, &wrapped, SourceType::cjs()).parse();
-    let parts = export_parts(&parsed.program);
-    let [ConfigPart::Object(config)] = parts.as_slice() else {
-        return None;
-    };
-    let include = match named_property(config, "include") {
-        Some(include) => literal_strings(data_value(include)?)?,
-        None if named_property(config, "extends").is_some() => return None,
-        None => vec!["**/*".to_owned()],
-    };
-    let exclude = match named_property(config, "exclude") {
-        Some(exclude) => literal_strings(data_value(exclude)?)?,
-        None => Vec::new(),
-    };
+    let (include, exclude) = read_object("tsconfig.cjs", &wrapped, |config| {
+        let include = match named_property(config, "include") {
+            Some(include) => literal_strings(data_value(include)?)?,
+            None if named_property(config, "extends").is_some() => return None,
+            None => vec!["**/*".to_owned()],
+        };
+        let exclude = match named_property(config, "exclude") {
+            Some(exclude) => literal_strings(data_value(exclude)?)?,
+            None => Vec::new(),
+        };
+        Some((include, exclude))
+    })?;
     let include = include
         .into_iter()
         .map(|glob| {
