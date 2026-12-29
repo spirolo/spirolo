@@ -186,6 +186,7 @@ fn check(input: &CheckInput) -> Result<String, String> {
             path: input.root.clone(),
             format: super::Format::Json,
             agent: false,
+            findings_only: false,
             config: input.config.clone(),
             rule: input.rule.clone(),
             all: input.all,

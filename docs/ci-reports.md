@@ -43,6 +43,26 @@ Both formats use the same baseline-filtered findings and exit code as the other 
 formats. Choosing an output format does not change which rules run or gate the command.
 `spirolo list` retains its graph formats: human, JSON, SARIF and agent.
 
+## JSON without the model tables
+
+`--format json` prints the findings beside the whole model Spirolo read: every module with its
+imports and exports, every test case with its assertions, and more. On a large repository the
+model is almost all of the output. A job that needs only the result asks for less:
+
+```sh
+spirolo check --format json --findings-only > spirolo.json
+```
+
+The document then has four keys, each exactly as the whole document gives it:
+
+- `schema_version`, the same number: a key that is present means the same in both;
+- `findings`, every row with all its fields;
+- `diagnostics`, what Spirolo could not read or decide;
+- `gates`, one row per configuration file that can fail the build.
+
+The option changes neither which findings are printed nor the exit code. The family commands
+take it too. With any other format it is an error, and the command exits 2.
+
 ## When files cannot be read
 
 A file Spirolo cannot read is left out of every rule: one the parser stops on, one written

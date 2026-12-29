@@ -19,7 +19,9 @@
 //! [`Gate::unread`]) has setup files it does not know, and so does a gate that lists a setup
 //! file the reader did not read (`SetupInvariants::unopened`), so each is one
 //! [`Outcome::CouldNotDecide`] row saying what could not be read, never four decided
-//! absences. The two MSW invariants are judged only when a mock
+//! absences. A Jest gate whose `preset` was not followed ([`Gate::preset_unread`]) was read
+//! itself: what it shows holds, and only the invariants it does not show are undecided, in
+//! the same single row. The two MSW invariants are judged only when a mock
 //! server is present ([`Invariant::NotApplicable`] otherwise), so a project with no MSW is
 //! never told to configure one. A gate that collects no test file and that no other run loads
 //! as a project ([`Gate::collects_no_tests`]: a fixture app's `jest` block) protects nothing,
@@ -76,10 +78,14 @@ impl Rule for FailClosedSetup {
             .filter(|gate| !gate.collects_no_tests);
         // A gate the reader could not see whole has setup files it does not know, and so
         // does one that lists a setup file the reader did not read: its invariants are
-        // undecided, not absent. One could-not-decide row per such gate; the decided gates
+        // undecided, not absent. So are those a gate does not show while a Jest preset it
+        // names was not followed. One could-not-decide row per such gate; the decided gates
         // are judged invariant by invariant.
-        let (unread, gates): (Vec<&Gate>, Vec<&Gate>) =
-            runners.partition(|gate| gate.opaque || !gate.setup.unopened.is_empty());
+        let (unread, gates): (Vec<&Gate>, Vec<&Gate>) = runners.partition(|gate| {
+            gate.opaque
+                || !gate.setup.unopened.is_empty()
+                || (!gate.preset_unread.is_empty() && !missing(gate).is_empty())
+        });
 
         let mut findings: Vec<Finding> = unread
             .into_iter()
@@ -128,7 +134,29 @@ impl FailClosedSetup {
     fn setup_unread(&self, gate: &Gate) -> Finding {
         // A config read whole that lists a file the reader did not read is a different thing
         // to fix than a config the reader cannot follow, so the row words them apart.
-        let (message, unread, explain) = if gate.opaque {
+        let (message, unread, explain) = if !gate.preset_unread.is_empty() {
+            let causes: Vec<String> = [
+                gate.unread.clone(),
+                setup_files_unread(gate),
+                gate.preset_unread.clone(),
+            ]
+            .concat();
+            let unread = causes.join("; ");
+            let explain = format!(
+                "The config names a Jest preset the reader did not follow: {unread}. A \
+                 preset can set any of the four fail-closed invariants, so one the config \
+                 does not show itself cannot be called absent: this row is not a finding \
+                 and never fails the build. Install the project's dependencies, make the \
+                 preset readable by AST (an object literal with its setup files as literal \
+                 paths), or check the preset by hand."
+            );
+            (
+                "the Jest preset the runner config names was not followed, so the setup \
+                 invariants the config does not show are undecided",
+                unread,
+                explain,
+            )
+        } else if gate.opaque {
             let unread = gate.unread.join("; ");
             let explain = format!(
                 "The reader could not decide this config statically: {unread}. Its setup \
@@ -145,13 +173,7 @@ impl FailClosedSetup {
                 explain,
             )
         } else {
-            let unread = gate
-                .setup
-                .unopened
-                .iter()
-                .map(|file| format!("setup file '{file}' was not read"))
-                .collect::<Vec<_>>()
-                .join("; ");
+            let unread = setup_files_unread(gate).join("; ");
             let explain = format!(
                 "The config lists a setup file the reader did not read: {unread}. What that \
                  file guards is therefore not known, and none of the four fail-closed \
@@ -167,6 +189,11 @@ impl FailClosedSetup {
                 explain,
             )
         };
+        let mut evidence = vec![Evidence::new("unread", unread)];
+        // The config was read, so what it shows is decided: say which invariants are not.
+        if !gate.preset_unread.is_empty() && !gate.opaque && gate.setup.unopened.is_empty() {
+            evidence.push(Evidence::new("undecided", missing(gate).join(", ")));
+        }
         Finding {
             rule: self.name(),
             severity: Severity::Info,
@@ -174,7 +201,7 @@ impl FailClosedSetup {
             location: Location::at(gate.source.clone(), Span::default()),
             related: Vec::new(),
             message: message.to_owned(),
-            evidence: vec![Evidence::new("unread", unread)],
+            evidence,
             explain,
             anchor: "setup-unread".to_owned(),
             test: None,
@@ -241,6 +268,24 @@ impl FailClosedSetup {
             proposal: None,
         }
     }
+}
+
+/// The slugs of the invariants a gate's setup does not show, in the order the rule checks.
+fn missing(gate: &Gate) -> Vec<&'static str> {
+    INVARIANTS
+        .iter()
+        .filter(|invariant| invariant.state(gate) == Invariant::Absent)
+        .map(|invariant| invariant.slug())
+        .collect()
+}
+
+/// One cause per setup file the config lists and the reader did not read.
+fn setup_files_unread(gate: &Gate) -> Vec<String> {
+    gate.setup
+        .unopened
+        .iter()
+        .map(|file| format!("setup file '{file}' was not read"))
+        .collect()
 }
 
 /// The preset a gate's missing invariant is decided at, or `None` when the gap is the
