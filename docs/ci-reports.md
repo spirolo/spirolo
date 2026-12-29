@@ -136,7 +136,10 @@ The rules that read imports would report the holes as findings, so every `check`
 
 - when the root config failed or the dependencies are not installed, the human report prints
   a `! module resolution failed` warning under the health line, with the config that failed,
-  the likely cause and the fix (install dependencies, e.g. `npm ci`, then rerun);
+  the likely cause and the fix. The fix is to install dependencies (e.g. `npm ci`) only when a
+  config misses a package it extends. A config at fault itself is named with what is wrong:
+  `syntax error in tsconfig.json at line 4`, an invalid value, a file it extends or references
+  that does not exist, a circular `extends`;
 - when only nested configs failed in an installed project (a stale `archive/` app extending a
   removed preset), it prints one closing ` note` line instead, naming the directories, the
   imports left unresolved and the rows marked;

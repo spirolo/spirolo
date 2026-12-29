@@ -381,6 +381,38 @@ fn an_unknown_import_blames_a_tsconfig_only_when_one_above_it_failed() {
 }
 
 #[test]
+fn an_unknown_import_asks_to_install_only_when_the_nearest_tsconfig_misses_a_package() {
+    let mut model = unknown_import(&["src/tsconfig.json", "tsconfig.json"]);
+    let fault = "syntax error in tsconfig.json at line 4".to_owned();
+    model
+        .tsconfig_faults
+        .insert("tsconfig.json".to_owned(), fault.clone());
+    let install = "install the tsconfig's extends and re-check";
+    assert_eq!(
+        proposed(&model)[0].proposal,
+        Some(Proposal::Keep {
+            reason: install.to_owned()
+        })
+    );
+    model
+        .tsconfig_faults
+        .insert("src/tsconfig.json".to_owned(), fault);
+    let findings = proposed(&model);
+    assert_eq!(
+        findings[0].proposal,
+        Some(Proposal::Keep {
+            reason: "correct or create the file the tsconfig fails on and re-check".to_owned()
+        })
+    );
+    assert_eq!(
+        findings[0].explain,
+        "src/a.test.ts imports ./b, and no file is at that path, but the resolver could not \
+         load the tsconfig that applies to it (syntax error in tsconfig.json at line 4), whose \
+         rootDirs may place the module elsewhere. Correct or create the file named and run again."
+    );
+}
+
+#[test]
 fn an_unknown_import_of_a_directory_with_an_unread_manifest_asks_to_fix_the_manifest() {
     let mut model = unknown_import(&["tsconfig.json"]);
     model.modules[0].imports[0].unread_manifest = true;
