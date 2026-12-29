@@ -1180,6 +1180,54 @@ fn the_human_view_names_the_files_it_could_not_read_under_the_health_line() {
 }
 
 #[test]
+fn a_run_that_read_no_test_file_prints_no_grade_and_says_why() {
+    // Two sources are read here, so the run is not empty: only the tests were not read.
+    let root = flow_project("unread-no-grade", 0);
+    write(&root, "src/fine.js", "export const fine = 1;\n");
+    write(&root, "src/more.js", "export const more = 2;\n");
+    let lines = human_lines(&root, &[]);
+    assert_eq!(
+        lines[1..3],
+        [
+            "Health not graded: no test file could be read",
+            "! 2 of 4 files could not be read: nothing in them was checked",
+        ],
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn a_run_that_read_no_file_prints_no_grade_even_when_it_knows_no_test_file() {
+    // Without a readable `package.json` no runner is known, so no file counts as a test file.
+    let root = flow_project("unread-no-runner", 0);
+    write(&root, "package.json", "{ bad\n");
+    let lines = human_lines(&root, &[]);
+    assert!(lines[0].contains(" 0 test files "), "{lines:#?}");
+    assert_eq!(
+        lines[1], "Health not graded: no file could be read",
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn a_grade_that_leaves_files_out_says_how_many_it_covers() {
+    // One of the two test files is read, so there is a grade; two of the five files are not.
+    let root = flow_project("unread-covers", 0);
+    write(&root, "src/fine.js", "export const fine = 1;\n");
+    write(&root, "src/more.js", "export const more = 2;\n");
+    write(
+        &root,
+        "src/fine.test.js",
+        "import { fine } from './fine';\nit('is one', () => { expect(fine).toBe(1); });\n",
+    );
+    let lines = human_lines(&root, &[]);
+    assert!(
+        lines[1].starts_with("Health A (") && lines[1].ends_with(") on 3 of 5 files"),
+        "{lines:#?}"
+    );
+}
+
+#[test]
 fn the_human_view_lists_three_unread_files_and_counts_the_rest() {
     let root = flow_project("unread-many", 3);
     write(&root, "src/fine.js", "export const fine = 1;\n");
@@ -1206,6 +1254,70 @@ fn one_unread_file_past_the_three_listed_is_counted_in_the_singular() {
         "{lines:#?}"
     );
     assert_eq!(lines[7], "", "{lines:#?}");
+}
+
+/// The markdown `check` report on `root`, up to its rule table.
+fn markdown_opening(root: &Path) -> String {
+    let output = spirolo()
+        .args(["check", "--format", "markdown"])
+        .arg(root)
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    let (opening, _) = report.split_once("## Rule status").unwrap();
+    opening.to_owned()
+}
+
+#[test]
+fn the_markdown_view_says_why_there_is_no_grade_and_names_the_unread_files() {
+    let root = flow_project("unread-markdown", 0);
+    assert_eq!(
+        markdown_opening(&root),
+        "# Spirolo\n\n\
+         Health not graded: no test file could be read.\n\n\
+         2 of 2 files could not be read: nothing in them was checked.\n\n\
+         | File | Reason |\n| --- | --- |\n\
+         | src/&#95;&#95;tests&#95;&#95;/add-test.js:1 | Flow is not supported |\n\
+         | src/add.js:1 | Flow is not supported |\n\n"
+    );
+}
+
+#[test]
+fn the_markdown_view_lists_three_unread_files_and_counts_the_rest() {
+    // A test file is read here, so nothing is said about the grade.
+    let root = flow_project("unread-markdown-many", 3);
+    write(
+        &root,
+        "src/ok.test.js",
+        "it('is', () => { expect(1).toBe(1); });\n",
+    );
+    assert_eq!(
+        markdown_opening(&root),
+        "# Spirolo\n\n\
+         5 of 6 files could not be read: nothing in them was checked.\n\n\
+         | File | Reason |\n| --- | --- |\n\
+         | src/&#95;&#95;tests&#95;&#95;/add-test.js:1 | Flow is not supported |\n\
+         | src/add.js:1 | Flow is not supported |\n\
+         | src/broken0.js:1 | Unexpected token |\n\n\
+         and 2 more files (spirolo list shows them)\n\n"
+    );
+}
+
+#[test]
+fn a_project_read_whole_has_a_bare_grade_and_a_markdown_view_without_a_warning() {
+    let root = project("read-whole");
+    write(
+        &root,
+        "src/ok.test.ts",
+        "import { it, expect } from 'vitest'\n\
+         it('has a value', () => { expect(sum(1, 2)).toBe(3) })\n",
+    );
+    let lines = human_lines(&root, &[]);
+    assert!(
+        lines[1].starts_with("Health ") && lines[1].ends_with(')'),
+        "{lines:#?}"
+    );
+    assert_eq!(markdown_opening(&root), "# Spirolo\n\n");
 }
 
 #[test]

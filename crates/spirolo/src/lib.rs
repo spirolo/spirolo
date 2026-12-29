@@ -578,7 +578,9 @@ fn render_check(
                 Format::Json => spirolo_report::to_check_json(&run.model, &diff.surfaced),
                 Format::Sarif => spirolo_report::to_sarif(&diff.surfaced, VERSION),
                 Format::Agent => spirolo_report::render_check_agent(&run.model, &diff.surfaced),
-                Format::Markdown => spirolo_report::render_check_markdown(&diff.surfaced),
+                Format::Markdown => {
+                    spirolo_report::render_check_markdown(&run.model, &diff.surfaced)
+                }
                 Format::GithubAnnotations => {
                     spirolo_report::render_github_annotations(&diff.surfaced)
                 }
@@ -606,7 +608,7 @@ fn render_check(
             Format::Json => spirolo_report::to_check_json(&run.model, &findings),
             Format::Sarif => spirolo_report::to_sarif(&findings, VERSION),
             Format::Agent => spirolo_report::render_check_agent(&run.model, &findings),
-            Format::Markdown => spirolo_report::render_check_markdown(&findings),
+            Format::Markdown => spirolo_report::render_check_markdown(&run.model, &findings),
             Format::GithubAnnotations => spirolo_report::render_github_annotations(&findings),
         };
         let code = spirolo_report::tally(&run.ran, &findings).exit_code();

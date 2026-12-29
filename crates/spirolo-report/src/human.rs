@@ -4,7 +4,7 @@
 //! knows that the JSON does not is how long the run took.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::time::Duration;
 
@@ -231,7 +231,7 @@ fn format_elapsed(elapsed: Duration) -> String {
     }
 }
 
-/// How many files the unread-files warning names before it counts the rest.
+/// How many files the unread-files warning, human or markdown, names before it counts the rest.
 const UNREAD_SHOWN: usize = 3;
 
 /// The files the run could not read at all ([`ParseStatus::Failed`]: not parsed, in a
@@ -239,8 +239,7 @@ const UNREAD_SHOWN: usize = 3;
 /// the diagnostic that says why when the model has one: the file's first error, or without
 /// an error its first diagnostic. No rule saw anything in them, so a run that lists some has
 /// not checked the whole project.
-#[must_use]
-pub(crate) fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
+fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)> {
     let mut why: BTreeMap<&str, &Diagnostic> = BTreeMap::new();
     for diagnostic in &model.diagnostics {
         let Some(file) = diagnostic.file.as_deref() else {
@@ -261,22 +260,72 @@ pub(crate) fn unread_files(model: &Model) -> Vec<(&Module, Option<&Diagnostic>)>
         .collect()
 }
 
+/// What the human and markdown reports say about the files the run could not read, so that
+/// both say the same.
+pub(crate) struct Unread<'a> {
+    /// Why the run has no health grade, or `None` when it has one: the project has test files
+    /// and the run read none of them, or the run read no file at all. A project where some
+    /// file was read and none is known as a test file keeps its grade.
+    pub(crate) not_graded: Option<&'static str>,
+    /// How many files the grade covers: `3 of 5 files`.
+    pub(crate) read: String,
+    /// The sentence that opens the warning: how many of how many files.
+    pub(crate) count: String,
+    /// The first [`UNREAD_SHOWN`] of [`unread_files`].
+    pub(crate) named: Vec<(&'a Module, Option<&'a Diagnostic>)>,
+    /// The count of the files past the named ones, when there are some.
+    pub(crate) rest: Option<String>,
+}
+
+/// The [`Unread`] of a run, `None` when every file was read.
+pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
+    let mut named = unread_files(model);
+    let unread = named.len();
+    if unread == 0 {
+        return None;
+    }
+    let files = model.modules.len();
+    let paths: BTreeSet<&str> = named
+        .iter()
+        .map(|(module, _)| module.path.as_str())
+        .collect();
+    let tests = &model.test_files;
+    let not_graded = if !tests.is_empty() && tests.iter().all(|t| paths.contains(t.file.as_str())) {
+        Some("no test file could be read")
+    } else if unread == files {
+        Some("no file could be read")
+    } else {
+        None
+    };
+    named.truncate(UNREAD_SHOWN);
+    let more = unread - named.len();
+    let plural = if more == 1 { "file" } else { "files" };
+    Some(Unread {
+        not_graded,
+        read: format!("{} of {files} files", files - unread),
+        count: format!("{unread} of {files} files could not be read: nothing in them was checked"),
+        named,
+        rest: (more > 0).then(|| format!("and {more} more {plural} (spirolo list shows them)")),
+    })
+}
+
+/// The warnings a check-family human report prints under its health line, about input the run
+/// went without: the files it could not read, then a module resolution that could not load.
+pub(crate) fn write_input_warnings(out: &mut String, model: &Model) {
+    write_unread_warning(out, model);
+    write_resolution_warning(out, model);
+}
+
 /// The warning a check-family human report prints under its health line when some files
 /// could not be read: how many of how many, then the first [`UNREAD_SHOWN`] with the line and
 /// the reason (the reason alone when it opens with the path), then a count of the rest.
 /// Nothing when every file was read.
-pub(crate) fn write_unread_warning(out: &mut String, model: &Model) {
-    let unread = unread_files(model);
-    if unread.is_empty() {
+fn write_unread_warning(out: &mut String, model: &Model) {
+    let Some(unread) = unread(model) else {
         return;
-    }
-    let _ = writeln!(
-        out,
-        "! {} of {} files could not be read: nothing in them was checked",
-        unread.len(),
-        model.modules.len(),
-    );
-    for (module, why) in unread.iter().take(UNREAD_SHOWN) {
+    };
+    let _ = writeln!(out, "! {}", unread.count);
+    for (module, why) in &unread.named {
         let line = why
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
@@ -302,10 +351,8 @@ pub(crate) fn write_unread_warning(out: &mut String, model: &Model) {
             }
         }
     }
-    let more = unread.len().saturating_sub(UNREAD_SHOWN);
-    if more > 0 {
-        let files = if more == 1 { "file" } else { "files" };
-        let _ = writeln!(out, "  and {more} more {files} (spirolo list shows them)");
+    if let Some(rest) = unread.rest {
+        let _ = writeln!(out, "  {rest}");
     }
 }
 
@@ -343,7 +390,7 @@ const UNLOADABLE_SHOWN: usize = 3;
 /// module resolution could not load for the project (a `module_resolution_failed` warning):
 /// a banner, the configs that failed, then the cause and the fix one clause a line. Nothing
 /// when resolution loaded, or when only nested configs failed ([`is_resolution_note`]).
-pub(crate) fn write_resolution_warning(out: &mut String, model: &Model) {
+fn write_resolution_warning(out: &mut String, model: &Model) {
     let Some(failure) = model
         .diagnostics
         .iter()
