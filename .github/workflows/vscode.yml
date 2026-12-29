@@ -21,7 +21,7 @@ jobs:
         with: { node-version: '22' }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --locked -p spirolo --bin spirolo
-      - run: npm ci --prefix editors/vscode --no-audit --no-fund
+      - run: npm ci --prefix editors/vscode --ignore-scripts --no-audit --no-fund
       # electron.mjs names the VS Code version it downloads, so its hash is the key.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

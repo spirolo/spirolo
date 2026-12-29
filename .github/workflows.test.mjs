@@ -448,7 +448,7 @@ test('the VS Code extension runs in a pinned, cached VS Code on every pull reque
   const at = run => job.steps.findIndex(step => step.run === run);
   const suite = at('xvfb-run -a npm --prefix editors/vscode run test:electron');
   assert.ok(suite >= 0, 'runs every phase of the suite');
-  for (const before of ['cargo build --locked -p spirolo --bin spirolo', 'npm ci --prefix editors/vscode --no-audit --no-fund']) {
+  for (const before of ['cargo build --locked -p spirolo --bin spirolo', 'npm ci --prefix editors/vscode --ignore-scripts --no-audit --no-fund']) {
     assert.ok(at(before) >= 0 && at(before) < suite, `before the suite: ${before}`);
   }
   // One exact VS Code version, written in the runner script only. The cache key follows that file,
