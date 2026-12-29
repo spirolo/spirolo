@@ -225,8 +225,8 @@ and rule behaviour; the [changelog](CHANGELOG.md) lists every change.
 
 Static analysis can miss dynamic configuration and patterns it does not model.
 If a TypeScript configuration cannot load, Spirolo reports module-resolution problems
-and marks affected findings as unreliable. Install missing dependencies and resolve
-the configuration warning before relying on those rows.
+and marks the findings that depend on an unresolved import as unreliable. Install
+missing dependencies and resolve the configuration warning before relying on those rows.
 
 The human report caps displayed files and findings. `spirolo check --rule <rule> --all`
 shows the full report for that rule, including experimental or dropped findings.

@@ -385,3 +385,204 @@ fn a_workspace_package_the_missing_base_may_map_stays_unknown() {
         (None, Some("unknown"))
     );
 }
+
+/// Each row of `rule` as its file, its outcome and whether it is marked unreliable. The
+/// evidence entry and the message's suffix come together or not at all.
+fn rows(report: &Value, rule: &str) -> Vec<(String, String, bool)> {
+    let mut rows: Vec<(String, String, bool)> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == rule)
+        .map(|finding| {
+            let entry = finding["evidence"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|evidence| evidence["key"] == "unreliable");
+            let suffix = finding["message"]
+                .as_str()
+                .unwrap()
+                .ends_with(" (unreliable: module resolution failed)");
+            assert_eq!(entry, suffix, "{finding}");
+            (
+                finding["file"].as_str().unwrap().to_owned(),
+                finding["outcome"].as_str().unwrap().to_owned(),
+                entry,
+            )
+        })
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// `(file, outcome, marked)`, as [`rows`] gives them.
+fn row(file: &str, outcome: &str, marked: bool) -> (String, String, bool) {
+    (file.to_owned(), outcome.to_owned(), marked)
+}
+
+/// A test that only asserts an absence, under `imports`.
+fn absence(imports: &str) -> String {
+    format!(
+        "import {{ render, screen }} from '@testing-library/react';\n\
+         import {{ it, expect }} from 'vitest';\n\
+         {imports}\n\
+         it('shows no price', () => {{\n\
+         \x20 render(<Banner />);\n\
+         \x20 expect(screen.queryByText('price')).not.toBeInTheDocument();\n\
+         }});\n"
+    )
+}
+
+#[test]
+fn an_absence_anchor_row_is_unreliable_only_when_its_own_file_has_an_unknown_import() {
+    let root = project(
+        "marks-absence",
+        &[
+            PACKAGE,
+            HIDDEN_BASE,
+            BANNER,
+            (
+                "src/Known.test.tsx",
+                &absence("import { Banner } from './Banner';"),
+            ),
+            (
+                "src/Unknown.test.tsx",
+                &absence("import { Banner } from '@/Banner';"),
+            ),
+        ],
+    );
+    assert_eq!(
+        rows(&check(&root), "absence-anchor"),
+        [
+            row("src/Known.test.tsx", "finding", false),
+            row("src/Unknown.test.tsx", "finding", true),
+        ]
+    );
+}
+
+#[test]
+fn an_orphan_test_row_is_unreliable_only_when_its_import_stayed_unknown() {
+    let test = |import: &str| {
+        format!(
+            "import {{ it, expect }} from 'vitest';\n{import}\nit('adds', () => {{ expect(1).toBe(1); }});\n"
+        )
+    };
+    let root = project(
+        "marks-orphan",
+        &[
+            PACKAGE,
+            HIDDEN_BASE,
+            (
+                "vitest.config.ts",
+                "import { defineConfig } from 'vitest/config';\n\
+                 export default defineConfig({ test: { include: ['src/**/*.test.ts'] } });\n",
+            ),
+            // Not a project import for sure, so no row at all.
+            ("src/alias.test.ts", &test("import { a } from '@/a';")),
+            ("src/gone.test.ts", &test("import { b } from './b';")),
+            // Its own config loads, so its import is missing, not unknown.
+            ("src/own/tsconfig.json", "{}"),
+            ("src/own/gone.test.ts", &test("import { b } from './b';")),
+            ("other/never.test.ts", &test("import { a } from '@/a';")),
+        ],
+    );
+    assert_eq!(
+        rows(&check(&root), "orphan-test"),
+        [
+            row("other/never.test.ts", "finding", false),
+            row("src/gone.test.ts", "could_not_decide", true),
+            row("src/own/gone.test.ts", "finding", false),
+        ]
+    );
+}
+
+#[test]
+fn an_unused_mock_row_is_unreliable_only_when_an_unknown_import_left_it_undecided() {
+    // `./mailer` is mocked and nothing the model could follow imports it.
+    let test = |imports: &str| {
+        format!(
+            "import {{ it, expect, vi }} from 'vitest';\n{imports}\n\
+             vi.mock('./mailer');\n\
+             it('adds', () => {{ expect(1).toBe(1); }});\n"
+        )
+    };
+    let root = project(
+        "marks-mock",
+        &[
+            PACKAGE,
+            HIDDEN_BASE,
+            ("src/mailer.ts", "export const send = () => {};\n"),
+            ("src/plain.ts", "export const plain = 1;\n"),
+            (
+                "src/deep.ts",
+                "import { x } from '@/x';\nexport const deep = x;\n",
+            ),
+            // What leaves this one undecided is `vitest`, which the install brings whatever
+            // the tsconfig says.
+            (
+                "src/package.test.ts",
+                &test("import { plain } from './plain';"),
+            ),
+            ("src/deep.test.ts", &test("import { deep } from './deep';")),
+            // The mocked module itself is the unknown one.
+            (
+                "src/target.test.ts",
+                "import { it, expect, vi } from 'vitest';\n\
+                 import { plain } from './plain';\n\
+                 vi.mock('@/mailer');\n\
+                 it('adds', () => { expect(plain).toBe(1); });\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        rows(&check(&root), "unused-mock"),
+        [
+            row("src/deep.test.ts", "could_not_decide", true),
+            row("src/package.test.ts", "could_not_decide", false),
+            row("src/target.test.ts", "could_not_decide", true),
+        ]
+    );
+}
+
+#[test]
+fn an_untested_hotspot_row_is_unreliable_only_when_a_test_reaches_an_unknown_import() {
+    let hot = "export function price(n: number) {\n\
+               \x20 if (n > 10) return n * 2;\n\
+               \x20 return n > 5 ? n : 0;\n\
+               }\n";
+    let test = "import { it, expect } from 'vitest';\n\
+                import { cart } from './cart';\n\
+                it('is empty', () => { expect(cart).toEqual([]); });\n";
+    for (name, cart, marked) in [
+        // No test's closure has a hole: `price.ts` is not reached, install or no install.
+        ("followed", "export const cart = [];\n", false),
+        // `cart.ts` imports what may be `price.ts` under the base's alias.
+        (
+            "hole",
+            "import { price } from '@/price';\nexport const cart = [].map(price);\n",
+            true,
+        ),
+    ] {
+        let root = project(
+            &format!("marks-hotspot-{name}"),
+            &[
+                PACKAGE,
+                HIDDEN_BASE,
+                ("src/price.ts", hot),
+                ("src/cart.ts", cart),
+                ("src/cart.test.ts", test),
+                // No test reaches this one, so its hole weakens nothing.
+                (
+                    "src/page.ts",
+                    "import { a } from '@/a';\nexport const page = a;\n",
+                ),
+            ],
+        );
+        let rows = rows(&check(&root), "untested-hotspot");
+        assert!(
+            rows.contains(&row("src/price.ts", "finding", marked)),
+            "{name}: {rows:?}"
+        );
+    }
+}

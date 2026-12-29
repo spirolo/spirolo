@@ -45,7 +45,7 @@ runner presets are followed through imports with a bounded depth.
 
 Workspace information comes from package manifests and `pnpm-workspace.yaml`.
 Install dependencies before analysis when configuration extends installed packages.
-An unresolved base configuration can leave imports unknown; affected findings carry
+An unresolved base configuration can leave the imports that depend on it unknown; affected findings carry
 [resolution diagnostics](ci-reports.md#when-module-resolution-cannot-load).
 
 Dynamic imports, custom loaders, computed configuration and unsupported syntax can
