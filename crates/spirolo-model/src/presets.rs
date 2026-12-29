@@ -94,7 +94,14 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         // with the preset's first, scalars keep the kit's value when it sets one.
         let own = std::mem::replace(gate, inherited);
         let imports = own.preset_imports.clone();
+        // A spread in an import that comes after the kit's own object may replace its keys, so
+        // what the spreads of the imports may replace is merged once more, over the kit's.
+        let mut spreads = Gate::blank(&own.source, own.tool);
+        if own.import_after_own_keys {
+            spreads.behind_spread.clone_from(&gate.behind_spread);
+        }
         merge_into(gate, own);
+        merge_into(gate, spreads);
         // A rootDir outside the root that the kit does not replace leaves what the gate
         // collects unknown.
         gate.selection_unapplied |= gate.root_dir_outside;

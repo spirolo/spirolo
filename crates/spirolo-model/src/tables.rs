@@ -1347,11 +1347,15 @@ pub struct Gate {
     #[serde(skip)]
     pub spreads_only: bool,
     /// What a spread the reader did not follow may replace, because no config object writes it
-    /// after its last spread: `restoreMocks`, Jest's `rootDir` and `preset`, and each setup
-    /// file as [`Gate::setup_files`] spells it. The setup reader takes no safeguard from
+    /// after its last spread: `restoreMocks`, Jest's `rootDir`, `preset` and `setupFiles` (for
+    /// both its setup lists), and each setup file as [`Gate::setup_files`] spells it. The setup reader takes no safeguard from
     /// these, nor from a `<rootDir>` file while `rootDir` is one of them. An in-memory fact.
     #[serde(skip)]
     pub behind_spread: Vec<String>,
+    /// True when the config merges an import after an object of its own that writes a key, so
+    /// a spread in the import may replace that key. An in-memory fact for [`crate::presets`].
+    #[serde(skip)]
+    pub import_after_own_keys: bool,
     /// True when the config sets a custom `resolveSnapshotPath` — a snapshot-path convention
     /// the model cannot follow, so `stale-snapshot` says "could not decide" for the whole
     /// project rather than report every `.snap` as orphaned. An in-memory fact for the rule,
@@ -1455,6 +1459,7 @@ impl Gate {
             unread: Vec::new(),
             spreads_only: false,
             behind_spread: Vec::new(),
+            import_after_own_keys: false,
             snapshot_resolver: false,
             jest_preset: None,
             preset_unread: Vec::new(),

@@ -404,14 +404,19 @@ fn is_module_exports(target: &oxc_ast::ast::AssignmentTarget<'_>) -> bool {
 /// preset follower to resolve; an unreadable part is recorded on the gate with its reason
 /// ([`Gate::could_not_read`]).
 pub fn read_parts(tool: GateTool, parts: &[ConfigPart<'_>], gate: &mut Gate) {
+    let mut own_keys = false;
     for part in parts {
         match part {
             ConfigPart::Object(object) => {
+                own_keys |= !object.properties.is_empty();
                 let mut piece = Gate::blank(&gate.source, tool);
                 read_config(tool, object, &mut piece);
                 merge_into(gate, piece);
             }
-            ConfigPart::Import(import) => gate.preset_imports.push(import.clone()),
+            ConfigPart::Import(import) => {
+                gate.import_after_own_keys |= own_keys;
+                gate.preset_imports.push(import.clone());
+            }
             ConfigPart::Unreadable(why) => gate.could_not_read(why.clone()),
         }
     }
@@ -451,6 +456,12 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
         "preset" => part.jest_preset.is_none(),
         _ => true,
     });
+    // `Object.assign`, which merges Jest configs, keeps only the later list, where Vitest's
+    // `mergeConfig` joins the two: a spread that may set Jest's may drop the files before it.
+    if part.behind_spread.iter().any(|key| key == "setupFiles") {
+        gate.behind_spread.extend_from_slice(&gate.setup_files);
+    }
+    gate.behind_spread.extend(part.behind_spread);
     append(&mut gate.include, part.include);
     append(&mut gate.test_regex, part.test_regex);
     gate.collection_projects.extend(part.collection_projects);
@@ -498,7 +509,6 @@ pub fn merge_into(gate: &mut Gate, part: Gate) {
     gate.selection_unapplied |= part.selection_unapplied;
     gate.jest_preset = part.jest_preset.or_else(|| gate.jest_preset.take());
     append(&mut gate.preset_unread, part.preset_unread);
-    append(&mut gate.behind_spread, part.behind_spread);
 }
 
 /// Mark the gate opaque when an object mixes in a spread (`...x`), whose value the reader
@@ -589,9 +599,6 @@ fn unread_scalar<T>(gate: &mut Gate, key: &str, literal: &str) -> Option<T> {
 fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     read_runner_common(object, gate);
     if let Some(preset) = named_property(object, "preset") {
-        if behind_spread(object, "preset") {
-            gate.behind_spread.push("preset".to_owned());
-        }
         gate.jest_preset = data_value(preset).and_then(string_value);
         if gate.jest_preset.is_none() {
             gate.preset_unread
@@ -601,8 +608,14 @@ fn read_jest(object: &ObjectExpression<'_>, gate: &mut Gate) {
     if let Some(roots) = named_property(object, "roots") {
         gate.collection_roots = string_array(roots, "roots", gate);
     }
-    if behind_spread(object, "rootDir") {
-        gate.behind_spread.push("rootDir".to_owned());
+    for key in ["preset", "rootDir"] {
+        if behind_spread(object, key) {
+            gate.behind_spread.push(key.to_owned());
+        }
+    }
+    // The model keeps the two lists as one, so one key stands for both.
+    if behind_spread(object, "setupFiles") || behind_spread(object, "setupFilesAfterEnv") {
+        gate.behind_spread.push("setupFiles".to_owned());
     }
     if let Some(root) = named_property(object, "rootDir") {
         let dir = gate.source.rsplit_once('/').map_or("", |(dir, _)| dir);

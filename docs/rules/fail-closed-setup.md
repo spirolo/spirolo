@@ -25,6 +25,8 @@ spread. The others, and those written before a spread, give one undecided result
 them in `undecided`. A spread written after `test: { ... }` in a Vitest configuration may
 replace the whole object. In a Jest configuration, a `<rootDir>` setup file counts only
 when `rootDir` is also written after the last spread, since the spread may set it.
+What a spread adds under a key the configuration does not write is not checked: `projects`
+that do not inherit the safeguards, or a setup file that starts a mock server.
 
 Setup files are read from the paths the configuration lists, exactly as written. A
 relative path is read from the directory of the configuration, also when a Jest

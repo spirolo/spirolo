@@ -3331,3 +3331,72 @@ fn a_config_unread_for_more_than_its_spread_stays_undecided_as_a_whole() {
         assert_eq!(undecided_safeguards(&root), undecided(""), "{keys}");
     }
 }
+
+#[test]
+fn a_spread_in_a_later_jest_object_may_replace_the_setup_files_and_the_preset_before_it() {
+    // `Object.assign` keeps the last value of each key, so a list or a preset the spread
+    // holds is the one Jest loads.
+    for (name, earlier) in [
+        (
+            "fcs-spread-assigned-setup",
+            "setupFilesAfterEnv: ['./guard.js']",
+        ),
+        (
+            "fcs-spread-assigned-preset",
+            "preset: './preset/jest-preset.js'",
+        ),
+    ] {
+        let root = spread_project(
+            name,
+            "jest.config.js",
+            &format!(
+                "module.exports = Object.assign({{}}, {{ {earlier} }}, {{\n\
+                 \x20 ...require('./base'),\n\
+                 \x20 restoreMocks: true,\n\
+                 }});\n"
+            ),
+        );
+        write(
+            &root,
+            "preset/jest-preset.js",
+            "module.exports = { setupFilesAfterEnv: ['./guard.js'] };\n",
+        );
+        write(&root, "preset/guard.js", &guarding_setup("jest"));
+        assert_eq!(
+            undecided_safeguards(&root),
+            undecided("console-guard"),
+            "{earlier}"
+        );
+    }
+}
+
+#[test]
+fn a_spread_in_a_shared_config_merged_last_may_replace_what_the_config_writes() {
+    for (name, config, source, shared, left) in [
+        (
+            "fcs-spread-shared-last",
+            "vitest.config.js",
+            "import shared from './shared.js';\n\
+             export default mergeConfig(\n\
+             \x20 { test: { restoreMocks: true, setupFiles: ['./guard.js'] } },\n\
+             \x20 shared,\n\
+             );\n",
+            "export default { test: { ...common } };\n",
+            "restore-mocks",
+        ),
+        (
+            "fcs-spread-jest-shared-last",
+            "jest.config.js",
+            "module.exports = Object.assign(\n\
+             \x20 { restoreMocks: true, setupFilesAfterEnv: ['./guard.js'] },\n\
+             \x20 require('./shared.js'),\n\
+             );\n",
+            "module.exports = { ...common };\n",
+            "console-guard, restore-mocks",
+        ),
+    ] {
+        let root = spread_project(name, config, source);
+        write(&root, "shared.js", shared);
+        assert_eq!(undecided_safeguards(&root), undecided(left), "{config}");
+    }
+}
