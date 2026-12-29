@@ -391,3 +391,35 @@ fn an_unknown_import_of_a_directory_with_an_unread_manifest_asks_to_fix_the_mani
         })
     );
 }
+
+#[test]
+fn an_import_of_the_build_output_asks_to_build_the_package() {
+    let model = Model {
+        test_cases: vec![test_case("src/a.test.ts")],
+        modules: vec![module(
+            "src/a.test.ts",
+            &[("../dist", Some("build_output"))],
+        )],
+        ..Model::default()
+    };
+    let findings = proposed(&model);
+    assert_eq!(findings.len(), 1, "{findings:#?}");
+    assert_eq!(findings[0].outcome, Outcome::CouldNotDecide);
+    assert_eq!(
+        findings[0].message,
+        "the test imports ../dist, the package's build output, which is not built here"
+    );
+    assert!(
+        findings[0]
+            .explain
+            .ends_with("Build the package and run again."),
+        "{}",
+        findings[0].explain
+    );
+    assert_eq!(
+        findings[0].proposal,
+        Some(Proposal::Keep {
+            reason: "build the package and re-check".to_owned()
+        })
+    );
+}
