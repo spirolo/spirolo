@@ -3400,3 +3400,64 @@ fn a_spread_in_a_shared_config_merged_last_may_replace_what_the_config_writes() 
         assert_eq!(undecided_safeguards(&root), undecided(left), "{config}");
     }
 }
+
+#[test]
+fn a_preset_a_later_jest_object_names_is_the_one_an_earlier_spread_could_set() {
+    let root = spread_project(
+        "fcs-spread-assigned-over-preset",
+        "jest.config.js",
+        "module.exports = Object.assign({ ...require('./base') }, {\n\
+         \x20 preset: './preset/jest-preset.js',\n\
+         \x20 restoreMocks: true,\n\
+         });\n",
+    );
+    write(
+        &root,
+        "preset/jest-preset.js",
+        "module.exports = { setupFilesAfterEnv: ['./guard.js'] };\n",
+    );
+    write(&root, "preset/guard.js", &guarding_setup("jest"));
+    assert_eq!(findings(&root), Vec::<Value>::new());
+}
+
+#[test]
+fn a_spread_may_replace_one_jest_setup_list_while_the_object_writes_the_other() {
+    let root = spread_project(
+        "fcs-spread-assigned-one-list",
+        "jest.config.js",
+        "module.exports = Object.assign({ setupFiles: ['./throw.js'] }, {\n\
+         \x20 ...require('./base'),\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['./matchers.js'],\n\
+         });\n",
+    );
+    write(
+        &root,
+        "throw.js",
+        "console.error = (message) => { throw new Error(message); };\n",
+    );
+    write(&root, "matchers.js", "expect.extend({});\n");
+    assert_eq!(undecided_safeguards(&root), undecided("console-guard"));
+}
+
+#[test]
+fn a_mock_server_started_before_the_spread_leaves_both_of_its_safeguards_undecided() {
+    let root = spread_project(
+        "fcs-spread-after-server",
+        "vitest.config.ts",
+        "export default {\n\
+         \x20 test: { setupFiles: ['./server.js'], ...shared, restoreMocks: true },\n\
+         };\n",
+    );
+    write(
+        &root,
+        "server.js",
+        "import { setupServer } from 'msw/node';\n\
+         const server = setupServer();\n\
+         beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));\n",
+    );
+    assert_eq!(
+        undecided_safeguards(&root),
+        undecided("unhandled-request-error, console-guard, global-server")
+    );
+}
