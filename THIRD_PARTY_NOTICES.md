@@ -26,9 +26,9 @@ texts ship inside each crate's source package on crates.io.
 | byteorder | 1.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/byteorder |
 | castaway | 0.2.4 | MIT | https://github.com/sagebind/castaway |
 | cfg-if | 1.0.4 | MIT OR Apache-2.0 | https://github.com/rust-lang/cfg-if |
-| clap | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
-| clap_builder | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
-| clap_derive | 4.6.7 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| clap | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
+| clap_derive | 4.6.9 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | clap_lex | 1.1.0 | MIT OR Apache-2.0 | https://github.com/clap-rs/clap |
 | colorchoice | 1.0.5 | MIT OR Apache-2.0 | https://github.com/rust-cli/anstyle.git |
 | compact_str | 0.10.0 | MIT | https://github.com/ParkMyCar/compact_str |
@@ -40,7 +40,6 @@ texts ship inside each crate's source package on crates.io.
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | dashmap | 6.2.1 | MIT | https://github.com/xacrimon/dashmap |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 | https://github.com/yaahc/displaydoc |
-| dragonbox_ecma | 0.1.12 | Apache-2.0 WITH LLVM-exception OR BSL-1.0 | https://github.com/magic-akari/dragonbox |
 | either | 1.18.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
 | encoding_rs | 0.8.35 | (Apache-2.0 OR MIT) AND BSD-3-Clause | https://github.com/hsivonen/encoding_rs |
 | endian-type | 0.2.0 | MIT | https://github.com/Lolirofle/endian-type.git |
@@ -48,10 +47,10 @@ texts ship inside each crate's source package on crates.io.
 | errno | 0.3.14 | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
 | fast-glob | 1.1.1 | MIT | https://github.com/oxc-project/fast-glob.git |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | https://github.com/smol-rs/fastrand |
-| flate2 | 1.1.10 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/flate2-rs |
 | float-cmp | 0.10.0 | MIT | https://github.com/mikedilger/float-cmp |
 | foldhash | 0.2.0 | Zlib | https://github.com/orlp/foldhash |
-| globset | 0.4.21 | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep/tree/master/crates/globset |
+| globset | 0.4.22 | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep/tree/master/crates/globset |
 | halfbrown | 0.4.0 | Apache-2.0/MIT | https://github.com/Licenser/halfbrown |
 | hashbrown | 0.14.5 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/hashbrown |
@@ -65,12 +64,12 @@ texts ship inside each crate's source package on crates.io.
 | icu_provider | 2.3.1 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | icu_segmenter | 2.3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | icu_segmenter_data | 2.3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| ignore | 0.4.34 | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore |
+| ignore | 0.4.35 | Unlicense OR MIT | https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | https://github.com/indexmap-rs/indexmap |
 | is_terminal_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/is_terminal_polyfill |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
 | json-strip-comments | 3.1.2 | Apache-2.0 | https://github.com/oxc-project/json-strip-comments |
-| jsonc-parser | 0.34.0 | MIT | https://github.com/dprint/jsonc-parser |
+| jsonc-parser | 0.34.2 | MIT | https://github.com/dprint/jsonc-parser |
 | libc | 0.2.189 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/sunfishcode/linux-raw-sys |
 | litemap | 0.8.3 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -86,21 +85,21 @@ texts ship inside each crate's source package on crates.io.
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | https://github.com/rust-num/num-traits |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 | https://github.com/polyfill-rs/once_cell_polyfill |
-| oxc_allocator | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_ast | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_ast_macros | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_ast_visit | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_data_structures | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_diagnostics | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_ecmascript | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_estree | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_allocator | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_ast | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_ast_macros | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_ast_visit | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_data_structures | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_diagnostics | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_ecmascript | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_estree | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
 | oxc_index | 5.0.0 | MIT | https://github.com/oxc-project/oxc-index-vec |
-| oxc_parser | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_regular_expression | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_parser | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_regular_expression | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
 | oxc_resolver | 11.24.3 | MIT | https://github.com/oxc-project/oxc-resolver |
-| oxc_span | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_str | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
-| oxc_syntax | 0.156.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_span | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_str | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
+| oxc_syntax | 0.162.0 | MIT | https://github.com/oxc-project/oxc |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | https://github.com/Amanieu/parking_lot |
 | pathdiff | 0.2.3 | MIT/Apache-2.0 | https://github.com/Manishearth/pathdiff |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 | https://github.com/servo/rust-url/ |
@@ -108,7 +107,7 @@ texts ship inside each crate's source package on crates.io.
 | phf_generator | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
 | phf_macros | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
 | phf_shared | 0.14.0 | MIT | https://github.com/rust-phf/rust-phf |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | https://github.com/taiki-e/pin-project-lite |
 | pnp | 0.12.12 | BSD-2-Clause | https://github.com/yarnpkg/pnp-rs |
 | potential_utf | 0.1.6 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | https://github.com/dtolnay/proc-macro2 |
@@ -119,9 +118,9 @@ texts ship inside each crate's source package on crates.io.
 | redox_syscall | 0.5.18 | MIT | https://gitlab.redox-os.org/redox-os/syscall |
 | ref-cast | 1.0.27 | MIT OR Apache-2.0 | https://github.com/dtolnay/ref-cast |
 | ref-cast-impl | 1.0.27 | MIT OR Apache-2.0 | https://github.com/dtolnay/ref-cast |
-| regex | 1.13.1 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
-| regex-automata | 0.4.18 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
-| regex-syntax | 0.8.11 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| regex | 1.13.2 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | https://github.com/rust-lang/regex |
 | regress | 0.12.0 | MIT OR Apache-2.0 | https://github.com/ridiculousfish/regress |
 | roxmltree | 0.21.2 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/roxmltree |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | https://github.com/rust-lang/rustc-hash |
@@ -135,7 +134,7 @@ texts ship inside each crate's source package on crates.io.
 | serde | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
-| serde_json | 1.0.154 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
 | simd-json | 0.18.1 | Apache-2.0 OR MIT | https://github.com/simd-lite/simd-json |
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 | https://github.com/rusticstuff/simdutf8 |
 | siphasher | 1.0.3 | MIT/Apache-2.0 | https://github.com/jedisct1/rust-siphash |
@@ -145,7 +144,7 @@ texts ship inside each crate's source package on crates.io.
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 | https://github.com/nvzqz/static-assertions-rs |
 | strsim | 0.11.1 | MIT | https://github.com/rapidfuzz/strsim-rs |
 | syn | 2.0.119 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
-| syn | 3.0.5 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
+| syn | 3.0.10 | MIT OR Apache-2.0 | https://github.com/dtolnay/syn |
 | synstructure | 0.13.2 | MIT | https://github.com/mystor/synstructure |
 | textwrap | 0.16.4 | MIT | https://github.com/mgeisler/textwrap |
 | thiserror | 2.0.20 | MIT OR Apache-2.0 | https://github.com/dtolnay/thiserror |
@@ -176,8 +175,8 @@ texts ship inside each crate's source package on crates.io.
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
 | writeable | 0.6.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| xxhash-rust | 0.8.19 | BSL-1.0 | https://github.com/DoumanAsh/xxhash-rust |
-| yaml-rust2 | 0.13.0 | MIT OR Apache-2.0 | https://github.com/Ethiraric/yaml-rust2 |
+| xxhash-rust | 0.8.21 | BSL-1.0 | https://github.com/DoumanAsh/xxhash-rust |
+| yaml-rust2 | 0.13.2 | MIT OR Apache-2.0 | https://github.com/Ethiraric/yaml-rust2 |
 | yoke | 0.8.3 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.2 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zerofrom | 0.1.8 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -187,6 +186,7 @@ texts ship inside each crate's source package on crates.io.
 | zerovec-derive | 0.11.6 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
+| zmij_ecma | 1.0.23 | MIT | https://github.com/magic-akari/zmij_ecma |
 
 <!-- BEGIN fixture notices -->
 ## Corpus and fixture files
