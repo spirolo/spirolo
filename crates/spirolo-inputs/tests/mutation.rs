@@ -456,8 +456,8 @@ fn a_report_whose_only_test_was_skipped_has_no_per_test_data() {
     );
 }
 
-/// A damaged report: Stryker writes a definition for every id it references, and here
-/// `testFiles` lost some. Each lost id is named once, however many mutants it killed.
+/// A report damaged for the test: `testFiles` lost the definitions of two killers. Each lost
+/// id is named once, however many mutants it killed.
 #[test]
 fn killers_no_test_definition_carries_are_named_once_in_one_diagnostic() {
     let mutants = [

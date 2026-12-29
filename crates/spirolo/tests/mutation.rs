@@ -267,8 +267,8 @@ fn a_mutant_location_out_of_range_is_a_note_in_the_check_view() {
 
 /// A project whose one mutation report defines the tests `t0` and `t1` and holds one killed
 /// `ArithmeticOperator` mutant per entry of `killers`, each entry being its `killedBy`.
-/// Stryker writes a definition for every id it references: an id outside `t0` and `t1` is a
-/// damaged report, one whose `testFiles` lost a definition.
+/// An id outside `t0` and `t1` is damage put there for the test: a report whose `testFiles`
+/// lost a definition.
 fn killed_by_project(name: &str, killers: &[&[&str]]) -> PathBuf {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&root);
