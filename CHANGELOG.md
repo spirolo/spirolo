@@ -1,5 +1,125 @@
 # Changelog
 
+## 0.1.0-alpha.5 (2026-12-29, advisory alpha)
+
+Fewer wrong findings, and a run that says what it could not read. Two rules no longer
+claim that a safeguard is missing when it may be set in a Jest preset Spirolo did not
+read. Relative imports resolve without an install, a damaged report costs one record
+and not the whole file, and several inputs that ended the run no longer do. No rule is
+proven yet.
+
+### Fixes to rules
+
+- `fail-closed-setup`: a Jest config whose `preset` was not read whole gets one *could not
+  decide* row that names the preset. It used to get one finding per safeguard, as if the
+  preset were empty. A preset installed under the project's `node_modules` is now followed
+  when it can be read whole, and `require.resolve('./setup.js')` in a preset's setup list is
+  read as that file (#40, fixed in #211).
+- `fail-closed-setup`: a safeguard written after the last spread of a Jest or Vitest config
+  counts, because nothing in the spread can replace it. What is not found after it stays
+  undecided (#43, fixed in #218).
+- `gate-truth`: missing coverage thresholds are undecided when the config names a Jest
+  preset that was not read, and the thresholds a preset does set count for the configs that
+  name it (#220 and #227, fixed in #222 and #231).
+- `absence-anchor`: a test that uses an element in a way that throws when it is missing, such
+  as `fireEvent.click(element)` or `element.focus()`, is no longer reported (#219, fixed in
+  #225).
+- `dead-skip`: a word such as `UTF-8`, `ISO-8601` or `TS-2345` in a comment is no longer read
+  as a ticket, so the skip beside it is reported (#109, fixed in #180).
+- `redundant-test`: a mutation report that names test ids it does not define no longer ends
+  the run. A warning names those ids (#202, fixed in #209).
+- `orphan-test`: an undecided row names the cause that applies. It used to say that no file is
+  at a path where there is one, when a `package.json` could not be read (#228, fixed in #232).
+
+### What a run reads, and what it says about the rest
+
+- A relative import resolves even when the `tsconfig.json` above it cannot be loaded, for
+  example before dependencies are installed. The file's own `baseUrl` and `paths` are used, and
+  the warning stays. A row is marked unreliable only when its verdict depends on an import that
+  stayed unresolved (#47, fixed in #217). A `package.json` that is not valid JSON no longer
+  stops the relative imports below it either (#228).
+- The health line says how many files the grade covers when some could not be read, and prints
+  no grade when no test file was read. The markdown report names the unread files (#44, #210).
+- A configuration or data file that cannot be read, a path that is not UTF-8 and a directory
+  that cannot be opened are named among the files that were not read (#44, #224).
+- `spirolo impact` names the files it could not read, and no longer says that no test file
+  reaches a change when some were not read (#229, fixed in #233).
+- A source file above 10 MiB, or nested deeper than 1,000 brackets, is skipped and named. A
+  deeply nested file no longer ends the run, with or without a snapshot beside it (#101, #103,
+  #203).
+- One malformed record in a mutation report or a Vitest JSON report costs that record and a
+  warning, not the whole report. A bad duration or timestamp is a warning, never a silent zero
+  (#70, #71, #72, #73, #133).
+- In a JUnit report, a `beforeAll` that throws marks the tests it stopped as failed (#74).
+- The churn reader reads paths that git quotes, and the `full` and `fuller` log formats (#75,
+  #76).
+- Entries of `.spirolorc.jsonc` that Spirolo ignores are named (#67).
+- Control characters from the analysed project print as visible escapes in every view (#68).
+
+### New
+
+- `spirolo check --format json --findings-only` prints the findings, diagnostics and gates
+  without the model tables, which are most of the file on a large repository (#49, #212).
+- The MCP `check` tool takes `findings_only`, with the same meaning (#221, #226).
+- Every file attached to a release carries a build provenance attestation. `SECURITY.md` says
+  how to check it (#86).
+
+### Servers and editor
+
+- The MCP and editor servers survive a line that is not valid UTF-8 and a request that fails:
+  that request gets an error, and the session goes on (#69, #102).
+- The VS Code extension ships `semver` 7.8.6, which fixes a slow regular expression (#206). Its
+  test suite now runs on every pull request (#171).
+
+### Measurements
+
+The table embedded in the binary is the one from 0.1.0-alpha.2. It is unchanged.
+
+`spirolo check --all` was run with 0.1.0-alpha.4 and with this release on the 59 projects of
+the measurement set. 37 projects give the same output and 22 differ. No finding is new and no
+exit code changed. 425 findings are gone:
+
+- 274 from `fail-closed-setup`, replaced by 137 undecided rows;
+- 148 from `gate-truth`, each now an undecided row;
+- 2 from `untested-hotspot` and 1 from `absence-anchor`.
+
+33 undecided `orphan-test` rows and 7 undecided `unused-mock` rows are gone too, because the
+imports behind them now resolve.
+
+The rules this release changes were run again on fresh samples of the public projects, at
+`1a33364`:
+
+| Rule | Sampled | Right | Wrong | Undecided |
+| --- | --- | --- | --- | --- |
+| `fail-closed-setup` | 60 | 54 | 0 | 6 |
+| `dead-skip` | 41 | 39 | 0 | 2 |
+| `absence-anchor` | 39 | 30 | 0 | 9 |
+| `gate-truth` | 57 | 42 | 14 | 1 |
+
+The 14 wrong `gate-truth` rows are an open weakness of the rule, not an effect of this release:
+the round before it had 14 wrong of 60. Most of them name a config that no CI step runs.
+
+These samples check that the changes broke nothing. They do not replace the rows of the table,
+and no rule changes status.
+
+A config that names a `ts-jest` preset is now undecided, because that preset is code Spirolo
+does not run. The presets we read set neither safeguard, so some of the findings this release
+withholds were probably right.
+
+### Other changes
+
+- The JSON model gains `gates[].preset_unread`, the reasons a Jest preset was not followed. It
+  is written only when there is one.
+- `serde_json` 1.0.157 fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650. With the second, a crafted
+  JSON file could end the run (#159).
+- The table of `THIRD_PARTY_NOTICES.md` is generated from the lock file again (#208).
+
+### Upgrade
+
+```sh
+npm install -D spirolo@alpha
+```
+
 ## 0.1.0-alpha.4 (2026-12-07, advisory alpha)
 
 A fix release. Two reported false positives are gone, one in `dead-skip` and one in
