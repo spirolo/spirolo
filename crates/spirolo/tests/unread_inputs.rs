@@ -200,6 +200,25 @@ fn a_ci_workflow_that_is_not_utf8_is_named() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_ci_workflow_whose_path_is_not_utf8_is_named_in_an_escaped_form() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = project("unread-latin1-workflow");
+    write(&root, ".github/workflows/ci.yml", "jobs: {}\n");
+    let name = std::ffi::OsStr::from_bytes(b".github/workflows/d\xe9.yml");
+    std::fs::write(root.join(name), "jobs: {}\n").unwrap();
+    let report = check(&root, &[]);
+    assert_eq!(
+        opening(&report)[1..],
+        [
+            "! 1 of 3 files could not be read: nothing in them was checked",
+            "  .github/workflows/d\\xe9.yml the path is not valid UTF-8: not read",
+        ],
+        "{report}"
+    );
+}
+
 #[test]
 fn a_data_file_the_model_keeps_a_row_for_is_named_and_counted_once() {
     // A config that is not UTF-8 has a failed `Module` row, unlike one that is not JSON.
