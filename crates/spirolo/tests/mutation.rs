@@ -265,13 +265,18 @@ fn a_mutant_location_out_of_range_is_a_note_in_the_check_view() {
     );
 }
 
-/// A project whose one mutation report defines the tests `t0` and `t1` and holds one killed
+/// The tests `t0` and `t1`, as `(id, name)`.
+const T0_AND_T1: [(&str, &str); 2] = [("t0", "add adds two numbers"), ("t1", "add handles zero")];
+
+/// A mutation report that defines `tests`, each an `(id, name)`, and holds one killed
 /// `ArithmeticOperator` mutant per entry of `killers`, each entry being its `killedBy`.
-/// An id outside `t0` and `t1` is damage put there for the test: a report whose `testFiles`
-/// lost a definition.
-fn killed_by_project(name: &str, killers: &[&[&str]]) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&root);
+/// An id outside `tests` is damage put there for the test: a report whose `testFiles` lost
+/// a definition.
+fn killed_by_report(tests: &[(&str, &str)], killers: &[&[&str]]) -> String {
+    let tests: Vec<Value> = tests
+        .iter()
+        .map(|(id, name)| serde_json::json!({"id": id, "name": name}))
+        .collect();
     let mutants: Vec<Value> = killers
         .iter()
         .enumerate()
@@ -286,20 +291,32 @@ fn killed_by_project(name: &str, killers: &[&[&str]]) -> PathBuf {
             })
         })
         .collect();
-    let report = serde_json::json!({
+    serde_json::json!({
         "schemaVersion": "1.0",
         "config": {"disableBail": true},
         "files": {"src/add.ts": {
             "source": "export const add = (a, b) => a + b\n",
             "mutants": mutants,
         }},
-        "testFiles": {"src/add.test.ts": {"tests": [
-            {"id": "t0", "name": "add adds two numbers"},
-            {"id": "t1", "name": "add handles zero"},
-        ]}},
-    });
-    write(&root, "reports/mutation/mutation.json", &report.to_string());
+        "testFiles": {"src/add.test.ts": {"tests": tests}},
+    })
+    .to_string()
+}
+
+/// A project that holds only the given mutation reports, each a `(path, contents)`.
+fn project_of_reports(name: &str, reports: &[(&str, String)]) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    for (path, contents) in reports {
+        write(&root, path, contents);
+    }
     root
+}
+
+/// A project whose one mutation report defines `t0` and `t1`; see [`killed_by_report`].
+fn killed_by_project(name: &str, killers: &[&[&str]]) -> PathBuf {
+    let report = killed_by_report(&T0_AND_T1, killers);
+    project_of_reports(name, &[("reports/mutation/mutation.json", report)])
 }
 
 /// The messages of the `redundant-test` rows `check` gives for a project.
@@ -344,6 +361,42 @@ fn a_test_that_shares_its_kills_only_with_an_undefined_test_gives_no_finding() {
 #[test]
 fn a_group_counts_only_the_tests_the_report_defines() {
     let root = killed_by_project("mutation-killers-two-known", &[&["gone-1", "t0", "t1"]]);
+
+    assert_eq!(
+        redundant_messages(&root),
+        ["add adds two numbers kills the same 1 mutant as 1 other test"]
+    );
+}
+
+/// Test ids are local to a report, so two packages' reports share them.
+#[test]
+fn a_test_only_another_report_defines_joins_no_group() {
+    let root = project_of_reports(
+        "mutation-killers-other-report",
+        &[
+            (
+                "packages/a/reports/mutation/mutation.json",
+                killed_by_report(&T0_AND_T1, &[]),
+            ),
+            (
+                "packages/b/reports/mutation/mutation.json",
+                killed_by_report(&T0_AND_T1[..1], &[&["t0", "t1"]]),
+            ),
+        ],
+    );
+
+    assert_eq!(redundant_messages(&root), Vec::<String>::new());
+}
+
+/// A report damaged for the test: it defines `t0` twice.
+#[test]
+fn the_first_definition_of_an_id_defined_twice_stands_for_it() {
+    let tests = [T0_AND_T1[0], T0_AND_T1[1], ("t0", "sub takes one from two")];
+    let report = killed_by_report(&tests, &[&["t0", "t1"]]);
+    let root = project_of_reports(
+        "mutation-killers-defined-twice",
+        &[("reports/mutation/mutation.json", report)],
+    );
 
     assert_eq!(
         redundant_messages(&root),
