@@ -2945,3 +2945,49 @@ fn a_root_dir_file_a_preset_lists_is_read_from_the_config_that_names_the_preset(
     let found = findings(&root);
     assert!(found.is_empty(), "{found:#?}");
 }
+
+#[test]
+fn a_config_under_a_path_the_ignore_file_lists_is_not_judged() {
+    // The example of "Leaving paths out" in the README, on the project it describes.
+    let root = project("fcs-ignore-file");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = {\n\
+         \x20 restoreMocks: true,\n\
+         \x20 setupFilesAfterEnv: ['./jest.setup.js'],\n\
+         };\n",
+    );
+    write(&root, "jest.setup.js", GUARDING_SETUP);
+    write(
+        &root,
+        "src/a.test.js",
+        "test('a', () => { expect(1).toBe(1); });\n",
+    );
+    for nested in [
+        "examples/basic",
+        "integration-tests/cli",
+        "packages/core/src/__fixtures__/sample-app",
+    ] {
+        write(
+            &root,
+            &format!("{nested}/jest.config.js"),
+            "module.exports = { testEnvironment: 'node' };\n",
+        );
+        write(
+            &root,
+            &format!("{nested}/a.test.js"),
+            "test('a', () => { expect(1).toBe(1); });\n",
+        );
+    }
+    let before = findings(&root);
+    assert_eq!(before.len(), 6, "two on each nested config: {before:#?}");
+
+    write(
+        &root,
+        ".ignore",
+        "examples/\nintegration-tests/\n**/__fixtures__/\n",
+    );
+    let after = findings(&root);
+    assert_eq!(after, Vec::<Value>::new(), "{after:#?}");
+}

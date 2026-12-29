@@ -49,6 +49,9 @@ Inspect the named setup file and its inherited configuration. Add the missing gu
 if it fits your suite. Tests that intentionally log errors should make that expectation
 explicit and restore their mocks afterward.
 
+If the rows come from examples or fixtures, list those paths in a `.ignore` file at the
+root of the project: see [Leaving paths out](../../README.md#leaving-paths-out).
+
 ## Limits
 
 Custom wrappers and dynamically built setup can escape recognition. A finding does
