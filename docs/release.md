@@ -17,6 +17,7 @@ locked dependencies before building the VSIX:
 ```sh
 node npm/release.mjs sync
 node npm/release.mjs check
+node scripts/public/notices.mjs check
 npm ci --prefix editors/vscode --no-audit --no-fund
 mkdir -p target/rc
 npm run package --prefix editors/vscode
