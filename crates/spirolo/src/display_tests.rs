@@ -26,7 +26,7 @@ fn machine_formats_differ_from_all_only_by_omitting_rows_hidden_by_default() {
         let render = |format: &str, findings: &[spirolo_rules::Finding]| match format {
             "json" => spirolo_report::to_check_json(&run.model, findings),
             "sarif" => spirolo_report::to_sarif(findings, super::VERSION),
-            "markdown" => spirolo_report::render_check_markdown(findings),
+            "markdown" => spirolo_report::render_check_markdown(&run.model, findings),
             "agent" => spirolo_report::render_check_agent(&run.model, findings),
             _ => spirolo_report::render_github_annotations(findings),
         };
