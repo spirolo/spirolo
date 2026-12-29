@@ -400,6 +400,142 @@ fn an_unreadable_config_is_a_could_not_decide_row_that_says_why() {
         .stdout(predicate::str::contains("could not decide"));
 }
 
+/// A package whose `jest` block is `jest`, with one test for it to run.
+fn jest_project(name: &str, jest: &str) -> PathBuf {
+    let root = project(name);
+    write(
+        &root,
+        "package.json",
+        &format!(r#"{{ "name": "app", "jest": {jest} }}"#),
+    );
+    write(
+        &root,
+        "src/example.test.js",
+        "test('adds', () => { expect(1 + 1).toBe(2) })\n",
+    );
+    root
+}
+
+/// The `unread` evidence of a finding.
+fn unread(finding: &Value) -> &str {
+    finding["evidence"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|e| e["key"] == "unread")
+        .and_then(|e| e["value"].as_str())
+        .unwrap_or("")
+}
+
+#[test]
+fn a_jest_preset_that_does_not_resolve_leaves_the_thresholds_undecided() {
+    let root = jest_project(
+        "gt-preset-missing",
+        r#"{ "preset": "@acme/none", "collectCoverage": true }"#,
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(kind(&found[0]), "config-unread");
+    assert_eq!(found[0]["file"], "package.json");
+    assert_eq!(
+        unread(&found[0]),
+        "preset '@acme/none' could not be resolved from package.json"
+    );
+    assert_eq!(
+        found[0]["message"],
+        "the Jest preset the runner config names was not read whole, so whether it declares \
+         coverage thresholds is undecided"
+    );
+}
+
+#[test]
+fn a_config_read_in_part_names_its_unread_jest_preset_too() {
+    // Two causes leave the thresholds undecided, and fixing one alone does not decide them.
+    let root = project("gt-preset-and-spread");
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { ...shared, preset: '@acme/none' };\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(
+        unread(&found[0]),
+        "a spread (`...`) in the config object; \
+         preset '@acme/none' could not be resolved from jest.config.js"
+    );
+}
+
+#[test]
+fn a_threshold_the_config_sets_beside_an_unread_jest_preset_is_decided() {
+    // What the config sets replaces the preset's, whatever the preset holds.
+    let root = jest_project(
+        "gt-preset-own-threshold",
+        r#"{ "preset": "@acme/none", "coverageThreshold": { "global": { "lines": 80 } } }"#,
+    );
+    let found = findings(&root);
+    assert!(found.is_empty(), "the gate is set: {found:#?}");
+}
+
+#[test]
+fn a_jest_preset_read_whole_that_sets_no_threshold_is_still_a_finding() {
+    let root = jest_project("gt-preset-whole", r#"{ "preset": "@acme/jest-preset" }"#);
+    write(
+        &root,
+        "node_modules/@acme/jest-preset/package.json",
+        r#"{ "name": "@acme/jest-preset", "version": "1.0.0" }"#,
+    );
+    write(
+        &root,
+        "node_modules/@acme/jest-preset/jest-preset.js",
+        "module.exports = { testEnvironment: 'node' };\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "finding");
+    assert_eq!(kind(&found[0]), "thresholds-absent");
+    assert_eq!(found[0]["file"], "package.json");
+}
+
+#[test]
+fn configs_that_share_an_unread_jest_preset_are_each_undecided() {
+    // The shared config declares no threshold, but the preset it names may: the gap is not
+    // decided, so it is not lifted to the shared config as a finding.
+    let root = project("gt-preset-shared");
+    write(
+        &root,
+        "jest.shared.js",
+        "module.exports = { preset: '@acme/none' };\n",
+    );
+    for package in ["a", "b"] {
+        write(
+            &root,
+            &format!("packages/{package}/jest.config.js"),
+            "module.exports = require('../../jest.shared.js');\n",
+        );
+    }
+    let found = findings(&root);
+    let rows: Vec<(&str, &str)> = found
+        .iter()
+        .map(|row| {
+            (
+                row["file"].as_str().unwrap(),
+                row["outcome"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("packages/a/jest.config.js", "could_not_decide"),
+            ("packages/b/jest.config.js", "could_not_decide"),
+        ],
+        "{found:#?}"
+    );
+}
+
 #[test]
 fn a_strong_project_reports_no_gate_weakness() {
     let found = findings(&strong_project("gt-strong"));

@@ -13,6 +13,10 @@ Reports test and CI settings that may allow a build to pass without enforcing th
 Opaque configuration produces an undecided result. Recognized inherited presets can
 be reported once rather than once per consumer.
 
+A Jest configuration that names a `preset` the reader could not read whole (one that is not
+installed, or whose export is not an object literal) and sets no `coverageThreshold.global`
+itself gives an undecided result that names the preset, since the preset may set one.
+
 ## What to do
 
 Follow your CI job through its scripts to the configuration it actually runs.
