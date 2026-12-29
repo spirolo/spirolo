@@ -2592,7 +2592,7 @@ fn an_installed_jest_preset_read_whole_that_guards_nothing_is_a_finding_at_the_c
     );
     install_preset(
         &root,
-        "module.exports = { setupFilesAfterEnv: ['./setup.js'] };\n",
+        "module.exports = { setupFilesAfterEnv: [require.resolve('./setup.js')] };\n",
         "beforeAll(() => { server.listen(); });\n",
     );
     let found = findings(&root);
@@ -2901,4 +2901,31 @@ fn a_jest_preset_whose_projects_are_objects_leaves_the_gate_undecided() {
             "console-guard, restore-mocks".to_owned(),
         )
     );
+}
+
+#[test]
+fn a_shared_config_that_is_imported_does_not_list_through_require_resolve() {
+    // `module.exports = require('../shared/base.js')` is the config itself, not a `preset`:
+    // an entry the reader does not read there leaves the gate undecided.
+    let root = preset_project("fcs-imported-require-resolve", "{}");
+    write(
+        &root,
+        "packages/app/package.json",
+        r#"{ "name": "@acme/app" }"#,
+    );
+    write(
+        &root,
+        "packages/app/jest.config.js",
+        "module.exports = require('../shared/base.js');\n",
+    );
+    write(
+        &root,
+        "packages/shared/base.js",
+        "module.exports = { setupFilesAfterEnv: [require.resolve('./setup')] };\n",
+    );
+    write(&root, "packages/shared/setup.js", THROWING_CONSOLE);
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide", "{found:#?}");
+    assert_eq!(found[0]["file"], "packages/app/jest.config.js");
 }

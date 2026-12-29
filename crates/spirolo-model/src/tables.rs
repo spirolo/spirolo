@@ -1361,9 +1361,9 @@ pub struct Gate {
     /// [`Gate::unread`]: the config itself was read. Empty when there is no such preset.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preset_unread: Vec<String>,
-    /// True while the object read into this gate is a preset's, not the config's own: only
-    /// there is a setup file listed through `require.resolve('./setup.js')` read. An
-    /// in-memory fact.
+    /// True while the object read into this gate is that of a preset Jest's `preset` key
+    /// names, not the config's own or one it imports: only there is a setup file listed
+    /// through `require.resolve('./setup.js')` read. An in-memory fact.
     #[serde(skip)]
     pub read_as_preset: bool,
     /// The setup files the Jest preset lists by path, each as [`Gate::setup_files`] spells it

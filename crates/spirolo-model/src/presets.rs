@@ -80,6 +80,7 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
             root,
             resolver,
             tool: gate.tool,
+            from_preset_key: false,
             within_root: false,
             chain: Vec::new(),
             setup_paths: Vec::new(),
@@ -141,6 +142,7 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         root,
         resolver,
         tool: GateTool::Jest,
+        from_preset_key: true,
         within_root: installed(&label),
         chain: Vec::new(),
         setup_paths: Vec::new(),
@@ -213,6 +215,8 @@ struct Follower<'a> {
     root: &'a Path,
     resolver: &'a Resolver,
     tool: GateTool,
+    /// Whether the chain starts at Jest's `preset` key, not at a preset the config imports.
+    from_preset_key: bool,
     /// Whether the chain is followed only to files inside the root: set for an installed Jest
     /// preset, whose own imports the project does not write.
     within_root: bool,
@@ -286,7 +290,7 @@ impl Follower<'_> {
             match part {
                 ConfigPart::Object(object) => {
                     let mut sub = Gate::blank(&into.source, self.tool);
-                    sub.read_as_preset = true;
+                    sub.read_as_preset = self.from_preset_key;
                     read_config(self.tool, object, &mut sub);
                     if self.tool == GateTool::Jest && root_dir_is_dirname(object) {
                         // `__dirname` is evaluated in the preset's own file, not in the config
