@@ -28,8 +28,8 @@ off an object, constructed by a `URL` subclass, and copied into a temporary dire
 
 `restores.test.ts` installs doubles through `vi` and puts them back, calls methods of the
 same names on an object that only records them, and stubs a captured original in under the
-name of another global. `mocks.test.ts` mocks `node:fs` and
-`node:path`. `clock.spec.ts` installs and fixes a page's clock.
+name of another global. `mocks.test.ts` mocks `node:fs` and `node:path` for the whole file, and
+`node:crypto` inside one test. `clock.spec.ts` installs and fixes a page's clock.
 
 `hooks.test.ts` stubs the environment in a suite's own hook; in a hook a declared function
 registers, after a declared function and a function bound to a `const`; in hooks an arrow and a
