@@ -102,6 +102,8 @@ pub(crate) struct FlakeFacts {
     pub state: Vec<StateAccess>,
     /// The names the file's code references, by enclosing code (see [`crate::holders`]).
     pub names: FlakeNames,
+    /// What the file's code does on an empty render (see [`crate::empty_render`]).
+    pub empty_render: crate::empty_render::EmptyRender,
 }
 
 /// Walk `program` and collect its flake sites and guards.
@@ -168,6 +170,7 @@ pub(crate) fn collect(path: &str, source: &str, program: &Program<'_>) -> FlakeF
         guards: collector.guards,
         state: crate::state::collect(path, source, program),
         names: holders.names,
+        empty_render: crate::empty_render::collect(program),
     }
 }
 

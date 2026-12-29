@@ -302,13 +302,13 @@
       }
     },
     "oxcFiles": {
-      "count": 19,
+      "count": 18,
       "by": {
         "crates/spirolo-model/src/ci/node.rs": 1,
         "crates/spirolo-model/src/commands.rs": 1,
         "crates/spirolo-model/src/config_reader.rs": 1,
         "crates/spirolo-model/src/constants.rs": 1,
-        "crates/spirolo-model/src/cypress.rs": 1,
+        "crates/spirolo-model/src/empty_render.rs": 1,
         "crates/spirolo-model/src/extract.rs": 1,
         "crates/spirolo-model/src/flake.rs": 1,
         "crates/spirolo-model/src/holders.rs": 1,
@@ -321,8 +321,7 @@
         "crates/spirolo-model/src/setup/recorder.rs": 1,
         "crates/spirolo-model/src/setup/recorder/project.rs": 1,
         "crates/spirolo-model/src/sizes.rs": 1,
-        "crates/spirolo-model/src/state.rs": 1,
-        "crates/spirolo-model/src/typecheck.rs": 1
+        "crates/spirolo-model/src/state.rs": 1
       }
     },
     "publicItems": {
@@ -344,15 +343,16 @@
       }
     },
     "restrictedItems": {
-      "count": 82,
+      "count": 81,
       "by": {
         "crates/spirolo-model/src/ci.rs": 2,
         "crates/spirolo-model/src/ci/commands.rs": 1,
         "crates/spirolo-model/src/ci/node.rs": 1,
         "crates/spirolo-model/src/commands.rs": 2,
-        "crates/spirolo-model/src/config_reader.rs": 1,
+        "crates/spirolo-model/src/config_reader.rs": 2,
         "crates/spirolo-model/src/constants.rs": 5,
         "crates/spirolo-model/src/cypress.rs": 3,
+        "crates/spirolo-model/src/empty_render.rs": 3,
         "crates/spirolo-model/src/extract.rs": 6,
         "crates/spirolo-model/src/flake.rs": 4,
         "crates/spirolo-model/src/holders.rs": 3,
@@ -364,7 +364,7 @@
         "crates/spirolo-model/src/presets.rs": 1,
         "crates/spirolo-model/src/property_key.rs": 1,
         "crates/spirolo-model/src/resolve.rs": 7,
-        "crates/spirolo-model/src/scope.rs": 10,
+        "crates/spirolo-model/src/scope.rs": 5,
         "crates/spirolo-model/src/setup.rs": 1,
         "crates/spirolo-model/src/setup/recorder.rs": 1,
         "crates/spirolo-model/src/setup/recorder/project.rs": 1,
