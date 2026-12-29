@@ -25,8 +25,7 @@
 //! **Expectations.** Every `expect(…)` chain a named function writes, by that name, reduced
 //! to its matcher, its negation and its first argument, so a rule can tell what a helper
 //! asserts without re-reading it. A Chai chain also gives each property it reads
-//! (`to.exist` in `expect(x).to.exist.and.equal(y)`), since Chai checks each in turn, and
-//! the name of the matcher it ends in without its argument.
+//! (`to.exist` in `expect(x).to.exist.and.equal(y)`), since Chai checks each in turn.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -76,6 +75,7 @@ pub(crate) fn collect(path: &str, source: &str, program: &Program<'_>) -> Holder
         pending: None,
         declarator: None,
         classes: Vec::new(),
+        link: None,
         at_load: HashSet::new(),
         imports: imports(program),
         holders: Holders {
@@ -101,6 +101,9 @@ struct Walker<'s> {
     declarator: Option<String>,
     /// The enclosing classes' codes, innermost last.
     classes: Vec<Enclosing>,
+    /// The object of the member just visited: when it is a member, a link of a chain that is
+    /// already read.
+    link: Option<oxc_span::Span>,
     /// The starts of module-scope callbacks that run at load.
     at_load: HashSet<u32>,
     /// Each import's local name, with what it names in its module (`None` for a namespace).
@@ -279,9 +282,8 @@ fn expect_root<'e, 'a>(object: &'e Expression<'a>) -> Option<(&'e CallExpression
 }
 
 /// The links of a Chai chain that assert nothing when they end it: the language chains, the
-/// flags (`always` is sinon-chai's, `eventually` chai-as-promised's,
-/// `rendered` and `trimmed` chai-dom's), the assertions that
-/// check something only when called, and the `resolves` / `rejects` of a Jest-style chain.
+/// flags (`always` is sinon-chai's, `eventually` chai-as-promised's, `rendered` and
+/// `trimmed` chai-dom's), and the `resolves` / `rejects` of a Jest-style chain. Sorted.
 const CHAI_LINKS: &[&str] = &[
     "a",
     "all",
@@ -324,18 +326,86 @@ const CHAI_LINKS: &[&str] = &[
     "with",
 ];
 
+/// The assertions of Chai and chai-dom that check something only when called: an uncalled
+/// `expect(f).to.throw` passes whatever `f` does. Sorted.
+const CHAI_METHODS: &[&str] = &[
+    "Throw",
+    "above",
+    "approximately",
+    "attr",
+    "attribute",
+    "below",
+    "by",
+    "change",
+    "changes",
+    "class",
+    "closeTo",
+    "containSubset",
+    "decrease",
+    "decreases",
+    "descendant",
+    "descendants",
+    "eq",
+    "eql",
+    "eqls",
+    "equal",
+    "equals",
+    "greaterThan",
+    "greaterThanOrEqual",
+    "gt",
+    "gte",
+    "haveOwnProperty",
+    "haveOwnPropertyDescriptor",
+    "html",
+    "id",
+    "increase",
+    "increases",
+    "instanceOf",
+    "instanceof",
+    "key",
+    "keys",
+    "least",
+    "lessThan",
+    "lessThanOrEqual",
+    "lt",
+    "lte",
+    "match",
+    "matches",
+    "members",
+    "most",
+    "oneOf",
+    "ownProperty",
+    "ownPropertyDescriptor",
+    "property",
+    "respondTo",
+    "respondsTo",
+    "satisfies",
+    "satisfy",
+    "string",
+    "style",
+    "tagName",
+    "text",
+    "throw",
+    "throws",
+    "value",
+    "within",
+];
+
 /// Whether a member name that ends an `expect` chain without a call is a Chai property
-/// assertion: any name but a [link](CHAI_LINKS) or a Jest-style matcher someone forgot to
-/// call (`toBeNull`). A plugin's own properties count, so no list of them is kept.
+/// assertion: any name but a [link](CHAI_LINKS), a [method](CHAI_METHODS) or a Jest-style
+/// matcher someone forgot to call (`toBeNull`). A plugin's own properties count, so no list
+/// of them is kept.
 fn is_chai_property(name: &str) -> bool {
     let uncalled_matcher = name
         .strip_prefix("to")
         .is_some_and(|rest| rest.starts_with(char::is_uppercase));
-    !uncalled_matcher && CHAI_LINKS.binary_search(&name).is_err()
+    !uncalled_matcher
+        && CHAI_LINKS.binary_search(&name).is_err()
+        && CHAI_METHODS.binary_search(&name).is_err()
 }
 
 impl Expectation {
-    /// The Chai property assertion `member` is (`expect(x).to.not.exist`,
+    /// The Chai property assertion `member` ends in (`expect(x).to.not.exist`,
     /// `expect(x).to.be.null`), with its `expect(…)` call: a chain that asserts by reading
     /// its last property. `None` for a member that is no such chain. A member that is the
     /// callee of a call, or a link of a longer chain, reads the same: a caller that counts
@@ -344,16 +414,42 @@ impl Expectation {
     pub fn of_property<'e, 'a>(
         member: &'e StaticMemberExpression<'a>,
     ) -> Option<(Self, &'e CallExpression<'a>)> {
-        let matcher = member.property.name.as_str();
+        let name = member.property.name.as_str();
         let (root, negated) = expect_root(&member.object)?;
-        (opens_expect(&root.callee) && is_chai_property(matcher)).then(|| {
-            let expectation = Self {
-                matcher: matcher.to_owned(),
-                negated,
-                argument: None,
-            };
-            (expectation, root)
-        })
+        (opens_expect(&root.callee) && is_chai_property(name))
+            .then(|| (Self::property(name, negated), root))
+    }
+
+    /// Every property assertion of the chain `member` ends: Chai checks each in turn, so
+    /// `expect(x).to.exist.and.not.be.empty` holds two.
+    fn properties_of(member: &StaticMemberExpression<'_>) -> Vec<Self> {
+        if !expect_root(&member.object).is_some_and(|(root, _)| opens_expect(&root.callee)) {
+            return Vec::new();
+        }
+        let mut names = vec![member.property.name.as_str()];
+        let mut node = &member.object;
+        while let Expression::StaticMemberExpression(link) = node.get_inner_expression() {
+            names.push(link.property.name.as_str());
+            node = &link.object;
+        }
+        let mut negated = false;
+        let mut properties = Vec::new();
+        for name in names.into_iter().rev() {
+            negated |= name == "not";
+            if is_chai_property(name) {
+                properties.push(Self::property(name, negated));
+            }
+        }
+        properties
+    }
+
+    /// The expectation a property named `name` writes.
+    fn property(name: &str, negated: bool) -> Self {
+        Self {
+            matcher: name.to_owned(),
+            negated,
+            argument: None,
+        }
     }
 }
 
@@ -597,9 +693,12 @@ impl<'a> Visit<'a> for Walker<'_> {
     }
 
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-        if let Some((expectation, _)) = Expectation::of_property(member) {
-            self.expects(expectation);
+        if self.link != Some(member.span) {
+            for expectation in Expectation::properties_of(member) {
+                self.expects(expectation);
+            }
         }
+        self.link = Some(member.object.get_inner_expression().span());
         walk::walk_static_member_expression(self, member);
         self.name(member.property.span.start, member.property.name.as_str());
     }

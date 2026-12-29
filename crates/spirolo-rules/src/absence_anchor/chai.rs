@@ -47,7 +47,7 @@ pub(super) fn anchors(assertion: &Assertion) -> bool {
         return false;
     };
     is_dom_anchor(matcher, assertion.negated)
-        || ((assertion.subject_is_query || assertion.subject_is_call)
+        || (assertion.subject_is_call
             && asserts_existence(matcher, assertion.negated, assertion.argument.as_deref()))
 }
 

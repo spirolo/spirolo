@@ -964,6 +964,11 @@ fn the_deepest_nesting_supported_finishes_and_leaves_other_findings_unchanged() 
         "src/deep/sum.ts",
         &format!("export const s = 1{};\n", "+1".repeat(links)),
     );
+    write(
+        &root,
+        "src/deep/members.ts",
+        &format!("export const m = a{};\n", ".b".repeat(links)),
+    );
     let (code_after, after) = check_json(&root);
 
     assert_eq!(code_after, code_before);

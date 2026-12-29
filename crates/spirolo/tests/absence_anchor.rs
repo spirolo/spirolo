@@ -1213,9 +1213,11 @@ fn a_positive_chai_assertion_anchors_in_the_test_in_a_hook_and_in_a_helper() {
         "expect(screen.queryByRole('heading')).to.exist",
         "expect(screen.queryByRole('heading')).to.not.equal(null)",
         "expect(screen.queryByRole('heading')).to.not.be.null",
+        "expect(screen.queryByRole('heading')).to.not.be.undefined.and.not.be.null",
         "expect(screen.queryByRole('heading')).to.have.text('Offers')",
         "expect(container.querySelector('h1')).to.have.attribute('id', 'offers')",
         "expect(container.querySelector('h1')).to.be.displayed",
+        "expect(container.querySelector('h1')).to.exist",
     ]
     .iter()
     .enumerate()
@@ -1281,6 +1283,7 @@ fn an_unread_chai_assertion_beside_the_absence_check_silences_the_rule() {
         "expect(onClose.callCount).to.equal(1)",
         "expect(container).to.be.empty",
         "expect(screen.queryAllByRole('row')).to.have.length(2)",
+        "expect(screen.queryAllByRole('row')).to.not.have.length(0)",
         "expect(screen.queryByRole('row')).to.be.ok",
         "expect(screen.getByRole).not.to.be.undefined",
     ]

@@ -543,6 +543,17 @@ fn a_chai_chain_counts_once_whether_it_ends_in_a_property_or_a_call() {
             true,
         ),
         ("return expect(x).to.be.rejected;", "rejected", false),
+        (
+            "(await expect(x).to.be.rejected).message;",
+            "rejected",
+            false,
+        ),
+        ("await (async () => expect(x).to.be.null)();", "null", false),
+        (
+            "expect(x).to.not.be.undefined.and.not.be.null;",
+            "null",
+            true,
+        ),
     ] {
         assert_eq!(read(body), on_x(matcher, negated), "{body}");
     }
@@ -556,6 +567,9 @@ fn a_chain_that_ends_in_a_link_or_an_uncalled_matcher_is_no_assertion() {
         "expect(x).to.have.length;",
         "expect(x).resolves;",
         "expect(x).toBeNull;",
+        "expect(x).to.throw;",
+        "expect(x).to.not.equal;",
+        "expect(x).to.have.text;",
         "expect.anything;",
         "check(x).to.be.null;",
         "x.exist;",

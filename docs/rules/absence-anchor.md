@@ -62,7 +62,8 @@ A test that fails on an empty render without a query or an assertion is still re
 that reads a member of a missing element (`row.focus()`), calls a store the render was to
 set (`store!.set(…)`), or passes a missing element to `fireEvent`, directly or through a
 helper. A throwing query in a helper reached through a module that re-exports it is not
-seen either.
+seen either. In a hook, a Chai chain is read by its last assertion only, so
+`to.exist.and.not.have.class('wide')` in a `beforeEach` does not anchor the tests under it.
 
 ## Status and evidence
 

@@ -82,7 +82,7 @@ pub(crate) fn body_facts(lines: &LineIndex, source: &str, callback: &Expression<
         lines,
         source,
         calls,
-        link_end: None,
+        link: None,
         assertions: Vec::new(),
         mocks: Vec::new(),
         throwing_queries: Vec::new(),
@@ -133,9 +133,9 @@ struct BodyCollector<'a> {
     source: &'a str,
     /// The names a `const`/`let` in the callback binds to a call: see [`CallBindings`].
     calls: CallBindings,
-    /// Where the member the walk reaches next ends, when it is the callee of the call or the
-    /// object of the member just visited: a link of a longer chain, which asserts nothing.
-    link_end: Option<u32>,
+    /// The callee of the call or the object of the member just visited. When it is a member,
+    /// it is a link of a longer chain, which asserts nothing.
+    link: Option<oxc_span::Span>,
     assertions: Vec<Assertion>,
     mocks: Vec<Mock>,
     throwing_queries: Vec<ThrowingQuery>,
@@ -152,18 +152,18 @@ impl<'a> Visit<'a> for BodyCollector<'a> {
         if let Some(query) = throwing_query_of(self.lines, call) {
             self.throwing_queries.push(query);
         }
-        self.link_end = Some(call.callee.get_inner_expression().span().end);
+        self.link = Some(call.callee.get_inner_expression().span());
         walk::walk_call_expression(self, call);
     }
 
     fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
-        if self.link_end != Some(member.span.end) {
+        if self.link != Some(member.span) {
             if let Some((expectation, root)) = Expectation::of_property(member) {
                 let assertion = self.assertion_on(root, expectation, member.span);
                 self.assertions.push(assertion);
             }
         }
-        self.link_end = Some(member.object.get_inner_expression().span().end);
+        self.link = Some(member.object.get_inner_expression().span());
         walk::walk_static_member_expression(self, member);
     }
 }
