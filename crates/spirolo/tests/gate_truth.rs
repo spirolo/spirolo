@@ -590,6 +590,8 @@ fn a_config_that_replaces_the_thresholds_of_its_jest_preset_is_judged_on_its_own
         [("packages/emptied/jest.config.js", "thresholds-absent")],
         "{found:#?}"
     );
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(!message.contains("shared preset"), "{message}");
 }
 
 #[cfg(unix)]
