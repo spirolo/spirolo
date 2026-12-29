@@ -810,7 +810,8 @@ const BROKEN: &str = r#"{ "name": "shop", "#;
 
 #[test]
 fn a_relative_import_resolves_when_a_package_json_cannot_be_read() {
-    let test = adds("import { sum } from './sum.js';");
+    let test =
+        adds("import { vi } from 'vitest';\nimport { sum } from './sum.js';\nvi.mock('./sum.js');");
     let sum = (
         "src/sum.js",
         "export const sum = (left, right) => left + right;\n",
@@ -836,6 +837,7 @@ fn a_relative_import_resolves_when_a_package_json_cannot_be_read() {
         files.extend([sum, ("src/sum.test.js", test.as_str())]);
         let report = check(&project(name, &files));
         assert!(codes(&report).contains(&"manifest_invalid"), "{name}");
+        assert!(!codes(&report).contains(&"unresolved_mock"), "{name}");
         assert_eq!(
             import(&report, "src/sum.test.js", "./sum.js"),
             (Some("src/sum.js"), None),
@@ -846,53 +848,123 @@ fn a_relative_import_resolves_when_a_package_json_cannot_be_read() {
 }
 
 #[test]
-fn a_directory_whose_own_package_json_cannot_be_read_stays_unknown() {
-    let test = adds("import { kit } from './kit';");
-    let index = ("src/kit/index.js", "export const kit = 1;\n");
-    for (name, files) in [
-        ("entry", vec![PACKAGE, index]),
-        ("entry-no-index", vec![PACKAGE]),
-        ("entry-and-base", vec![PACKAGE, HIDDEN_BASE, index]),
-        ("entry-and-root", vec![("package.json", BROKEN), index]),
+fn a_directory_whose_package_json_cannot_be_read_stays_unknown() {
+    let index = ("src/kit/index.ts", "export const kit = 1;\n");
+    let own = ("src/kit/package.json", BROKEN);
+    let root_dirs = (
+        "tsconfig.json",
+        r#"{ "compilerOptions": { "rootDirs": ["src", "generated"] } }"#,
+    );
+    for (name, specifier, files) in [
+        ("entry", "./kit", vec![PACKAGE, own, index]),
+        ("entry-no-index", "./kit", vec![PACKAGE, own]),
+        (
+            "entry-and-base",
+            "./kit",
+            vec![PACKAGE, HIDDEN_BASE, own, index],
+        ),
+        (
+            "entry-and-root",
+            "./kit",
+            vec![("package.json", BROKEN), own, index],
+        ),
+        ("entry-query", "./kit?raw", vec![PACKAGE, own, index]),
+        (
+            "entry-root-dirs",
+            "./kit",
+            vec![
+                PACKAGE,
+                root_dirs,
+                ("generated/kit/package.json", BROKEN),
+                ("generated/kit/index.ts", "export const kit = 1;\n"),
+            ],
+        ),
+        // The manifest above, not the directory's own, says what the build makes.
+        (
+            "entry-unbuilt",
+            "../dist",
+            vec![("package.json", BROKEN), ("dist/.gitkeep", "")],
+        ),
     ] {
+        let test = adds(&format!("import {{ kit }} from '{specifier}';"));
         let mut files = files;
-        files.extend([
-            ("src/kit/package.json", BROKEN),
-            ("src/kit.test.js", test.as_str()),
-        ]);
+        files.push(("src/kit.test.ts", test.as_str()));
         let report = check(&project(name, &files));
-        // Its `main` may name any file.
+        // Its `main` may name any file, or the build may fill it.
         assert_eq!(
-            import(&report, "src/kit.test.js", "./kit"),
+            import(&report, "src/kit.test.ts", specifier),
             (None, Some("unknown")),
+            "{name}"
+        );
+        assert_eq!(
+            orphan_explain(&report),
+            format!(
+                "src/kit.test.ts imports {specifier}, a directory, and the package.json that \
+                 applies to it is not valid JSON, so which file the import loads is not known. \
+                 Fix that package.json and run again."
+            ),
             "{name}"
         );
     }
 }
 
 #[test]
-fn a_relative_import_is_missing_only_when_nothing_is_at_its_path() {
+fn an_alias_of_a_directory_whose_package_json_cannot_be_read_stays_unresolved() {
     let root = project(
-        "manifest-missing",
+        "entry-alias",
+        &[
+            PACKAGE,
+            (
+                "tsconfig.json",
+                r#"{ "extends": "@acme/tsconfig", "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] } } }"#,
+            ),
+            ("src/kit/package.json", BROKEN),
+            ("src/kit/index.ts", "export const kit = 1;\n"),
+            ("src/kit.test.ts", &adds("import { kit } from '@/kit';")),
+        ],
+    );
+    assert_eq!(
+        import(&check(&root), "src/kit.test.ts", "@/kit"),
+        (None, Some("unknown_package"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_index_is_not_the_entry_a_package_json_that_cannot_be_read_names() {
+    let root = project(
+        "entry-link",
+        &[
+            PACKAGE,
+            ("src/kit/package.json", BROKEN),
+            ("src/other.js", "export const kit = 1;\n"),
+            ("src/kit.test.js", &adds("import { kit } from './kit';")),
+        ],
+    );
+    std::os::unix::fs::symlink("../other.js", root.join("src/kit/index.js")).unwrap();
+    assert_eq!(
+        import(&check(&root), "src/kit.test.js", "./kit"),
+        (None, Some("unknown"))
+    );
+}
+
+#[test]
+fn a_module_beside_a_directory_whose_package_json_cannot_be_read_resolves() {
+    let root = project(
+        "manifest-beside",
         &[
             ("package.json", BROKEN),
-            // A module beside the directory of the same name is found first.
             ("src/kit/package.json", BROKEN),
             ("src/kit.js", "export const kit = 1;\n"),
-            // A directory with no manifest of its own and no index.
-            ("src/parts/part.js", "export const part = 1;\n"),
             (
                 "src/all.test.js",
-                &adds(
-                    "import { kit } from './kit';\nimport { part } from './parts';\nimport { gone } from './gone.js';",
-                ),
+                &adds("import { kit } from './kit';\nimport { gone } from './gone.js';"),
             ),
         ],
     );
     let report = check(&root);
     let import = |specifier| import(&report, "src/all.test.js", specifier);
     assert_eq!(import("./kit"), (Some("src/kit.js"), None));
-    assert_eq!(import("./parts"), (None, Some("missing")));
     assert_eq!(import("./gone.js"), (None, Some("missing")));
 }
 
@@ -913,9 +985,9 @@ fn orphan_explain(report: &Value) -> &str {
 fn an_undecided_orphan_test_row_names_the_file_that_left_it_undecided() {
     let kit = adds("import { kit } from './kit';");
     let gone = adds("import { gone } from './gone';");
-    let directory = "src/a.test.js imports ./kit, a directory whose package.json is not valid \
-                     JSON, so which file the import loads is not known. Fix that package.json \
-                     and run again.";
+    let directory = "src/a.test.js imports ./kit, a directory, and the package.json that applies \
+                     to it is not valid JSON, so which file the import loads is not known. Fix \
+                     that package.json and run again.";
     let nothing = "src/a.test.js imports ./gone, and no file is at that path, but the resolver \
                    could not load the tsconfig that applies to it (see the tsconfig_unloadable \
                    diagnostic), whose rootDirs may place the module elsewhere. Install the \

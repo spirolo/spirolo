@@ -12,9 +12,9 @@
 //! severity `warn`. A relative import the model left `unknown` is a source-gone the rule could
 //! not decide, never a finding: nothing is at its path, but the resolver could not load the
 //! tsconfig that applies to it, typically for an `extends` preset only an install provides; or
-//! it names a directory whose own `package.json` is not valid JSON. So is a relative import
-//! into the package's build output (`../lib`, `../dist/store`), which a clean checkout lacks
-//! and the build makes before the suite runs.
+//! it names a directory and the `package.json` that applies to it is not valid JSON. So is a
+//! relative import into the package's build output (`../lib`, `../dist/store`), which a clean
+//! checkout lacks and the build makes before the suite runs.
 
 use std::collections::BTreeSet;
 
@@ -254,19 +254,19 @@ struct Cause {
 }
 
 /// Why `import`, a relative one written in `file`, was left `unknown`: it names a directory
-/// whose own `package.json`, which may name the file it loads, is not valid JSON; or nothing
-/// is at its path, under a tsconfig that could not be loaded and whose `rootDirs` may hold the
-/// module; or the resolver failed on it before it could tell.
+/// and the `package.json` that applies to it is not valid JSON; or nothing is at its path,
+/// under a tsconfig that could not be loaded and whose `rootDirs` may hold the module; or the
+/// resolver failed on it before it could tell.
 fn unknown_cause(model: &Model, file: &str, import: &Import) -> Cause {
     let specifier = &import.specifier;
     if import.unread_manifest {
         return Cause {
             explain: format!(
-                "{file} imports {specifier}, a directory whose package.json is not valid JSON, \
-                 so which file the import loads is not known. Fix that package.json and run \
-                 again."
+                "{file} imports {specifier}, a directory, and the package.json that applies to it \
+                 is not valid JSON, so which file the import loads is not known. Fix that \
+                 package.json and run again."
             ),
-            repair: "fix the directory's package.json and re-check",
+            repair: "fix the package.json that applies and re-check",
         };
     }
     let is_tsconfig = model

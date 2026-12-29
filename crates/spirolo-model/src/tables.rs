@@ -95,8 +95,8 @@ pub struct Import {
     /// nothing satisfies, also an `unresolved_import` diagnostic), `unknown` (nothing
     /// satisfies the specifier under a tsconfig that cannot be loaded, a `tsconfig_unloadable`
     /// diagnostic once per config, whose unread part may explain it; a relative specifier of a
-    /// directory whose own `package.json` is not valid JSON; or one the resolver failed on for
-    /// another reason), `unknown_package` (a bare specifier nothing
+    /// directory whose `package.json`, its own or the one above, is not valid JSON; or one the
+    /// resolver failed on for another reason), `unknown_package` (a bare specifier nothing
     /// satisfies: uninstalled or misspelled, undecidable without the install), `builtin` (a
     /// Node builtin such as `node:fs` or `path`), `computed` (an
     /// `import(x)` / `require(x)` whose specifier is an expression, recorded as written), or
@@ -104,9 +104,9 @@ pub struct Import {
     /// relative specifier into the package's build directory, which only a build fills).
     /// `None` for a resolved import.
     pub reason: Option<String>,
-    /// Whether a relative specifier is left `unknown` because it names a directory whose own
-    /// `package.json`, which may name its entry, is not valid JSON. Not serialized: an
-    /// in-memory fact, read by `orphan-test`.
+    /// Whether a relative specifier is left `unknown` because it names a directory and the
+    /// `package.json` that applies to it, its own or the one above, is not valid JSON. Not
+    /// serialized: an in-memory fact, read by `orphan-test`.
     #[serde(skip)]
     pub unread_manifest: bool,
     /// How the specifier was written.

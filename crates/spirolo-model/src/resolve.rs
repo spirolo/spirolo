@@ -19,9 +19,10 @@
 //!   the part that was not read may hold the alias or the `rootDirs` entry that explains it.
 //!   The config's own options and the bases that are there still apply, a relative specifier
 //!   resolves by its path, and a package the manifests declare is no unknown;
-//! - a *relative* specifier that names a directory whose own `package.json` is not valid JSON
-//!   → left unresolved as `unknown`, because its `main` may name any file. A manifest above the
-//!   named file that cannot be read stops nothing: the specifier resolves by its path;
+//! - a *relative* specifier that names a directory, when the `package.json` that applies to
+//!   the directory is not valid JSON → left unresolved as `unknown`, because its own may name
+//!   any file as its `main`, and one above it says what the build puts there. An index is
+//!   found under the second, and a file is found under either: they resolve by their path;
 //! - a *relative* specifier the resolver failed on for any other reason (an unreadable file)
 //!   → left unresolved as `unknown`, because the failure says nothing about the file;
 //! - a *relative* specifier that resolves once a React Native platform suffix (`.ios`,
@@ -247,9 +248,8 @@ impl WorkspaceResolver {
     /// that cannot be loaded, the options it states apart from its missing bases apply; when
     /// it cannot be read even so, a specifier that resolves without a tsconfig still does.
     /// Any other fails with the tsconfig's own error, unless the manifests say what it is.
-    /// A relative specifier needs no `package.json` above the file it names, so one that cannot
-    /// be read does not stop it. The one in the directory it names does: its `main` may name
-    /// any file.
+    /// A relative specifier needs no `package.json` above the file it names, so one that is not
+    /// valid JSON does not stop it. The one in a directory it names does ([`UNREAD_ENTRY`]).
     pub(crate) fn resolve_file(
         &self,
         file: &Path,
@@ -268,11 +268,8 @@ impl WorkspaceResolver {
                 }
                 found => found,
             };
-            if is_relative(specifier) {
-                if let Some(unread) = unread_entry(&dir.join(specifier), &found) {
-                    return Err(unread);
-                }
-            }
+            let found = found
+                .and_then(|resolution| unread_entry(resolution.path()).map_or(Ok(resolution), Err));
             match found {
                 Ok(resolution) => return Ok(resolution),
                 Err(builtin @ ResolveError::Builtin { .. }) => return Err(builtin),
@@ -282,7 +279,7 @@ impl WorkspaceResolver {
                 {
                     error = not_found;
                 }
-                Err(not_found) if is_unread => error = not_found,
+                Err(unread @ ResolveError::Json(_)) if is_relative(specifier) => error = unread,
                 Err(_) => {}
             }
         }
@@ -356,8 +353,8 @@ impl WorkspaceResolver {
 
 /// The disk, with each tsconfig read as if it did not extend the bases nothing satisfies: a
 /// package only an install provides, a file a build generates. The bases that are there
-/// still apply, and so does everything the config states itself. A `package.json` that cannot
-/// be parsed reads as one that is not there.
+/// still apply, and so does everything the config states itself. A `package.json` that is not
+/// valid JSON reads as one whose entry is [`UNREAD_ENTRY`].
 struct WithoutMissingBases {
     disk: FileSystemOs,
     /// Finds an `extends` target the way oxc does: a JSON file, a directory's
@@ -407,6 +404,10 @@ impl WithoutMissingBases {
     }
 }
 
+/// The file that stands for the entry of a directory whose `package.json` is not valid JSON:
+/// its `main` may name any file, so an import that loads the entry must not land on an index.
+const UNREAD_ENTRY: &str = "package.json.unread-entry";
+
 /// Why the `package.json` at `path` cannot be parsed, when there is one that cannot.
 fn unread_manifest(path: &Path) -> Option<ResolveError> {
     let disk = <FileSystemOs as FileSystem>::new(false);
@@ -415,21 +416,12 @@ fn unread_manifest(path: &Path) -> Option<ResolveError> {
     Some(ResolveError::Json(error))
 }
 
-/// Why the file an import of `target` loads is not known: `target` is a directory whose own
-/// `package.json`, which may name its entry, cannot be parsed. A module beside the directory
-/// (`kit.js` beside `kit/`) comes first, so an import `found` there is known.
-fn unread_entry(target: &Path, found: &Result<Resolution, ResolveError>) -> Option<ResolveError> {
-    let unread = unread_manifest(&target.join("package.json"))?;
-    let disk = <FileSystemOs as FileSystem>::new(false);
-    // Both spelled the same way: Windows writes a canonical path with a `\\?\` prefix.
-    let real = |path: &Path| FileSystem::canonicalize(&disk, path).ok();
-    let directory = real(target)?;
-    let beside = found
-        .as_ref()
-        .ok()
-        .and_then(|resolution| real(resolution.path()))
-        .is_some_and(|module| !module.starts_with(directory));
-    (!beside).then_some(unread)
+/// Why the entry `path` stands for is not known, when it is an [`UNREAD_ENTRY`].
+fn unread_entry(path: &Path) -> Option<ResolveError> {
+    if !path.ends_with(UNREAD_ENTRY) {
+        return None;
+    }
+    unread_manifest(&path.with_file_name("package.json"))
 }
 
 impl FileSystem for WithoutMissingBases {
@@ -447,10 +439,8 @@ impl FileSystem for WithoutMissingBases {
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
-        if path.ends_with("package.json") {
-            if let Some(unread) = unread_manifest(path) {
-                return Err(io::Error::other(unread));
-            }
+        if path.ends_with("package.json") && unread_manifest(path).is_some() {
+            return Ok(format!(r#"{{ "main": "./{UNREAD_ENTRY}" }}"#).into_bytes());
         }
         self.disk.read(path)
     }
@@ -465,7 +455,11 @@ impl FileSystem for WithoutMissingBases {
         FileSystem::metadata(&self.disk, path)
     }
 
+    /// The first look at every path, so the one that finds an [`UNREAD_ENTRY`].
     fn symlink_metadata(&self, path: &Path) -> io::Result<FileMetadata> {
+        if unread_entry(path).is_some() {
+            return Ok(FileMetadata::new(true, false, false));
+        }
         FileSystem::symlink_metadata(&self.disk, path)
     }
 

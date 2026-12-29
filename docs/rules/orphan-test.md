@@ -8,8 +8,9 @@ Reports test files that no recognized runner configuration collects, or whose pr
 excluded a file. `source-gone` findings point to a missing project import. An import
 whose resolution is unknown can produce an undecided result instead, which names the
 cause: a `tsconfig.json` that could not be loaded, when no file is at the path, or the
-`package.json` of the imported directory, when it is not valid JSON. A `package.json`
-above an imported file that is not valid JSON does not stop its import from resolving.
+`package.json` that applies to an imported directory, when it is not valid JSON. A
+`package.json` above an imported file that is not valid JSON does not stop its import
+from resolving.
 
 ## What to do
 

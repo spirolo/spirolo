@@ -387,7 +387,7 @@ fn an_unknown_import_of_a_directory_with_an_unread_manifest_asks_to_fix_the_mani
     assert_eq!(
         proposed(&model)[0].proposal,
         Some(Proposal::Keep {
-            reason: "fix the directory's package.json and re-check".to_owned()
+            reason: "fix the package.json that applies and re-check".to_owned()
         })
     );
 }
