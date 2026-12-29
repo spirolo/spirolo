@@ -145,6 +145,21 @@ fn key_is_commented(text: &str, key: &str) -> bool {
 }
 
 #[test]
+fn the_written_file_says_how_to_leave_paths_out() {
+    let root = detected_stack("init-ignore-comment");
+
+    spirolo().arg("init").arg(&root).assert().success();
+
+    let written = std::fs::read_to_string(root.join(".spirolorc.jsonc")).unwrap();
+    assert!(
+        written
+            .lines()
+            .any(|line| line.trim_start().starts_with("//") && line.contains("`.ignore`")),
+        "a comment names the `.ignore` file: {written}"
+    );
+}
+
+#[test]
 fn init_writes_the_same_bytes_for_the_same_stack() {
     let root = detected_stack("init-snapshot");
 
