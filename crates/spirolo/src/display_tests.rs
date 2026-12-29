@@ -957,7 +957,11 @@ fn check_prints_the_health_line_under_the_header_without_a_proof_label() {
         assert!(health.provisional);
         assert_eq!(
             report.lines().nth(1).unwrap(),
-            format!("Health {} ({})", health.grade, health.score.round())
+            format!(
+                "Health {} ({})",
+                health.grade.unwrap(),
+                health.score.unwrap().round()
+            )
         );
     });
 }
@@ -983,7 +987,11 @@ fn a_baselined_check_scores_only_the_findings_it_surfaces() {
         );
         assert_eq!(
             report.lines().nth(1).unwrap(),
-            format!("Health {} ({})", health.grade, health.score.round())
+            format!(
+                "Health {} ({})",
+                health.grade.unwrap(),
+                health.score.unwrap().round()
+            )
         );
     });
 }

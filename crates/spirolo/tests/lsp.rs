@@ -1173,3 +1173,78 @@ fn health_is_null_before_a_good_pass_then_follows_every_pass() {
     let after = client.ask("spirolo/health", &Value::Null);
     assert_ne!(after["score"], before["score"]);
 }
+
+/// A Jest project whose test file is written with Flow, which the parser does not read, beside
+/// one source file that it reads.
+fn flow_test_project(name: &str) -> PathBuf {
+    let root = project(name);
+    write(
+        &root,
+        "package.json",
+        r#"{ "name": "flow", "private": true, "devDependencies": { "jest": "^29.0.0" } }"#,
+    );
+    write(&root, "src/fine.js", "export const fine = 1;\n");
+    write(
+        &root,
+        "src/flow.test.js",
+        "/**\n * @flow\n */\ntype Pair = {| a: number |};\n\
+         test('adds', () => { const p: Pair = { a: 1 }; expect(p.a).toBe(1); });\n",
+    );
+    root
+}
+
+/// The second line of the human `check` report on `root`: its health line.
+fn check_health_line(root: &Path) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_spirolo"))
+        .arg("check")
+        .arg(root)
+        .output()
+        .unwrap();
+    let report = String::from_utf8(output.stdout).unwrap();
+    report.lines().nth(1).unwrap().to_owned()
+}
+
+#[test]
+fn health_gives_no_grade_where_check_gives_none_and_says_the_same_reason() {
+    let root = flow_test_project("health-not-graded");
+    let mut client = Client::start_with(&root, &[]);
+    client.pass();
+    let health = client.ask("spirolo/health", &Value::Null);
+    // The two fields stay in the answer, with no value to show.
+    let fields = health.as_object().unwrap();
+    assert_eq!(fields.get("score"), Some(&Value::Null), "{health}");
+    assert_eq!(fields.get("grade"), Some(&Value::Null), "{health}");
+    assert_eq!(
+        check_health_line(&root),
+        format!(
+            "Health not graded: {}",
+            health["not_graded"].as_str().unwrap()
+        )
+    );
+}
+
+#[test]
+fn health_says_how_many_files_it_covers_as_checks_health_line_does() {
+    let root = flow_test_project("health-covers");
+    write(
+        &root,
+        "src/fine.test.js",
+        "import { fine } from './fine';\nit('is one', () => { expect(fine).toBe(1); });\n",
+    );
+    for index in 0..12 {
+        write(&root, &format!("src/broken{index}.js"), "const a = ;\n");
+    }
+    let mut client = Client::start_with(&root, &[]);
+    client.pass();
+    let health = client.ask("spirolo/health", &Value::Null);
+    assert_eq!(health["covers"], "2 of 15 files", "{health}");
+    assert_eq!(
+        check_health_line(&root),
+        format!(
+            "Health {} ({}) on {}",
+            health["grade"].as_str().unwrap(),
+            health["score"].as_f64().unwrap().round(),
+            health["covers"].as_str().unwrap()
+        )
+    );
+}
