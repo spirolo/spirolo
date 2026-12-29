@@ -217,6 +217,10 @@ struct ListArgs {
 
 /// The arguments `check`, `audit` and `gate` share: a root, a format, a config path and a
 /// single-rule filter.
+///
+/// Each bool is a switch of its own on the command line, not a state, so the
+/// `struct_excessive_bools` lint is allowed here.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(clap::Args)]
 struct CheckArgs {
     /// Project root to read. Defaults to the current directory.
