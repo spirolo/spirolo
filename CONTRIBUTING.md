@@ -101,7 +101,7 @@ mutates every crate and counts the mutants the tests catch. In the gated scope (
 `crates/spirolo/src/inputs.rs`, `crates/spirolo/src/ledger.rs`, `crates/spirolo/src/lib.rs`,
 `crates/spirolo/src/mcp.rs`, `crates/spirolo-frameworks/src/playwright.rs`,
 `crates/spirolo-frameworks/src/vitest.rs`, `crates/spirolo-model/src/config_reader.rs`,
-`crates/spirolo-report/src/findings.rs`,
+`crates/spirolo-model/src/flake.rs`, `crates/spirolo-report/src/findings.rs`,
 `crates/spirolo-report/src/impact.rs` and `crates/spirolo-report/src/sidebar.rs`), a mutant that survives (missed or timed out) fails
 the run unless its crate's list in
 [`mutants/accepted/`](mutants/accepted) accepts it. Kill a survivor with a test where one can;
