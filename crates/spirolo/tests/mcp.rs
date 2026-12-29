@@ -226,13 +226,35 @@ fn tools_list_describes_the_five_tools() {
         names.sort();
         names
     };
-    assert_eq!(properties(&tools[0]), ["all", "config", "root", "rule"]);
+    assert_eq!(
+        properties(&tools[0]),
+        ["all", "config", "findings_only", "root", "rule"]
+    );
     assert_eq!(properties(&tools[1]), ["config", "query", "root"]);
     assert_eq!(properties(&tools[2]), ["files", "root"]);
     assert_eq!(properties(&tools[3]), ["root"]);
     assert!(properties(&tools[4]).is_empty());
     assert_eq!(tools[1]["inputSchema"]["required"], json!(["query"]));
     assert_eq!(tools[2]["inputSchema"]["required"], json!(["files"]));
+}
+
+#[test]
+fn the_check_tool_tells_an_agent_when_to_ask_for_findings_only() {
+    let responses = exchange(&[json!({"jsonrpc":"2.0", "id":1, "method":"tools/list"})]);
+    let check = &responses[0]["result"]["tools"][0];
+    assert_eq!(check["name"], "check");
+    let argument = &check["inputSchema"]["properties"]["findings_only"];
+    assert_eq!(argument["type"], "boolean");
+    // An agent chooses a tool by its description and may never read the arguments' own.
+    let description = check["description"].as_str().unwrap();
+    assert!(
+        description.contains("Set findings_only to true when"),
+        "{description}"
+    );
+    assert!(
+        check["inputSchema"].get("required").is_none(),
+        "every argument stays optional"
+    );
 }
 
 #[test]
@@ -309,6 +331,40 @@ fn check_takes_a_config_and_a_rule_like_the_command() {
         )),
         with_rule
     );
+}
+
+#[test]
+fn check_leaves_the_model_tables_out_when_asked_for_findings_only() {
+    let root = fixture("check-findings-only");
+    let printed = |extra: &[&str]| {
+        let output = Command::cargo_bin("spirolo")
+            .unwrap()
+            .args(["check", "--format", "json", "--rule", "dead-skip"])
+            .args(extra)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let whole = printed(&[]);
+    let short = printed(&["--findings-only"]);
+    assert!(short.len() < whole.len());
+    assert!(
+        short.contains(r#""rule": "dead-skip""#),
+        "the short document has a finding: {short}"
+    );
+
+    // The text itself, not the parsed document: the tool prints the command's bytes.
+    let answered = |arguments: &Value| call("check", arguments)["content"][0]["text"].clone();
+    assert_eq!(
+        answered(&json!({"root":root, "rule":"dead-skip", "findings_only":true})),
+        short
+    );
+    assert_eq!(
+        answered(&json!({"root":root, "rule":"dead-skip", "findings_only":false})),
+        whole
+    );
+    assert_eq!(answered(&json!({"root":root, "rule":"dead-skip"})), whole);
 }
 
 #[test]
