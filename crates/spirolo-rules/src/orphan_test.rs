@@ -9,11 +9,11 @@
 //! smaller than it looks. *Source gone*: a test file whose project import does not
 //! resolve — an import the model left `missing` — reported at the specifier, so a test left
 //! behind by a deleted or moved module is found before the runner errors on it. Both carry
-//! severity `warn`. A relative import the model left `unknown` — nothing is at its path, but
-//! the resolver could not load the tsconfig that applies to it, typically for an `extends`
-//! preset only an install provides — is a source-gone the rule could not decide, never a finding; so is a relative import
-//! into the package's build output (`../lib`, `../dist/store`), which a clean checkout lacks
-//! and the build makes before the suite runs.
+//! severity `warn`. A relative import the model left `unknown` is a source-gone the rule could
+//! not decide, never a finding: nothing is at its path, but the resolver could not load the
+//! tsconfig that applies to it, typically for an `extends` preset only an install provides. So
+//! is a relative import into the package's build output (`../lib`, `../dist/store`), which a
+//! clean checkout lacks and the build makes before the suite runs.
 
 use std::collections::BTreeSet;
 
