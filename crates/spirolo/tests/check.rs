@@ -1753,10 +1753,9 @@ fn a_stdout_that_cannot_be_written_fails_check_and_says_why() {
         .open("/dev/full")
         .unwrap();
     let output = check_into("stdout-full", full);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.starts_with("spirolo check: cannot write to stdout: "),
-        "{stderr}"
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "spirolo check: cannot write to stdout: No space left on device (os error 28)\n"
     );
     assert_eq!(output.status.code(), Some(2));
 }
