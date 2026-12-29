@@ -420,11 +420,15 @@ fn unread_manifest(path: &Path) -> Option<ResolveError> {
 /// (`kit.js` beside `kit/`) comes first, so an import `found` there is known.
 fn unread_entry(target: &Path, found: &Result<Resolution, ResolveError>) -> Option<ResolveError> {
     let unread = unread_manifest(&target.join("package.json"))?;
-    let directory =
-        FileSystem::canonicalize(&<FileSystemOs as FileSystem>::new(false), target).ok()?;
+    let disk = <FileSystemOs as FileSystem>::new(false);
+    // Both spelled the same way: Windows writes a canonical path with a `\\?\` prefix.
+    let real = |path: &Path| FileSystem::canonicalize(&disk, path).ok();
+    let directory = real(target)?;
     let beside = found
         .as_ref()
-        .is_ok_and(|resolution| !resolution.path().starts_with(directory));
+        .ok()
+        .and_then(|resolution| real(resolution.path()))
+        .is_some_and(|module| !module.starts_with(directory));
     (!beside).then_some(unread)
 }
 
