@@ -642,7 +642,7 @@ impl Scopes {
         };
         let nearest = family.nearest(file);
         let outside_workspace = self.outside_reach(file, nearest);
-        let unread_manifest = self.undecided_by(file, nearest);
+        let unread_manifest = self.undecided_by(file, framework, nearest);
         nearest.map_or_else(
             || Uncollected {
                 file: file.to_owned(),
@@ -673,23 +673,42 @@ impl Scopes {
         )
     }
 
-    /// The nearest `package.json` above `file` that could not be read, unless a config or a
-    /// manifest that declares a runner sits deeper and speaks for the file in its place.
-    fn undecided_by(&self, file: &str, nearest: Option<&Entry>) -> Option<String> {
+    /// The nearest `package.json` above `file` that could not be read and may say what runs
+    /// it. One has no say when a config or a manifest that declares a runner sits deeper and
+    /// speaks for the file in its place, unless it is what leaves the file outside the
+    /// workspace, or may run Jest with the defaults, which no deeper config can veto.
+    fn undecided_by(
+        &self,
+        file: &str,
+        framework: Option<&str>,
+        nearest: Option<&Entry>,
+    ) -> Option<String> {
+        let holds = |workspace: &Option<Workspace>| {
+            workspace
+                .as_ref()
+                .is_none_or(|workspace| workspace.contains(file))
+        };
+        let left_outside = !holds(&self.workspace) && holds(&self.named_workspace);
+        let jest_default = framework == Some("jest") && self.jest_defaults.is_match(file);
+        let config = nearest.map(|entry| entry.dir.as_str());
+        let hints = self.runner_hints.iter().map(|(dir, _)| dir.as_str());
+        let speaker = config
+            .into_iter()
+            .chain(hints)
+            .filter(|dir| contains(dir, file))
+            .map(str::len)
+            .max();
         let unread = self
             .unread_manifests
             .iter()
             .filter(|dir| contains(dir, file))
+            .filter(|dir| {
+                let configured = || self.runner.entries.iter().any(|entry| entry.dir == **dir);
+                left_outside
+                    || speaker.is_none_or(|speaker| speaker <= dir.len())
+                    || (jest_default && !configured())
+            })
             .max_by_key(|dir| dir.len())?;
-        let config = nearest.map(|entry| entry.dir.as_str());
-        let hints = self.runner_hints.iter().map(|(dir, _)| dir.as_str());
-        let spoken_for = config
-            .into_iter()
-            .chain(hints)
-            .any(|dir| dir.len() > unread.len() && contains(dir, file));
-        if spoken_for {
-            return None;
-        }
         crate::paths::join_relative(unread, "package.json")
     }
 

@@ -13,8 +13,10 @@ cause: a `tsconfig.json` that could not be loaded, when no file is at the path, 
 from resolving.
 
 A test file no runner collects as far as Spirolo can tell is undecided, not a finding, when
-a `package.json` above it could not be read and no runner configuration or declared runner
-sits nearer the file: that manifest may name what runs it. The row names the manifest.
+a `package.json` above it could not be read: that manifest may name what runs it. The row
+names the manifest. The finding stays when a runner configuration or a declared runner sits
+nearer the file, unless that manifest is what leaves the file outside the workspace, or may
+start Jest with its default patterns and those match the file.
 
 ## What to do
 

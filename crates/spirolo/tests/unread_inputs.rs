@@ -592,6 +592,24 @@ fn orphans(root: &Path) -> Vec<(String, String, String)> {
         .collect()
 }
 
+/// The [`orphans`] row of a `file` that only the unread `manifest` could place.
+fn unplaced(file: &str, manifest: &str) -> (String, String, String) {
+    (
+        file.to_owned(),
+        "could_not_decide".to_owned(),
+        format!("whether a runner collects {file} is not known: {manifest} could not be read"),
+    )
+}
+
+/// The [`orphans`] row of a `file` that no runner collects.
+fn never_runs(file: &str) -> (String, String, String) {
+    (
+        file.to_owned(),
+        "finding".to_owned(),
+        format!("{file} is a test file no runner collects, so it never runs"),
+    )
+}
+
 #[test]
 fn whether_a_test_only_its_broken_manifest_could_place_runs_is_undecided() {
     let file = "packages/a/__tests__/add.js";
@@ -600,18 +618,67 @@ fn whether_a_test_only_its_broken_manifest_could_place_runs_is_undecided() {
     let root = broken_member("unread-orphan-root", &[(file, GLOBALS_TEST)]);
     write(&root, "package.json", "{ bad\n");
     write(&root, "packages/a/package.json", r#"{ "name": "a" }"#);
-    for (project, manifest) in [(nested, "packages/a/package.json"), (root, "package.json")] {
-        assert_eq!(
-            orphans(&project),
-            [(
-                file.to_owned(),
-                "could_not_decide".to_owned(),
-                format!(
-                    "whether a runner collects {file} is not known: {manifest} could not be read"
-                ),
-            )]
-        );
+    // Both manifests: the nearer one is named.
+    let both = broken_member("unread-orphan-both", &[(file, GLOBALS_TEST)]);
+    write(&both, "package.json", "{ bad\n");
+    // A config beside the manifest leaves the file out: a script may still name another one.
+    let config = broken_member("unread-orphan-config", &[(file, GLOBALS_TEST)]);
+    write(&config, "package.json", r#"{ "name": "repro" }"#);
+    write(
+        &config,
+        "packages/a/vitest.config.ts",
+        "export default { test: { globals: true, include: ['spec/**/*.ts'] } };\n",
+    );
+    for (project, manifest) in [
+        (nested, "packages/a/package.json"),
+        (root, "package.json"),
+        (both, "packages/a/package.json"),
+        (config, "packages/a/package.json"),
+    ] {
+        assert_eq!(orphans(&project), [unplaced(file, manifest)]);
     }
+}
+
+#[test]
+fn a_test_the_broken_manifest_leaves_outside_the_workspace_is_undecided() {
+    // The package nearer the file declares the runner, but only its parent is a member.
+    let file = "packages/a/web/add.test.js";
+    let root = broken_member("unread-orphan-lost-member", &[(file, GLOBALS_TEST)]);
+    write(
+        &root,
+        "package.json",
+        r#"{ "name": "repro", "private": true, "workspaces": ["packages/a"] }"#,
+    );
+    write(
+        &root,
+        "packages/a/web/package.json",
+        r#"{ "name": "web", "devDependencies": { "vitest": "^3.0.0" } }"#,
+    );
+    assert_eq!(orphans(&root), [unplaced(file, "packages/a/package.json")]);
+}
+
+#[test]
+fn a_test_the_broken_manifest_may_run_with_the_defaults_of_jest_is_undecided() {
+    // The config beside the test leaves it out. A Jest run from the root would not read that
+    // config, and only the root manifest can say whether there is one.
+    let file = "packages/a/__tests__/add.js";
+    let root = broken_member("unread-orphan-root-jest", &[(file, GLOBALS_TEST)]);
+    write(&root, "package.json", "{ bad\n");
+    write(&root, "packages/a/package.json", r#"{ "name": "a" }"#);
+    write(
+        &root,
+        "packages/a/jest.config.js",
+        "module.exports = { testMatch: ['**/*.unit.js'] };\n",
+    );
+    assert_eq!(orphans(&root), [unplaced(file, "package.json")]);
+
+    // A Jest config at the root says what that run collects, and it leaves the file out too.
+    write(
+        &root,
+        "jest.config.js",
+        "module.exports = { testMatch: ['**/*.unit.js'] };\n",
+    );
+    assert_eq!(orphans(&root), [never_runs(file)]);
 }
 
 #[test]
@@ -627,14 +694,7 @@ fn a_broken_manifest_that_has_no_say_leaves_the_finding() {
         "packages/a/package.json",
         r#"{ "name": "a", "devDependencies": { "vitest": "^3.0.0" } }"#,
     );
-    assert_eq!(
-        orphans(&root),
-        [(
-            file.to_owned(),
-            "finding".to_owned(),
-            format!("{file} is a test file no runner collects, so it never runs"),
-        )]
-    );
+    assert_eq!(orphans(&root), [never_runs(file)]);
 }
 
 #[test]

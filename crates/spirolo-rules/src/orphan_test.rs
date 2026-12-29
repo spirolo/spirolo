@@ -9,8 +9,9 @@
 //! smaller than it looks. *Source gone*: a test file whose project import does not
 //! resolve — an import the model left `missing` — reported at the specifier, so a test left
 //! behind by a deleted or moved module is found before the runner errors on it. Both carry
-//! severity `warn`. A file no runner collects as far as Spirolo can tell, under a `package.json`
-//! it could not read, is undecided: that manifest may name what runs it. A relative import the model left `unknown` is a source-gone the rule could
+//! severity `warn`. A file no runner collects as far as Spirolo can tell, under a
+//! `package.json` it could not read, is undecided: that manifest may name what runs it. A
+//! relative import the model left `unknown` is a source-gone the rule could
 //! not decide, never a finding: nothing is at its path, but the resolver could not load the
 //! tsconfig that applies to it, typically for an `extends` preset only an install provides; or
 //! it names a directory and the `package.json` that applies to it is not valid JSON. So is a
