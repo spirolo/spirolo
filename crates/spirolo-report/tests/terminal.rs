@@ -150,7 +150,7 @@ fn the_impact_view_prints_paths_and_diagnostics_as_visible_escapes() {
         unreached: vec![PATH.to_owned()],
         diagnostics: vec![diagnostic("runs_unreadable", Severity::Warning)],
     };
-    let human = spirolo_report::render_impact_human(&impact);
+    let human = spirolo_report::render_impact_human(&impact, &Model::default());
     assert!(!human.contains('\u{1b}'), "raw ESC in:\n{human}");
     assert!(
         human.contains(&format!("1  {PATH_SHOWN}  changed\n")),
