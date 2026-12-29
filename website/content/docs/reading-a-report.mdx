@@ -66,7 +66,10 @@ report says so under the health line, so that such a run is not taken for a clea
 
 It names the first three files with the reason and, when the parser gave one, the line, then
 counts the rest. The score and the rule sections are computed from the files that were read, so
-they can move either way, and the exit code does not change: read the warning first.
+they can move either way, and the exit code does not change: read the warning first. The health
+line then says how many files the grade covers, `Health B (78) on 38 of 40 files`. When the
+files that were read hold no test there is no grade:
+`Health not graded: no test found in the files that were read`.
 
 ## Caps
 
