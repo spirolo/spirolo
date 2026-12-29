@@ -92,7 +92,8 @@ node --test editors/vscode/view.test.mjs
 ```
 
 The canned answers in `test/*.json` are real. `test/families.json` was captured from the real
-server on `test/workspace` by `test/capture-families.mjs`: the summary, every `{family}` and
+server on `test/workspace`, before `src/pair.test.ts` was added to it, by
+`test/capture-families.mjs`: the summary, every `{family}` and
 `{rule}` answer, and `spirolo/health`. `test/capture.mjs` drove `spirolo lsp` on small temp fixture
 projects for the `spirolo/file` answers. Each file's `_capture` says how it was taken; re-take
 them the same way when the server's answers change, using a built binary.
@@ -120,4 +121,5 @@ npm --prefix editors/vscode run test:electron               # macOS
 
 VS Code 1.96.4 is downloaded into `target/vscode-test` by default; `SPIROLO_VSCODE_EXECUTABLE`
 can select an already installed executable, and `SPIROLO_TEST_BINARY` can select another spirolo
-binary. No test runner is executed in the fixture workspace.
+binary. No test runner is executed in the fixture workspace. Each pull request runs this check
+on Ubuntu ([`vscode.yml`](../../.github/workflows/vscode.yml)); it is not a required check.
