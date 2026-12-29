@@ -78,6 +78,7 @@ mod value_less;
 mod walk;
 mod workspace;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -219,6 +220,12 @@ pub struct Model {
     /// rather than guesses at; filled by the binary after the build. Not serialized.
     #[serde(skip)]
     pub churn: Option<Vec<Churn>>,
+    /// The tsconfigs of the `tsconfig_unloadable` diagnostics that fail on a file at fault
+    /// itself, each with what is wrong as its diagnostic words it (`syntax error in
+    /// tsconfig.json at line 4`). One that fails for want of a package it extends is not here:
+    /// an install is what repairs it, and nothing else is. Not serialized.
+    #[serde(skip)]
+    pub tsconfig_faults: BTreeMap<String, String>,
     /// What the model could not decide. Never aborts a run.
     pub diagnostics: Vec<Diagnostic>,
 }

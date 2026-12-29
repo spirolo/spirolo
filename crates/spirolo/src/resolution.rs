@@ -74,8 +74,9 @@ enum Reads {
 /// The diagnostic code of a run whose module resolution could not load.
 pub(crate) const CODE: &str = "module_resolution_failed";
 
-/// How many failed directories the diagnostic names before it counts the rest.
-const SCOPES_NAMED: usize = 3;
+/// How many failed directories, or files at fault, the diagnostic names before it counts the
+/// rest.
+const NAMED: usize = 3;
 
 /// A run whose module resolution could not load: which configs failed, under which
 /// directories, and how much it left unresolved.
@@ -93,6 +94,10 @@ pub(crate) struct Failure {
     tests_reach_unknown: bool,
     /// The same for the files a runner collects, those with no recognised test included.
     collected_reach_unknown: bool,
+    /// What is wrong with the configs that fail on a file at fault itself, each once.
+    faults: Vec<String>,
+    /// Whether a config failed for want of a package it extends.
+    missing_package: bool,
     /// Whether the root's dependencies are declared and not installed.
     uninstalled: bool,
 }
@@ -113,6 +118,9 @@ impl Failure {
         let configs = scopes.len();
         scopes.sort();
         scopes.dedup();
+        let mut faults: Vec<String> = model.tsconfig_faults.values().cloned().collect();
+        faults.sort();
+        faults.dedup();
         let mut failure = Self {
             scopes,
             configs,
@@ -120,6 +128,8 @@ impl Failure {
             specifiers: BTreeSet::new(),
             tests_reach_unknown: false,
             collected_reach_unknown: false,
+            faults,
+            missing_package: configs > model.tsconfig_faults.len(),
             uninstalled: uninstalled(root),
         };
         let is_unknown = |reason: &Option<String>| reason.as_deref() == Some("unknown");
@@ -153,6 +163,40 @@ impl Failure {
         self.uninstalled || self.scopes.iter().any(String::is_empty)
     }
 
+    /// Why the configs could not be loaded, and what to do about it: the files at fault, then
+    /// the install, which is advised only when a config misses a package.
+    fn advice(&self) -> (String, String) {
+        let mut causes = Vec::new();
+        let mut fixes = Vec::new();
+        if !self.faults.is_empty() {
+            causes.push(first(&self.faults, "file at fault", "files at fault"));
+            fixes.push(format!(
+                "correct or create the {} named",
+                plural(self.faults.len(), "file", "files")
+            ));
+        }
+        if self.missing_package {
+            let (cause, fix) = if self.uninstalled {
+                (
+                    "dependencies are not installed (package.json declares them, there is no \
+                     node_modules)",
+                    "install dependencies, e.g. `npm ci`",
+                )
+            } else {
+                (
+                    "a tsconfig extends a package that is not installed",
+                    "install the package the tsconfig extends or correct the path",
+                )
+            };
+            causes.push(cause.to_owned());
+            fixes.push(fix.to_owned());
+        }
+        (
+            causes.join(", and "),
+            format!("{}, then rerun", fixes.join(", and ")),
+        )
+    }
+
     /// The `module_resolution_failed` diagnostic, once `marked` rows are marked. Loud, a
     /// `warning` whose `; `-separated clauses (what was left unresolved, the cause, the fix,
     /// what is marked) the human report prints one a line; else an `info` the report prints
@@ -170,19 +214,7 @@ impl Failure {
         );
         let rows = format!("{marked} {}", plural(marked, "row", "rows"));
         let (severity, message) = if self.loud() {
-            let (cause, fix) = if self.uninstalled {
-                (
-                    "dependencies are not installed (package.json declares them, there is no \
-                     node_modules)",
-                    "install dependencies, e.g. `npm ci`, then rerun",
-                )
-            } else {
-                (
-                    "a tsconfig extends a package that is not installed or a file that does \
-                     not exist",
-                    "install the package the tsconfig extends or correct the path, then rerun",
-                )
-            };
+            let (cause, fix) = self.advice();
             (
                 Severity::Warning,
                 format!(
@@ -311,20 +343,16 @@ fn collected_reach(model: &Model, modules: &[&str]) -> bool {
 /// The failed directories `scopes` for the message: the first few, then a count of the
 /// rest.
 fn named(scopes: &[String]) -> String {
-    let named: Vec<String> = scopes
-        .iter()
-        .take(SCOPES_NAMED)
-        .map(|scope| format!("{scope}/"))
-        .collect();
-    let more = scopes.len().saturating_sub(SCOPES_NAMED);
-    if more > 0 {
-        format!(
-            "{} and {more} more {}",
-            named.join(", "),
-            plural(more, "directory", "directories")
-        )
-    } else {
-        named.join(", ")
+    let dirs: Vec<String> = scopes.iter().map(|scope| format!("{scope}/")).collect();
+    first(&dirs, "directory", "directories")
+}
+
+/// The first few of `items`, then a count of the rest, each of which is `one`.
+fn first(items: &[String], one: &'static str, many: &'static str) -> String {
+    let shown = items[..items.len().min(NAMED)].join(", ");
+    match items.len().saturating_sub(NAMED) {
+        0 => shown,
+        more => format!("{shown} and {more} more {}", plural(more, one, many)),
     }
 }
 
@@ -375,6 +403,8 @@ mod tests {
             specifiers: BTreeSet::new(),
             tests_reach_unknown: true,
             collected_reach_unknown: true,
+            faults: Vec::new(),
+            missing_package: true,
             uninstalled: false,
         }
     }
