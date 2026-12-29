@@ -259,14 +259,16 @@ fn write_hidden(out: &mut String, ran: &[Box<dyn Rule>], options: HumanOptions) 
 /// parse and config facts `list` already shows, and a run of thousands would bury the tally.
 /// A config entry the run ignored is here because nothing else in the view says the run
 /// did not do what the config asked; a mutation record the reader skipped, because nothing
-/// else says the mutation rules saw less than the report holds; a mutant location out of
-/// range, because nothing else says the row is not where the report put it. A file above the
-/// size limit or nested too deep to parse is not here: it is a file the run could not read,
-/// and the warning under the health line ([`crate::human::write_input_warnings`]) names it.
-const RUN_NOTES: [&str; 4] = [
+/// else says the mutation rules saw less than the report holds; a killer the report does not
+/// define, for the same reason; a mutant location out of range, because nothing else says the
+/// row is not where the report put it. A file above the size limit or nested too deep to
+/// parse is not here: it is a file the run could not read, and the warning under the health
+/// line ([`crate::human::write_input_warnings`]) names it.
+const RUN_NOTES: [&str; 5] = [
     "untested_hotspot_no_churn",
     "spirolorc_ignored",
     "mutation_record_unreadable",
+    "mutation_test_undefined",
     "mutation_location_out_of_range",
 ];
 
