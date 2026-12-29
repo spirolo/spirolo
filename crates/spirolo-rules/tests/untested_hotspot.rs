@@ -19,6 +19,7 @@ fn module(path: &str, complexity: u32, targets: &[&str]) -> Module {
                 specifier: format!("./{target}"),
                 resolved: Some((*target).to_owned()),
                 reason: None,
+                unread_manifest: false,
                 kind: ImportKind::Static,
                 span: Span::default(),
             })

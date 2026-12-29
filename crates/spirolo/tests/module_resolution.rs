@@ -1,5 +1,6 @@
 //! `spirolo check` on a project whose `tsconfig.json` cannot be loaded, as a checkout before
-//! its install: which imports still resolve, which stay unknown, and which rows say so.
+//! its install, or whose `package.json` cannot be read: which imports still resolve, which
+//! stay unknown, and which rows say so.
 
 // Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
 // functions only, and the helpers of this crate sit outside one.
@@ -802,4 +803,138 @@ fn only_rows_under_the_config_that_failed_are_unreliable() {
             row("src/price.ts", "finding", false),
         ]
     );
+}
+
+/// A `package.json` a merge left half written.
+const BROKEN: &str = r#"{ "name": "shop", "#;
+
+#[test]
+fn a_relative_import_resolves_when_a_package_json_cannot_be_read() {
+    let test = adds("import { sum } from './sum.js';");
+    let sum = (
+        "src/sum.js",
+        "export const sum = (left, right) => left + right;\n",
+    );
+    let tsconfig = ("tsconfig.json", r#"{ "extends": "@acme/tsconfig" }"#);
+    for (name, files) in [
+        ("manifest-root", vec![("package.json", BROKEN)]),
+        ("manifest-empty", vec![("package.json", "")]),
+        (
+            "manifest-nested",
+            vec![PACKAGE, ("src/package.json", BROKEN)],
+        ),
+        (
+            "manifest-and-base",
+            vec![("package.json", BROKEN), tsconfig],
+        ),
+        (
+            "manifest-and-tsconfig",
+            vec![("package.json", BROKEN), ("tsconfig.json", "{ ")],
+        ),
+    ] {
+        let mut files = files;
+        files.extend([sum, ("src/sum.test.js", test.as_str())]);
+        let report = check(&project(name, &files));
+        assert!(codes(&report).contains(&"manifest_invalid"), "{name}");
+        assert_eq!(
+            import(&report, "src/sum.test.js", "./sum.js"),
+            (Some("src/sum.js"), None),
+            "{name}"
+        );
+        assert_eq!(rows(&report, "orphan-test"), [], "{name}");
+    }
+}
+
+#[test]
+fn a_directory_whose_own_package_json_cannot_be_read_stays_unknown() {
+    let test = adds("import { kit } from './kit';");
+    let index = ("src/kit/index.js", "export const kit = 1;\n");
+    for (name, files) in [
+        ("entry", vec![PACKAGE, index]),
+        ("entry-no-index", vec![PACKAGE]),
+        ("entry-and-base", vec![PACKAGE, HIDDEN_BASE, index]),
+        ("entry-and-root", vec![("package.json", BROKEN), index]),
+    ] {
+        let mut files = files;
+        files.extend([
+            ("src/kit/package.json", BROKEN),
+            ("src/kit.test.js", test.as_str()),
+        ]);
+        let report = check(&project(name, &files));
+        // Its `main` may name any file.
+        assert_eq!(
+            import(&report, "src/kit.test.js", "./kit"),
+            (None, Some("unknown")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_relative_import_is_missing_only_when_nothing_is_at_its_path() {
+    let root = project(
+        "manifest-missing",
+        &[
+            ("package.json", BROKEN),
+            // A module beside the directory of the same name is found first.
+            ("src/kit/package.json", BROKEN),
+            ("src/kit.js", "export const kit = 1;\n"),
+            // A directory with no manifest of its own and no index.
+            ("src/parts/part.js", "export const part = 1;\n"),
+            (
+                "src/all.test.js",
+                &adds(
+                    "import { kit } from './kit';\nimport { part } from './parts';\nimport { gone } from './gone.js';",
+                ),
+            ),
+        ],
+    );
+    let report = check(&root);
+    let import = |specifier| import(&report, "src/all.test.js", specifier);
+    assert_eq!(import("./kit"), (Some("src/kit.js"), None));
+    assert_eq!(import("./parts"), (None, Some("missing")));
+    assert_eq!(import("./gone.js"), (None, Some("missing")));
+}
+
+/// The explain of the only `orphan-test` row of `report`.
+fn orphan_explain(report: &Value) -> &str {
+    let rows: Vec<&Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "orphan-test")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["outcome"], "could_not_decide");
+    rows[0]["explain"].as_str().unwrap()
+}
+
+#[test]
+fn an_undecided_orphan_test_row_names_the_file_that_left_it_undecided() {
+    let kit = adds("import { kit } from './kit';");
+    let gone = adds("import { gone } from './gone';");
+    let directory = "src/a.test.js imports ./kit, a directory whose package.json is not valid \
+                     JSON, so which file the import loads is not known. Fix that package.json \
+                     and run again.";
+    let nothing = "src/a.test.js imports ./gone, and no file is at that path, but the resolver \
+                   could not load the tsconfig that applies to it (see the tsconfig_unloadable \
+                   diagnostic), whose rootDirs may place the module elsewhere. Install the \
+                   dependencies the config extends and run again.";
+    for (name, test, config, expected) in [
+        ("cause-manifest", &kit, PACKAGE, directory),
+        // The tsconfig fails too, but it is not what hides the module.
+        ("cause-both", &kit, HIDDEN_BASE, directory),
+        ("cause-tsconfig", &gone, HIDDEN_BASE, nothing),
+    ] {
+        let root = project(
+            name,
+            &[
+                config,
+                ("src/kit/package.json", BROKEN),
+                ("src/kit/index.js", "export const kit = 1;\n"),
+                ("src/a.test.js", test),
+            ],
+        );
+        assert_eq!(orphan_explain(&check(&root)), expected, "{name}");
+    }
 }

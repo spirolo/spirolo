@@ -184,6 +184,7 @@ fn module(path: &str, imports: &[&str]) -> Module {
                 specifier: format!("./{resolved}"),
                 resolved: Some((*resolved).to_owned()),
                 reason: None,
+                unread_manifest: false,
                 kind: ImportKind::Static,
                 span: lines(u32::try_from(i).unwrap(), u32::try_from(i).unwrap()),
             })

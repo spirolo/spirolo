@@ -19,6 +19,9 @@
 //!   the part that was not read may hold the alias or the `rootDirs` entry that explains it.
 //!   The config's own options and the bases that are there still apply, a relative specifier
 //!   resolves by its path, and a package the manifests declare is no unknown;
+//! - a *relative* specifier that names a directory whose own `package.json` is not valid JSON
+//!   → left unresolved as `unknown`, because its `main` may name any file. A manifest above the
+//!   named file that cannot be read stops nothing: the specifier resolves by its path;
 //! - a *relative* specifier the resolver failed on for any other reason (an unreadable file)
 //!   → left unresolved as `unknown`, because the failure says nothing about the file;
 //! - a *relative* specifier that resolves once a React Native platform suffix (`.ios`,
@@ -49,8 +52,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use oxc_resolver::{
-    Alias, AliasValue, ExtendsField, FileMetadata, FileSystem, FileSystemOs, Resolution,
-    ResolveError, ResolveOptions, Resolver, ResolverGeneric, TsConfig, TsconfigDiscovery,
+    Alias, AliasValue, ExtendsField, FileMetadata, FileSystem, FileSystemOs, PackageJson,
+    Resolution, ResolveError, ResolveOptions, Resolver, ResolverGeneric, TsConfig,
+    TsconfigDiscovery,
 };
 
 use crate::manifest::Manifest;
@@ -86,6 +90,7 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
                     .or_insert_with(|| error.to_string());
             }
             let result = resolver.resolve_file(&file, &import.specifier);
+            let unread_manifest = matches!(result, Err(ResolveError::Json(_)));
             let (mut path, mut why) = classify(&root, &import.specifier, result);
             // React Native's bundler, and jest-expo's resolver, try a platform suffix before
             // the extension: `../default-extension` loads `default-extension.ios.js`.
@@ -121,6 +126,7 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
             }
             import.resolved = path;
             import.reason = why.map(str::to_owned);
+            import.unread_manifest = unread_manifest && why == Some("unknown");
             if why == Some("missing") {
                 diagnostics.push(unresolved(&module.path, import));
             }
@@ -241,6 +247,9 @@ impl WorkspaceResolver {
     /// that cannot be loaded, the options it states apart from its missing bases apply; when
     /// it cannot be read even so, a specifier that resolves without a tsconfig still does.
     /// Any other fails with the tsconfig's own error, unless the manifests say what it is.
+    /// A relative specifier needs no `package.json` above the file it names, so one that cannot
+    /// be read does not stop it. The one in the directory it names does: its `main` may name
+    /// any file.
     pub(crate) fn resolve_file(
         &self,
         file: &Path,
@@ -250,12 +259,20 @@ impl WorkspaceResolver {
             Ok(resolution) => return Ok(resolution),
             Err(error) => error,
         };
-        if is_tsconfig_failure(&error) {
+        let is_unread = is_relative(specifier) && matches!(error, ResolveError::Json(_));
+        if is_unread || is_tsconfig_failure(&error) {
             let dir = file.parent().unwrap_or(file);
             let found = match self.baseless().resolve_file(file, specifier) {
-                Err(error) if is_tsconfig_failure(&error) => self.aliased.resolve(dir, specifier),
+                Err(error) if is_tsconfig_failure(&error) => {
+                    self.baseless().resolve(dir, specifier)
+                }
                 found => found,
             };
+            if is_relative(specifier) {
+                if let Some(unread) = unread_entry(&dir.join(specifier), &found) {
+                    return Err(unread);
+                }
+            }
             match found {
                 Ok(resolution) => return Ok(resolution),
                 Err(builtin @ ResolveError::Builtin { .. }) => return Err(builtin),
@@ -265,6 +282,7 @@ impl WorkspaceResolver {
                 {
                     error = not_found;
                 }
+                Err(not_found) if is_unread => error = not_found,
                 Err(_) => {}
             }
         }
@@ -338,7 +356,8 @@ impl WorkspaceResolver {
 
 /// The disk, with each tsconfig read as if it did not extend the bases nothing satisfies: a
 /// package only an install provides, a file a build generates. The bases that are there
-/// still apply, and so does everything the config states itself.
+/// still apply, and so does everything the config states itself. A `package.json` that cannot
+/// be parsed reads as one that is not there.
 struct WithoutMissingBases {
     disk: FileSystemOs,
     /// Finds an `extends` target the way oxc does: a JSON file, a directory's
@@ -388,6 +407,27 @@ impl WithoutMissingBases {
     }
 }
 
+/// Why the `package.json` at `path` cannot be parsed, when there is one that cannot.
+fn unread_manifest(path: &Path) -> Option<ResolveError> {
+    let disk = <FileSystemOs as FileSystem>::new(false);
+    let source = disk.read(path).ok()?;
+    let error = PackageJson::parse(&disk, path.to_owned(), path.to_owned(), source).err()?;
+    Some(ResolveError::Json(error))
+}
+
+/// Why the file an import of `target` loads is not known: `target` is a directory whose own
+/// `package.json`, which may name its entry, cannot be parsed. A module beside the directory
+/// (`kit.js` beside `kit/`) comes first, so an import `found` there is known.
+fn unread_entry(target: &Path, found: &Result<Resolution, ResolveError>) -> Option<ResolveError> {
+    let unread = unread_manifest(&target.join("package.json"))?;
+    let directory =
+        FileSystem::canonicalize(&<FileSystemOs as FileSystem>::new(false), target).ok()?;
+    let beside = found
+        .as_ref()
+        .is_ok_and(|resolution| !resolution.path().starts_with(directory));
+    (!beside).then_some(unread)
+}
+
 impl FileSystem for WithoutMissingBases {
     fn new(yarn_pnp: bool) -> Self {
         Self {
@@ -403,6 +443,11 @@ impl FileSystem for WithoutMissingBases {
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        if path.ends_with("package.json") {
+            if let Some(unread) = unread_manifest(path) {
+                return Err(io::Error::other(unread));
+            }
+        }
         self.disk.read(path)
     }
 
