@@ -1062,12 +1062,24 @@ fn a_syntax_error_in_a_tsconfig_is_reported_with_its_file_and_line() {
 }
 
 #[test]
-fn a_tsconfig_with_a_value_of_the_wrong_type_is_not_a_syntax_error() {
+fn the_line_of_a_syntax_error_is_the_one_an_editor_shows() {
     let test = adds("import { gone } from './gone';");
-    for (name, tsconfig) in [
-        ("wrong-extends", "{\n  \"extends\": 5\n}\n"),
-        ("wrong-options", "{\n  \"compilerOptions\": []\n}\n"),
-        ("wrong-document", "5\n"),
+    for (name, tsconfig, line) in [
+        (
+            "line-after-block-comment",
+            "{\n  /* One.\n     Two. */\n  \"include\": [\"src\"]\n  \"files\": []\n}\n",
+            5,
+        ),
+        (
+            "line-of-block-comment-end",
+            "{\n  \"include\": [\"src/*\"] /* One.\n  Two. */ \"files\": []\n}\n",
+            3,
+        ),
+        (
+            "line-of-open-string",
+            "{\n  \"include\": [\"src],\n  \"files\": []\n}\n",
+            2,
+        ),
     ] {
         let root = project(
             name,
@@ -1079,7 +1091,32 @@ fn a_tsconfig_with_a_value_of_the_wrong_type_is_not_a_syntax_error() {
         );
         assert_eq!(
             unloadable_reason(&check(&root), "tsconfig.json"),
-            "invalid value in tsconfig.json",
+            format!("syntax error in tsconfig.json at line {line}"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_tsconfig_with_a_key_or_value_no_tsconfig_has_is_not_a_syntax_error() {
+    let test = adds("import { gone } from './gone';");
+    for (name, tsconfig) in [
+        ("wrong-extends", "{\n  \"extends\": 5\n}\n"),
+        ("wrong-options", "{\n  \"compilerOptions\": []\n}\n"),
+        ("wrong-document", "5\n"),
+        ("wrong-duplicate", "{ \"files\": [], \"files\": [] }\n"),
+    ] {
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", tsconfig),
+                ("src/a.test.js", &test),
+            ],
+        );
+        assert_eq!(
+            unloadable_reason(&check(&root), "tsconfig.json"),
+            "invalid key or value in tsconfig.json",
             "{name}"
         );
     }
@@ -1094,7 +1131,7 @@ fn an_unloadable_tsconfig_names_the_file_of_the_project_at_fault() {
             "fault-base",
             extends("./config/base.json"),
             "{\n  \"files\": [\n",
-            "syntax error in config/base.json at line 3",
+            "syntax error in config/base.json at line 2",
         ),
         (
             "fault-missing-base",
@@ -1139,6 +1176,33 @@ fn an_unloadable_tsconfig_names_the_file_of_the_project_at_fault() {
         assert_eq!(
             unloadable_reason(&check(&root), "tsconfig.json"),
             reason,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_directory_a_tsconfig_names_is_not_said_to_be_missing() {
+    let test = adds("import { gone } from './gone';");
+    for (name, tsconfig) in [
+        ("directory-extends", r#"{ "extends": "./lib" }"#),
+        (
+            "directory-reference",
+            r#"{ "files": [], "references": [{ "path": "./lib" }] }"#,
+        ),
+    ] {
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", tsconfig),
+                ("lib/a.js", ""),
+                ("src/a.test.js", &test),
+            ],
+        );
+        assert_eq!(
+            unloadable_reason(&check(&root), "tsconfig.json"),
+            "lib/tsconfig.json does not exist",
             "{name}"
         );
     }
@@ -1204,6 +1268,49 @@ fn a_tsconfig_that_misses_a_package_gets_the_advice_to_install() {
             files.push(("node_modules/vitest/package.json", "{}"));
         }
         assert_eq!(advice(&check(&project(name, &files))), expected, "{name}");
+    }
+}
+
+#[test]
+fn a_file_that_an_installed_package_does_not_have_gets_no_advice_to_install() {
+    for (name, base, installed, cause) in [
+        (
+            "installed-bare",
+            "gts/gone.json",
+            "node_modules/gts/package.json",
+            "gts/gone.json names no file",
+        ),
+        (
+            "installed-scoped",
+            "@tsconfig/node20/gone.json",
+            "node_modules/@tsconfig/node20/package.json",
+            "@tsconfig/node20/gone.json names no file",
+        ),
+        // Another package of the scope is not the one it extends.
+        (
+            "installed-other",
+            "@tsconfig/node20/gone.json",
+            "node_modules/@tsconfig/node18/package.json",
+            "a tsconfig extends a package that is not installed",
+        ),
+        (
+            "installed-path",
+            "./node_modules/gts/gone.json",
+            "node_modules/gts/package.json",
+            "node_modules/gts/gone.json does not exist",
+        ),
+    ] {
+        let tsconfig = format!(r#"{{ "extends": "{base}" }}"#);
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", &tsconfig),
+                (installed, "{}"),
+                ("src/a.test.js", "import './gone';\n"),
+            ],
+        );
+        assert_eq!(advice(&check(&root)).0, cause, "{name}");
     }
 }
 

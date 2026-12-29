@@ -174,7 +174,14 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
 /// [`Model::tsconfig_faults`] for each that an install does not repair.
 fn report_unloadable(model: &mut Model, unloadable: BTreeMap<String, ResolveError>) {
     for (config, error) in unloadable {
-        let wrong = tsconfig_error(&model.root, &error);
+        let is_missing_package = is_missing_package(&model.root, &config, &error);
+        let wrong = match &error {
+            // The `imports` of a package.json, or a package that is there, lead nowhere.
+            ResolveError::TsconfigNotFound(base) if !base.has_root() && !is_missing_package => {
+                format!("{} names no file", base.display())
+            }
+            _ => tsconfig_error(&model.root, &error),
+        };
         model.diagnostics.push(Diagnostic {
             code: "tsconfig_unloadable".to_owned(),
             severity: Severity::Warning,
@@ -185,7 +192,7 @@ fn report_unloadable(model: &mut Model, unloadable: BTreeMap<String, ResolveErro
             file: Some(config.clone()),
             span: None,
         });
-        if !is_missing_package(&model.root, &error) {
+        if !is_missing_package {
             model.tsconfig_faults.insert(config, wrong);
         }
     }
@@ -743,20 +750,20 @@ fn tsconfig_error(root: &Path, error: &ResolveError) -> String {
         |path: &Path| relative_slash(root, path).unwrap_or_else(|| path.display().to_string());
     match error {
         ResolveError::TsconfigNotFound(path) if path.has_root() => {
-            format!("{} does not exist", name(path))
-        }
-        // A subpath import: the `imports` of the package.json above the config place it.
-        ResolveError::TsconfigNotFound(path) if path.to_string_lossy().starts_with('#') => {
-            format!("{} names no file", path.display())
+            // A directory stands for the tsconfig.json in it.
+            let file = if is_directory(path) {
+                "tsconfig.json"
+            } else {
+                ""
+            };
+            format!("{} does not exist", name(&path.join(file)))
         }
         ResolveError::TsconfigLoadFailed { path, source } => match &**source {
-            // The parser gives the line it stopped at, which is not that of a wrong value.
-            ResolveError::Json(_) if has_wrong_value(path) => {
-                format!("invalid value in {}", name(path))
-            }
-            ResolveError::Json(json) => {
-                format!("syntax error in {} at line {}", name(path), json.line)
-            }
+            ResolveError::Json(json) => syntax_error_line(path, json.line, json.column)
+                .map_or_else(
+                    || format!("invalid key or value in {}", name(path)),
+                    |line| format!("syntax error in {} at line {line}", name(path)),
+                ),
             _ => format!("cannot read {}", name(path)),
         },
         ResolveError::TsconfigCircularExtend(chain) => {
@@ -768,30 +775,75 @@ fn tsconfig_error(root: &Path, error: &ResolveError) -> String {
     }
 }
 
-/// Whether the tsconfig failed for want of a package it extends, which an install supplies: a
-/// bare specifier is one, and so is a path into `node_modules`. Any other path, or a subpath
-/// import (`#config`), is not.
-fn is_missing_package(root: &Path, error: &ResolveError) -> bool {
-    let ResolveError::TsconfigNotFound(path) = error else {
+/// Whether the tsconfig `config` failed for want of a package it extends, which an install
+/// supplies: a bare specifier or a path into `node_modules`, of a package that is not there. A
+/// file that an installed package does not have, any other path, or a subpath import
+/// (`#config`) is not one.
+fn is_missing_package(root: &Path, config: &str, error: &ResolveError) -> bool {
+    let ResolveError::TsconfigNotFound(base) = error else {
         return false;
     };
-    if path.has_root() {
-        let inside = path.strip_prefix(root).unwrap_or(path);
-        return inside
-            .components()
-            .any(|part| part.as_os_str() == "node_modules");
+    let is_installed = |modules: &Path, base: &Path| {
+        let names = if base.to_string_lossy().starts_with('@') {
+            2
+        } else {
+            1
+        };
+        let package: PathBuf = base.components().take(names).collect();
+        is_directory(&modules.join(package))
+    };
+    if base.has_root() {
+        return base
+            .ancestors()
+            .find(|dir| dir.ends_with("node_modules"))
+            .and_then(|modules| Some((modules, base.strip_prefix(modules).ok()?)))
+            .is_some_and(|(modules, base)| !is_installed(modules, base));
     }
-    !path.to_string_lossy().starts_with('#')
+    !base.to_string_lossy().starts_with('#')
+        && !root
+            .join(config)
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .any(|dir| is_installed(&dir.join("node_modules"), base))
 }
 
-/// Whether the tsconfig at `path`, which the resolver could not parse, is well formed up to a
-/// value of a type no tsconfig has there. The resolver's own error does not tell that from a
-/// syntax error.
-fn has_wrong_value(path: &Path) -> bool {
+/// Whether a directory is at `path`.
+fn is_directory(path: &Path) -> bool {
     let disk = <FileSystemOs as FileSystem>::new(false);
-    FileSystem::read_to_string(&disk, path).is_ok_and(|source| {
-        TsConfig::parse(true, path, path, source).is_err_and(|error| error.is_data())
-    })
+    FileSystem::metadata(&disk, path).is_ok_and(FileMetadata::is_dir)
+}
+
+/// The line of the syntax error the resolver's parser met at `line` and `column` of the
+/// tsconfig at `path`, or `None` when the file is well formed up to a key or a value no
+/// tsconfig has there: the parser gives the place it stopped at, which can be after that one.
+fn syntax_error_line(path: &Path, line: usize, column: usize) -> Option<usize> {
+    let disk = <FileSystemOs as FileSystem>::new(false);
+    let Ok(source) = FileSystem::read_to_string(&disk, path) else {
+        return Some(line);
+    };
+    if TsConfig::parse(true, path, path, source.clone()).is_err_and(|error| error.is_data()) {
+        return None;
+    }
+    // The parser reads the file with its comments blanked, the line breaks of a block comment
+    // included. A string or a line comment that holds `/*` opens none.
+    let tokens = regex::Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|(?://|#)[^\n]*|/\*.*?\*/"#).ok()?;
+    let read = tokens.replace_all(&source, |token: &regex::Captures<'_>| {
+        if token[0].starts_with("/*") {
+            token[0].replace('\n', " ")
+        } else {
+            token[0].to_owned()
+        }
+    });
+    let before: usize = read
+        .split_inclusive('\n')
+        .take(line.saturating_sub(1))
+        .map(str::len)
+        .sum();
+    // The place is after the last byte read, which is the line break itself at a column of 0.
+    let last = (before + column).saturating_sub(1).min(source.len());
+    let breaks = source.bytes().take(last).filter(|byte| *byte == b'\n');
+    Some(breaks.count() + 1)
 }
 
 /// The repo-relative `tsconfig.json` nearest above `module`, the one auto discovery
