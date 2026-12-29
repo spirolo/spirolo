@@ -92,7 +92,8 @@ node --test editors/vscode/view.test.mjs
 ```
 
 The canned answers in `test/*.json` are real. `test/families.json` was captured from the real
-server on `test/workspace` by `test/capture-families.mjs`: the summary, every `{family}` and
+server on `test/workspace`, before `src/pair.test.ts` was added to it, by
+`test/capture-families.mjs`: the summary, every `{family}` and
 `{rule}` answer, and `spirolo/health`. `test/capture.mjs` drove `spirolo lsp` on small temp fixture
 projects for the `spirolo/file` answers. Each file's `_capture` says how it was taken; re-take
 them the same way when the server's answers change, using a built binary.
