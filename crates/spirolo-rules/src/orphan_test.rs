@@ -309,25 +309,39 @@ fn unknown_cause(model: &Model, file: &str, import: &Import) -> Cause {
             repair: "fix the package.json that applies and re-check",
         };
     }
-    let is_tsconfig = model
+    let tsconfig = model
         .diagnostics
         .iter()
         .filter(|diagnostic| diagnostic.code == "tsconfig_unloadable")
         .filter_map(|diagnostic| diagnostic.file.as_deref())
-        .any(|config| {
+        .filter(|config| {
             // The directory with its final slash, empty at the root.
             let dir = config.rfind('/').map_or("", |slash| &config[..=slash]);
             file.starts_with(dir)
-        });
-    if is_tsconfig {
+        })
+        .max_by_key(|config| config.len());
+    if let Some(config) = tsconfig {
+        let (detail, fix, repair) = model.tsconfig_faults.get(config).map_or(
+            (
+                "see the tsconfig_unloadable diagnostic",
+                "Install the dependencies the config extends",
+                "install the tsconfig's extends and re-check",
+            ),
+            |fault| {
+                (
+                    fault.as_str(),
+                    "Correct or create the file named",
+                    "correct or create the file the tsconfig fails on and re-check",
+                )
+            },
+        );
         return Cause {
             explain: format!(
                 "{file} imports {specifier}, and no file is at that path, but the resolver \
-                 could not load the tsconfig that applies to it (see the tsconfig_unloadable \
-                 diagnostic), whose rootDirs may place the module elsewhere. Install the \
-                 dependencies the config extends and run again."
+                 could not load the tsconfig that applies to it ({detail}), whose rootDirs may \
+                 place the module elsewhere. {fix} and run again."
             ),
-            repair: "install the tsconfig's extends and re-check",
+            repair,
         };
     }
     Cause {

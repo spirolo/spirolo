@@ -47,7 +47,7 @@
 //! so a rule can compare the factory against the real module; a relative target that
 //! resolves to nothing is an `unresolved_mock` diagnostic, like a broken import.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -76,8 +76,7 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
     let mappers = module_name_mappers(model);
     let mut diagnostics = Vec::new();
     // The tsconfigs the resolver could not load, each once, with the first error it gave.
-    let mut unloadable: std::collections::BTreeMap<String, String> =
-        std::collections::BTreeMap::new();
+    let mut unloadable: BTreeMap<String, ResolveError> = BTreeMap::new();
     for module in &mut model.modules {
         let file = root.join(&module.path);
         for import in &mut module.imports {
@@ -88,7 +87,7 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
             if let Some(error) = resolver.tsconfig_failure(&file) {
                 unloadable
                     .entry(nearest_tsconfig(&root, &module.path))
-                    .or_insert_with(|| error.to_string());
+                    .or_insert(error);
             }
             let result = resolver.resolve_file(&file, &import.specifier);
             let unread_manifest = matches!(result, Err(ResolveError::Json(_)));
@@ -166,18 +165,38 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
                 .and_then(|import| import.resolved.clone());
         }
     }
-    diagnostics.extend(unloadable.into_iter().map(|(config, error)| Diagnostic {
-        code: "tsconfig_unloadable".to_owned(),
-        severity: Severity::Warning,
-        message: format!(
-            "cannot load {config} ({error}); an import under it that does not resolve is left \
-             unknown, not missing"
-        ),
-        file: Some(config),
-        span: None,
-    }));
     model.diagnostics.extend(diagnostics);
+    report_unloadable(model, unloadable);
     resolver
+}
+
+/// One `tsconfig_unloadable` diagnostic per config the resolver could not load, and an entry in
+/// [`Model::tsconfig_faults`] for each that an install does not repair.
+fn report_unloadable(model: &mut Model, unloadable: BTreeMap<String, ResolveError>) {
+    for (config, error) in unloadable {
+        let is_missing_package = is_missing_package(&model.root, &config, &error);
+        let wrong = match &error {
+            // The `imports` of a package.json, or the files or `exports` of a package that is
+            // there, lead nowhere.
+            ResolveError::TsconfigNotFound(base) if !base.has_root() && !is_missing_package => {
+                format!("{} does not resolve", base.display())
+            }
+            _ => tsconfig_error(&model.root, &error),
+        };
+        model.diagnostics.push(Diagnostic {
+            code: "tsconfig_unloadable".to_owned(),
+            severity: Severity::Warning,
+            message: format!(
+                "cannot load {config} ({wrong}); an import under it that does not resolve is \
+                 left unknown, not missing"
+            ),
+            file: Some(config.clone()),
+            span: None,
+        });
+        if !is_missing_package {
+            model.tsconfig_faults.insert(config, wrong);
+        }
+    }
 }
 
 /// The project's resolver: oxc with every workspace package aliased to its directory, plus
@@ -724,6 +743,108 @@ const fn is_tsconfig_failure(error: &ResolveError) -> bool {
             | ResolveError::TsconfigCircularExtend(_)
             | ResolveError::TsconfigSelfReference(_)
     )
+}
+
+/// What is wrong with the tsconfig the resolver failed on, for a reader of the diagnostic.
+fn tsconfig_error(root: &Path, error: &ResolveError) -> String {
+    let name =
+        |path: &Path| relative_slash(root, path).unwrap_or_else(|| path.display().to_string());
+    match error {
+        ResolveError::TsconfigNotFound(path) if path.has_root() => {
+            // A directory stands for the tsconfig.json in it.
+            let file = if is_directory(path) {
+                "tsconfig.json"
+            } else {
+                ""
+            };
+            format!("{} does not exist", name(&path.join(file)))
+        }
+        ResolveError::TsconfigLoadFailed { path, source } => match &**source {
+            ResolveError::Json(json) => syntax_error_line(path, json.line, json.column)
+                .map_or_else(
+                    || format!("invalid key or value in {}", name(path)),
+                    |line| format!("syntax error in {} at line {line}", name(path)),
+                ),
+            _ => format!("cannot read {}", name(path)),
+        },
+        ResolveError::TsconfigCircularExtend(chain) => {
+            let chain: Vec<String> = chain.paths().iter().map(|path| name(path)).collect();
+            format!("circular extends: {}", chain.join(" -> "))
+        }
+        ResolveError::TsconfigSelfReference(path) => format!("{} references itself", name(path)),
+        _ => error.to_string(),
+    }
+}
+
+/// Whether the tsconfig `config` failed for want of a package it extends, which an install
+/// supplies: a bare specifier or a path into `node_modules`, of a package that is not there. A
+/// file that an installed package does not have, any other path, or a subpath import
+/// (`#config`) is not one.
+fn is_missing_package(root: &Path, config: &str, error: &ResolveError) -> bool {
+    let ResolveError::TsconfigNotFound(base) = error else {
+        return false;
+    };
+    let is_installed = |modules: &Path, base: &Path| {
+        let names = if base.to_string_lossy().starts_with('@') {
+            2
+        } else {
+            1
+        };
+        let package: PathBuf = base.components().take(names).collect();
+        is_directory(&modules.join(package))
+    };
+    if base.has_root() {
+        return base
+            .ancestors()
+            .find(|dir| dir.ends_with("node_modules"))
+            .and_then(|modules| Some((modules, base.strip_prefix(modules).ok()?)))
+            .is_some_and(|(modules, base)| !is_installed(modules, base));
+    }
+    !base.to_string_lossy().starts_with('#')
+        && !root
+            .join(config)
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(root))
+            .any(|dir| is_installed(&dir.join("node_modules"), base))
+}
+
+/// Whether a directory is at `path`.
+fn is_directory(path: &Path) -> bool {
+    let disk = <FileSystemOs as FileSystem>::new(false);
+    FileSystem::metadata(&disk, path).is_ok_and(FileMetadata::is_dir)
+}
+
+/// The line of the syntax error the resolver's parser met at `line` and `column` of the
+/// tsconfig at `path`, or `None` when the file is well formed up to a key or a value no
+/// tsconfig has there: the parser gives the place it stopped at, which can be after that one.
+fn syntax_error_line(path: &Path, line: usize, column: usize) -> Option<usize> {
+    let disk = <FileSystemOs as FileSystem>::new(false);
+    let Ok(source) = FileSystem::read_to_string(&disk, path) else {
+        return Some(line);
+    };
+    if TsConfig::parse(true, path, path, source.clone()).is_err_and(|error| error.is_data()) {
+        return None;
+    }
+    // The parser reads the file with its comments blanked, the line breaks of a block comment
+    // included. A string or a line comment that holds `/*` opens none.
+    let tokens = regex::Regex::new(r#"(?s)"(?:\\.|[^"\\])*"|(?://|#)[^\n]*|/\*.*?\*/"#).ok()?;
+    let read = tokens.replace_all(&source, |token: &regex::Captures<'_>| {
+        if token[0].starts_with("/*") {
+            token[0].replace('\n', " ")
+        } else {
+            token[0].to_owned()
+        }
+    });
+    let before: usize = read
+        .split_inclusive('\n')
+        .take(line.saturating_sub(1))
+        .map(str::len)
+        .sum();
+    // The place is after the last byte read, which is the line break itself at a column of 0.
+    let last = (before + column).saturating_sub(1).min(source.len());
+    let breaks = source.bytes().take(last).filter(|byte| *byte == b'\n');
+    Some(breaks.count() + 1)
 }
 
 /// The repo-relative `tsconfig.json` nearest above `module`, the one auto discovery

@@ -992,11 +992,16 @@ fn an_undecided_orphan_test_row_names_the_file_that_left_it_undecided() {
                    could not load the tsconfig that applies to it (see the tsconfig_unloadable \
                    diagnostic), whose rootDirs may place the module elsewhere. Install the \
                    dependencies the config extends and run again.";
+    let at_fault = "src/a.test.js imports ./gone, and no file is at that path, but the resolver \
+                    could not load the tsconfig that applies to it (syntax error in tsconfig.json \
+                    at line 1), whose rootDirs may place the module elsewhere. Correct or create \
+                    the file named and run again.";
     for (name, test, config, expected) in [
         ("cause-manifest", &kit, PACKAGE, directory),
         // The tsconfig fails too, but it is not what hides the module.
         ("cause-both", &kit, HIDDEN_BASE, directory),
         ("cause-tsconfig", &gone, HIDDEN_BASE, nothing),
+        ("cause-syntax", &gone, ("tsconfig.json", "{ "), at_fault),
     ] {
         let root = project(
             name,
@@ -1009,4 +1014,343 @@ fn an_undecided_orphan_test_row_names_the_file_that_left_it_undecided() {
         );
         assert_eq!(orphan_explain(&check(&root)), expected, "{name}");
     }
+}
+
+/// The message of the only diagnostic of `report` whose code is `code`.
+fn message<'r>(report: &'r Value, code: &str) -> &'r str {
+    let messages: Vec<&str> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|diagnostic| diagnostic["code"] == code)
+        .map(|diagnostic| diagnostic["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(messages.len(), 1, "{code}: {messages:?}");
+    messages[0]
+}
+
+/// The reason the only `tsconfig_unloadable` diagnostic gives for `config`.
+fn unloadable_reason<'r>(report: &'r Value, config: &str) -> &'r str {
+    let message = message(report, "tsconfig_unloadable");
+    message
+        .strip_prefix(&format!("cannot load {config} ("))
+        .and_then(|rest| {
+            rest.strip_suffix(
+                "); an import under it that does not resolve is left unknown, not missing",
+            )
+        })
+        .unwrap_or_else(|| panic!("{message}"))
+}
+
+#[test]
+fn a_syntax_error_in_a_tsconfig_is_reported_with_its_file_and_line() {
+    let root = project(
+        "syntax-error",
+        &[
+            PACKAGE,
+            (
+                "tsconfig.json",
+                "{\n  // The comma is missing.\n  \"include\": [\"src\"]\n  \"files\": []\n}\n",
+            ),
+            ("src/a.test.js", &adds("import { gone } from './gone';")),
+        ],
+    );
+    assert_eq!(
+        unloadable_reason(&check(&root), "tsconfig.json"),
+        "syntax error in tsconfig.json at line 4"
+    );
+}
+
+#[test]
+fn the_line_of_a_syntax_error_is_the_one_an_editor_shows() {
+    let test = adds("import { gone } from './gone';");
+    for (name, tsconfig, line) in [
+        (
+            "line-after-block-comment",
+            "{\n  /* One.\n     Two. */\n  \"include\": [\"src\"]\n  \"files\": []\n}\n",
+            5,
+        ),
+        (
+            "line-of-block-comment-end",
+            "{\n  \"include\": [\"src/*\"] /* One.\n  Two. */ \"files\": []\n}\n",
+            3,
+        ),
+        (
+            "line-of-open-string",
+            "{\n  \"include\": [\"src],\n  \"files\": []\n}\n",
+            2,
+        ),
+    ] {
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", tsconfig),
+                ("src/a.test.js", &test),
+            ],
+        );
+        assert_eq!(
+            unloadable_reason(&check(&root), "tsconfig.json"),
+            format!("syntax error in tsconfig.json at line {line}"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_tsconfig_with_a_key_or_value_no_tsconfig_has_is_not_a_syntax_error() {
+    let test = adds("import { gone } from './gone';");
+    for (name, tsconfig) in [
+        ("wrong-extends", "{\n  \"extends\": 5\n}\n"),
+        ("wrong-options", "{\n  \"compilerOptions\": []\n}\n"),
+        ("wrong-document", "5\n"),
+        ("wrong-duplicate", "{ \"files\": [], \"files\": [] }\n"),
+    ] {
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", tsconfig),
+                ("src/a.test.js", &test),
+            ],
+        );
+        assert_eq!(
+            unloadable_reason(&check(&root), "tsconfig.json"),
+            "invalid key or value in tsconfig.json",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_unloadable_tsconfig_names_the_file_of_the_project_at_fault() {
+    let extends = |base: &str| format!(r#"{{ "extends": "{base}" }}"#);
+    let test = adds("import { gone } from './gone';");
+    for (name, config, base, reason) in [
+        (
+            "fault-base",
+            extends("./config/base.json"),
+            "{\n  \"files\": [\n",
+            "syntax error in config/base.json at line 2",
+        ),
+        (
+            "fault-missing-base",
+            extends("./.svelte-kit/tsconfig.json"),
+            "{}",
+            ".svelte-kit/tsconfig.json does not exist",
+        ),
+        (
+            "fault-missing-reference",
+            r#"{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }"#.to_owned(),
+            "{}",
+            "tsconfig.app.json does not exist",
+        ),
+        (
+            "fault-subpath-import",
+            extends("#config"),
+            "{}",
+            "#config does not resolve",
+        ),
+        (
+            "fault-circular",
+            extends("./config/base.json"),
+            r#"{ "extends": "../tsconfig.json" }"#,
+            "circular extends: tsconfig.json -> config/base.json -> tsconfig.json",
+        ),
+        (
+            "fault-self-reference",
+            r#"{ "references": [{ "path": "./tsconfig.json" }] }"#.to_owned(),
+            "{}",
+            "tsconfig.json references itself",
+        ),
+    ] {
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", &config),
+                ("config/base.json", base),
+                ("src/a.test.js", &test),
+            ],
+        );
+        assert_eq!(
+            unloadable_reason(&check(&root), "tsconfig.json"),
+            reason,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_directory_a_tsconfig_names_is_not_said_to_be_missing() {
+    let test = adds("import { gone } from './gone';");
+    for (name, tsconfig) in [
+        ("directory-extends", r#"{ "extends": "./lib" }"#),
+        (
+            "directory-reference",
+            r#"{ "files": [], "references": [{ "path": "./lib" }] }"#,
+        ),
+    ] {
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", tsconfig),
+                ("lib/a.js", ""),
+                ("src/a.test.js", &test),
+            ],
+        );
+        assert_eq!(
+            unloadable_reason(&check(&root), "tsconfig.json"),
+            "lib/tsconfig.json does not exist",
+            "{name}"
+        );
+    }
+}
+
+/// The likely cause and the fix that the `module_resolution_failed` diagnostic gives.
+fn advice(report: &Value) -> (&str, &str) {
+    let clauses: Vec<&str> = message(report, "module_resolution_failed")
+        .split("; ")
+        .collect();
+    (
+        clauses[1].strip_prefix("likely cause: ").unwrap(),
+        clauses[2].strip_prefix("fix: ").unwrap(),
+    )
+}
+
+#[test]
+fn a_tsconfig_at_fault_itself_gets_no_advice_to_install() {
+    for (name, installed) in [("advice-bare", false), ("advice-installed", true)] {
+        let mut files = vec![
+            PACKAGE,
+            ("tsconfig.json", "{ "),
+            ("src/a.test.js", "import './gone';\n"),
+        ];
+        if installed {
+            files.push(("node_modules/vitest/package.json", "{}"));
+        }
+        assert_eq!(
+            advice(&check(&project(name, &files))),
+            (
+                "syntax error in tsconfig.json at line 1",
+                "correct or create the file named, then rerun"
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_tsconfig_that_misses_a_package_gets_the_advice_to_install() {
+    let bare = r#"{ "extends": "gts/tsconfig-google.json" }"#;
+    let path = r#"{ "extends": "./node_modules/gts/tsconfig-google.json" }"#;
+    let uninstalled = (
+        "dependencies are not installed (package.json declares them, there is no node_modules)",
+        "install dependencies, e.g. `npm ci`, then rerun",
+    );
+    let incomplete = (
+        "a tsconfig extends a package that is not installed",
+        "install the package the tsconfig extends or correct the path, then rerun",
+    );
+    for (name, tsconfig, installed, expected) in [
+        ("package-bare", bare, false, uninstalled),
+        ("package-path", path, false, uninstalled),
+        ("package-bare-installed", bare, true, incomplete),
+        ("package-path-installed", path, true, incomplete),
+    ] {
+        let mut files = vec![
+            PACKAGE,
+            ("tsconfig.json", tsconfig),
+            ("src/a.test.js", "import './gone';\n"),
+        ];
+        if installed {
+            files.push(("node_modules/vitest/package.json", "{}"));
+        }
+        assert_eq!(advice(&check(&project(name, &files))), expected, "{name}");
+    }
+}
+
+#[test]
+fn a_file_that_an_installed_package_does_not_have_gets_no_advice_to_install() {
+    for (name, base, installed, cause) in [
+        (
+            "installed-bare",
+            "gts/gone.json",
+            "node_modules/gts/package.json",
+            "gts/gone.json does not resolve",
+        ),
+        (
+            "installed-scoped",
+            "@tsconfig/node20/gone.json",
+            "node_modules/@tsconfig/node20/package.json",
+            "@tsconfig/node20/gone.json does not resolve",
+        ),
+        // Another package of the scope is not the one it extends.
+        (
+            "installed-other",
+            "@tsconfig/node20/gone.json",
+            "node_modules/@tsconfig/node18/package.json",
+            "a tsconfig extends a package that is not installed",
+        ),
+        (
+            "installed-path",
+            "./node_modules/gts/gone.json",
+            "node_modules/gts/package.json",
+            "node_modules/gts/gone.json does not exist",
+        ),
+    ] {
+        let tsconfig = format!(r#"{{ "extends": "{base}" }}"#);
+        let root = project(
+            name,
+            &[
+                PACKAGE,
+                ("tsconfig.json", &tsconfig),
+                (installed, "{}"),
+                ("src/a.test.js", "import './gone';\n"),
+            ],
+        );
+        assert_eq!(advice(&check(&root)).0, cause, "{name}");
+    }
+}
+
+#[test]
+fn each_cause_is_named_once_when_tsconfigs_fail_for_several() {
+    let mut files = vec![
+        PACKAGE,
+        HIDDEN_BASE,
+        ("config/base.json", "{ "),
+        ("src/a.test.js", "import './gone';\n"),
+    ];
+    for (config, source, test) in [
+        ("p/a/tsconfig.json", "{ ", "p/a/a.test.js"),
+        ("p/b/tsconfig.json", "{ ", "p/b/b.test.js"),
+        ("p/c/tsconfig.json", "{ ", "p/c/c.test.js"),
+        ("p/d/tsconfig.json", "{ ", "p/d/d.test.js"),
+        // One base at fault for two configs is one cause.
+        (
+            "a/tsconfig.json",
+            r#"{ "extends": "../config/base.json" }"#,
+            "a/a.test.js",
+        ),
+        (
+            "b/tsconfig.json",
+            r#"{ "extends": "../config/base.json" }"#,
+            "b/b.test.js",
+        ),
+    ] {
+        files.extend([(config, source), (test, "import './gone';\n")]);
+    }
+    let report = check(&project("advice-mixed", &files));
+    assert_eq!(
+        advice(&report),
+        (
+            "syntax error in config/base.json at line 1, syntax error in p/a/tsconfig.json at \
+             line 1, syntax error in p/b/tsconfig.json at line 1 and 2 more files at fault, and \
+             dependencies are not installed (package.json declares them, there is no \
+             node_modules)",
+            "correct or create the files named, and install dependencies, e.g. `npm ci`, then \
+             rerun"
+        )
+    );
 }
