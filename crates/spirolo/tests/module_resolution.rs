@@ -992,11 +992,16 @@ fn an_undecided_orphan_test_row_names_the_file_that_left_it_undecided() {
                    could not load the tsconfig that applies to it (see the tsconfig_unloadable \
                    diagnostic), whose rootDirs may place the module elsewhere. Install the \
                    dependencies the config extends and run again.";
+    let at_fault = "src/a.test.js imports ./gone, and no file is at that path, but the resolver \
+                    could not load the tsconfig that applies to it (syntax error in tsconfig.json \
+                    at line 1), whose rootDirs may place the module elsewhere. Correct or create \
+                    the file named and run again.";
     for (name, test, config, expected) in [
         ("cause-manifest", &kit, PACKAGE, directory),
         // The tsconfig fails too, but it is not what hides the module.
         ("cause-both", &kit, HIDDEN_BASE, directory),
         ("cause-tsconfig", &gone, HIDDEN_BASE, nothing),
+        ("cause-syntax", &gone, ("tsconfig.json", "{ "), at_fault),
     ] {
         let root = project(
             name,
