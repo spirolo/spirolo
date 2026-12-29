@@ -242,9 +242,13 @@ const UNREAD_FILE_CODES: [&str; 5] = [
     "manifest_invalid",
     "parse_failed",
     "nesting_too_deep",
-    "path_not_utf8",
+    PATH_NOT_UTF8_CODE,
     "unreadable_file",
 ];
+
+/// The one of [`UNREAD_FILE_CODES`] whose file never has a `Module` row. Its path is an escaped
+/// spelling, which another file can have as its name.
+const PATH_NOT_UTF8_CODE: &str = "path_not_utf8";
 
 /// The code of a directory the run could not read: the files in it are not known.
 const UNREAD_DIRECTORY_CODE: &str = "unreadable_directory";
@@ -291,7 +295,8 @@ fn unread_inputs(model: &Model) -> Vec<UnreadInput<'_>> {
         let path = diagnostic.file.as_deref()?;
         let input = (path, Some(diagnostic));
         let file = UNREAD_FILE_CODES.contains(&diagnostic.code.as_str());
-        (is_directory(&input) || (file && !modules.contains(path))).then_some(input)
+        let has_row = diagnostic.code != PATH_NOT_UTF8_CODE && modules.contains(path);
+        (is_directory(&input) || (file && !has_row)).then_some(input)
     }));
     unread.sort_by_key(|(path, _)| *path);
     unread
@@ -393,9 +398,11 @@ fn write_unread_warning(out: &mut String, model: &Model) {
             .and_then(|diagnostic| diagnostic.span)
             .map_or_else(String::new, |span| format!(":{}", span.line));
         // A reason that opens with the path (a file above the size limit, a file nested too
-        // deep) already names the file: the row is the reason alone, not the path twice.
+        // deep) already names the file: the row is the reason alone, not the path twice. The
+        // reason of a directory never does, though one named `the` looks like it.
+        let may_name_itself = !is_directory(&(*path, *why));
         match why {
-            Some(diagnostic) if diagnostic.message.starts_with(path) => {
+            Some(diagnostic) if may_name_itself && diagnostic.message.starts_with(path) => {
                 let _ = writeln!(
                     out,
                     "  {}",

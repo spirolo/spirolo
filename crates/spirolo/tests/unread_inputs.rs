@@ -104,9 +104,10 @@ fn a_file_whose_path_is_not_utf8_is_named_in_an_escaped_form() {
     );
 }
 
-/// `spirolo` run so that `closed`, set to `mode`, cannot be listed by it. Root opens such a directory
-/// through a capability, so as root the binary runs without it, through `setpriv`. `None`,
-/// with the reason printed, where nothing here can close a directory: the test then skips.
+/// `spirolo` run so that `closed`, set to `mode`, cannot be listed by it. Root opens such a
+/// directory through a capability, so as root the binary runs without it, through `setpriv`.
+/// `None`, with the reason printed, where nothing here can close a directory: the test then
+/// skips.
 #[cfg(unix)]
 fn spirolo_kept_out_of(closed: &Path, mode: u32) -> Option<assert_cmd::Command> {
     use std::os::unix::fs::PermissionsExt;
@@ -357,4 +358,36 @@ fn a_closed_directory_the_walk_never_enters_is_not_named() {
         };
         assert_eq!(opening(&report), ["Health A (100)"], "{closed}: {report}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_named_like_the_start_of_the_reason_is_still_named() {
+    let root = project("unread-the");
+    write(&root, "the/more.test.js", "test('is', () => {});\n");
+    let Some((report, _)) = run_kept_out(&root, "the", &["check"]) else {
+        return;
+    };
+    assert_eq!(
+        opening(&report)[2..],
+        ["  the the directory could not be read: Permission denied (os error 13)"],
+        "{report}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_named_like_the_escaped_form_of_another_does_not_hide_it() {
+    let root = project("unread-latin1-twin");
+    write_latin1_name(&root);
+    write(&root, "src/a\\xe9.test.js", "test('is', () => {});\n");
+    let report = check(&root, &[]);
+    assert_eq!(
+        opening(&report)[1..],
+        [
+            "! 1 of 4 files could not be read: nothing in them was checked",
+            "  src/a\\xe9.test.js the path is not valid UTF-8: not read",
+        ],
+        "{report}"
+    );
 }

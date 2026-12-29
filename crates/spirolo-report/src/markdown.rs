@@ -69,9 +69,10 @@ pub fn render_check_markdown(model: &Model, findings: &[Finding]) -> String {
     out
 }
 
-/// The files and directories the run could not read, before anything the summary says about the others: why
-/// there is no grade when there is none, how many of how many, then a table of the first ones
-/// with the line and the reason, then a count of the rest. Nothing when everything was read.
+/// The files and directories the run could not read, before anything the summary says about
+/// the others: why there is no grade when there is none, how many of how many, then a table
+/// of the first ones with the line and the reason, then a count of the rest. Nothing when
+/// everything was read.
 fn write_unread(out: &mut String, model: &Model) {
     let Some(unread) = crate::human::unread(model) else {
         return;
