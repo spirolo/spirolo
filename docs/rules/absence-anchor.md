@@ -63,13 +63,21 @@ counts, even in a branch the test never takes. A negated jest-dom matcher in a h
 such as `not.toHaveClass()`, is read as an absence check, since the rule does not know
 what the helper was passed.
 
-A lookup counts only when it can find nothing but the render. None counts in a test file that
-makes nodes by hand (`document.createElement`, `innerHTML = '<p>'`) or calls a helper that
-does, on a `container` the test passes to `render`, by an id on `document`, for a node every
-document has (`body`, `style`), for a bare `div` or `*`, or with a selector that is not a
-literal. Writing a member (`input.value = 'a'`), `fireEvent(input, event)`, a use inside
-`waitFor` and a helper that reads a member of what it is passed are not read, nor is an
-assertion in a helper behind a re-export. Each of these can leave a finding on a test that
+A lookup counts only when it can find nothing but the render. None counts:
+
+- in a test file that makes nodes by hand (`document.createElement`, `innerHTML = '<p>'`),
+  refers to a function that does, directly or through others, or sets a class or an attribute
+  on `<html>` or `<body>`;
+- on a `container` the test passes to `render`, or may pass, in options that are a name or hold
+  a spread;
+- on `document` in a hook, before that hook renders;
+- by an id on `document`, for a node every document has (`body`, `style`), for a bare `div` or
+  `*`, or with a selector that is not a literal.
+
+With Vue's and Svelte's Testing Library, whose `fireEvent` is async, an event counts only when
+it is awaited or returned. Writing a member (`input.value = 'a'`), `fireEvent(input, event)`, a
+use inside `waitFor` and a helper that reads a member of what it is passed are not read, nor is
+an assertion in a helper behind a re-export. Each of these can leave a finding on a test that
 would fail on an empty render.
 
 A member of a helper's result, such as `row` in `const { row } = renderGrid()`, is

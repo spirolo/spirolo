@@ -1413,6 +1413,10 @@ fn a_use_inside_act_anchors() {
         ),
         ("silent: other wrapper", "later(() => { input!.focus(); });"),
         (
+            "silent: skip in an act dropped",
+            "act(async () => { if (!input) ctx.skip(); }); input!.focus();",
+        ),
+        (
             "silent: skip in act",
             "act(() => { if (!input) ctx.skip(); }); input!.focus();",
         ),
@@ -1428,6 +1432,7 @@ fn a_use_inside_act_anchors() {
             "silent: other wrapper",
             "silent: shadowed in act",
             "silent: skip in act",
+            "silent: skip in an act dropped",
         ]
     );
 }
@@ -2063,6 +2068,8 @@ fn an_event_of_an_async_library_anchors_only_when_awaited() {
         ("member", "input.focus();"),
         ("silent: dropped", "fireEvent.click(input);"),
         ("silent: helper drops it", "await drop(input);"),
+        ("passed on, awaited", "await pass(input);"),
+        ("silent: passed on, dropped", "pass(input);"),
         ("silent: act dropped", "act(() => { input.focus(); });"),
     ];
     let source = |library: &str, name: &str| {
@@ -2073,7 +2080,8 @@ fn an_event_of_an_async_library_anchors_only_when_awaited() {
         let cases: Vec<(&str, &str)> = cases.iter().map(|(t, b)| (t.as_str(), *b)).collect();
         format!(
             "{}const press = async (node) => {{ await fireEvent.click(node); }};\n\
-             const drop = async (node) => {{ fireEvent.click(node); }};\n",
+             const drop = async (node) => {{ fireEvent.click(node); }};\n\
+             const pass = (node) => fireEvent.click(node);\n",
             picker_tests(&cases).replace("'@testing-library/react'", library)
         )
     };
@@ -2100,5 +2108,46 @@ fn an_event_of_an_async_library_anchors_only_when_awaited() {
             ]
         ),
         expected
+    );
+}
+
+/// What the test renders is no reason to doubt a lookup: a component that makes nodes, an
+/// element or props held in a name, or markup being emptied.
+#[test]
+fn a_file_that_makes_no_node_of_its_own_still_anchors() {
+    let portal = String::from("import { Portal } from './portal';\n")
+        + &picker_tests(&[
+            ("a component that makes nodes", "render(<Portal />); input.focus();"),
+            (
+                "an element of a name",
+                "const view = render(picker); view.container.querySelector('a').click();",
+            ),
+            (
+                "props that spread",
+                "const view = renderPicker({ ...props }); view.container.querySelector('a').click();",
+            ),
+        ]);
+    let emptied = picker_tests(&[(
+        "markup emptied",
+        "document.body.innerHTML = ''; input.focus();",
+    )]);
+    let image = picker_tests(&[(
+        "silent: an image of the test",
+        "document.body.append(new Image()); document.querySelector('img').click();",
+    )]);
+    assert_eq!(
+        flagged_in(
+            "aa-219-no-own-node",
+            &[
+                ("src/portal.test.tsx", &portal),
+                ("src/emptied.test.tsx", &emptied),
+                ("src/image.test.tsx", &image),
+                (
+                    "src/portal.jsx",
+                    "export function Portal() { return createPortal(null, document.createElement('main')); }\n",
+                ),
+            ]
+        ),
+        ["silent: an image of the test"]
     );
 }
