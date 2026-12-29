@@ -1221,6 +1221,7 @@ fn health_gives_no_grade_where_check_gives_none_and_says_the_same_reason() {
             health["not_graded"].as_str().unwrap()
         )
     );
+    assert_eq!(health["covers"], "1 of 2 files", "{health}");
 }
 
 #[test]
