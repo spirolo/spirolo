@@ -330,8 +330,9 @@
       "by": {
         "crates/spirolo-model/src/ci.rs": 1,
         "crates/spirolo-model/src/ci/commands.rs": 1,
-        "crates/spirolo-model/src/config_reader.rs": 10,
+        "crates/spirolo-model/src/config_reader.rs": 9,
         "crates/spirolo-model/src/diagnostic.rs": 2,
+        "crates/spirolo-model/src/holders.rs": 1,
         "crates/spirolo-model/src/lib.rs": 17,
         "crates/spirolo-model/src/paths.rs": 1,
         "crates/spirolo-model/src/property_key.rs": 2,
@@ -344,13 +345,13 @@
       }
     },
     "restrictedItems": {
-      "count": 82,
+      "count": 83,
       "by": {
         "crates/spirolo-model/src/ci.rs": 2,
         "crates/spirolo-model/src/ci/commands.rs": 1,
         "crates/spirolo-model/src/ci/node.rs": 1,
         "crates/spirolo-model/src/commands.rs": 2,
-        "crates/spirolo-model/src/config_reader.rs": 1,
+        "crates/spirolo-model/src/config_reader.rs": 2,
         "crates/spirolo-model/src/constants.rs": 5,
         "crates/spirolo-model/src/cypress.rs": 3,
         "crates/spirolo-model/src/extract.rs": 6,
@@ -515,8 +516,9 @@
       }
     },
     "restrictedItems": {
-      "count": 11,
+      "count": 14,
       "by": {
+        "crates/spirolo-rules/src/absence_anchor/chai.rs": 3,
         "crates/spirolo-rules/src/claims.rs": 3,
         "crates/spirolo-rules/src/dead_skip.rs": 2,
         "crates/spirolo-rules/src/finding.rs": 2,

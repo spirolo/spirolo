@@ -315,12 +315,12 @@ fn a_named_function_records_the_expect_chains_it_writes() {
         of("never"),
         [&expectation("toHaveBeenCalledTimes", false, Some("0"))]
     );
-    // `expect.soft` opens a chain, and a double `.not` reads as positive.
+    // `expect.soft` opens a chain, and a second `.not` keeps it negated.
     assert_eq!(
         of("shown"),
         [
             &expectation("toBeInTheDocument", true, None),
-            &expectation("toBeVisible", false, None),
+            &expectation("toBeVisible", true, None),
         ]
     );
     // A chain not rooted at `expect` is none, and module scope records nothing.

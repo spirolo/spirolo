@@ -12,12 +12,15 @@ use std::collections::{HashMap, HashSet};
 use crate::kind_code;
 use oxc_ast::ast::{
     Argument, ArrayAssignmentTargetElement, ArrayPatternElement, ArrowFunctionBody, BindingPattern,
-    CallExpression, ChainElement, Expression, TSInterfaceHeritage, TSTypeName, VariableDeclarator,
+    CallExpression, ChainElement, Expression, StaticMemberExpression, TSInterfaceHeritage,
+    TSTypeName, VariableDeclarator,
 };
 use oxc_ast::{AstKind, AstType, StaticPropertyName};
 use oxc_ast_visit::{walk, Visit};
 use oxc_span::GetSpan;
-use spirolo_model::{Assertion, LineIndex, Mock, MockKind, Span, ThrowingQuery, ValueLess};
+use spirolo_model::{
+    Assertion, Expectation, LineIndex, Mock, MockKind, Span, ThrowingQuery, ValueLess,
+};
 use xxhash_rust::xxh3::xxh3_64_with_seed;
 
 /// Fixed seed for the body hash, so two runs over the same tree hash equal (the
@@ -79,6 +82,7 @@ pub(crate) fn body_facts(lines: &LineIndex, source: &str, callback: &Expression<
         lines,
         source,
         calls,
+        link: None,
         assertions: Vec::new(),
         mocks: Vec::new(),
         throwing_queries: Vec::new(),
@@ -129,6 +133,9 @@ struct BodyCollector<'a> {
     source: &'a str,
     /// The names a `const`/`let` in the callback binds to a call: see [`CallBindings`].
     calls: CallBindings,
+    /// The callee of the call or the object of the member just visited. When it is a member,
+    /// it is a link of a longer chain, which asserts nothing.
+    link: Option<oxc_span::Span>,
     assertions: Vec<Assertion>,
     mocks: Vec<Mock>,
     throwing_queries: Vec<ThrowingQuery>,
@@ -145,7 +152,19 @@ impl<'a> Visit<'a> for BodyCollector<'a> {
         if let Some(query) = throwing_query_of(self.lines, call) {
             self.throwing_queries.push(query);
         }
+        self.link = Some(call.callee.get_inner_expression().span());
         walk::walk_call_expression(self, call);
+    }
+
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        if self.link != Some(member.span) {
+            if let Some((expectation, root)) = Expectation::of_property(member) {
+                let assertion = self.assertion_on(root, expectation, member.span);
+                self.assertions.push(assertion);
+            }
+        }
+        self.link = Some(member.object.get_inner_expression().span());
+        walk::walk_static_member_expression(self, member);
     }
 }
 
@@ -395,34 +414,48 @@ impl BodyCollector<'_> {
         loop {
             match node.get_inner_expression() {
                 Expression::StaticMemberExpression(member) => {
-                    // Toggle, not set: `expect(x).not.not.y()` is a double negation and
-                    // reads as positive, the way the runner evaluates it.
-                    negated ^= member.property.name == "not";
+                    // Set, not toggled: a second `.not` leaves the chain negated.
+                    negated |= member.property.name == "not";
                     node = &member.object;
                 }
                 Expression::CallExpression(root) => {
                     if !is_expect_root(&root.callee) {
                         return None;
                     }
-                    let subject_is_query = subject_is_query(root);
-                    return Some(Assertion {
-                        matcher: Some(matcher.to_owned()),
-                        argument: self.argument_text(call, 0),
-                        subject: self.first_argument_text(root),
-                        subject_is_query,
-                        subject_is_call: subject_is_element_read(root, &self.calls),
+                    let expectation = Expectation {
+                        matcher: matcher.to_owned(),
                         negated,
-                        carries_value: ValueLess::classify(
-                            Some(matcher),
-                            negated,
-                            subject_is_query,
-                        )
-                        .is_none(),
-                        span: self.span(call.span),
-                    });
+                        argument: self.argument_text(call, 0),
+                    };
+                    return Some(self.assertion_on(root, expectation, call.span));
                 }
                 _ => return None,
             }
+        }
+    }
+
+    /// The row for an expectation written on the `expect(subject)` call `root`.
+    fn assertion_on(
+        &self,
+        root: &CallExpression<'_>,
+        expectation: Expectation,
+        span: oxc_span::Span,
+    ) -> Assertion {
+        let Expectation {
+            matcher,
+            negated,
+            argument,
+        } = expectation;
+        let subject_is_query = subject_is_query(root);
+        Assertion {
+            carries_value: ValueLess::classify(Some(&matcher), negated, subject_is_query).is_none(),
+            matcher: Some(matcher),
+            argument,
+            subject: self.first_argument_text(root),
+            subject_is_query,
+            subject_is_call: subject_is_element_read(root, &self.calls),
+            negated,
+            span: self.span(span),
         }
     }
 

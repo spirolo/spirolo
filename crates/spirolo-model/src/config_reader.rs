@@ -1007,8 +1007,7 @@ fn string_value(value: &Expression<'_>) -> Option<String> {
 
 /// The strings of an array literal of string literals, or a lone string literal, as a list;
 /// `None` when any part is not a literal, so a computed glob reads as unread, not as absent.
-#[must_use]
-pub fn literal_strings(value: &Expression<'_>) -> Option<Vec<String>> {
+pub(crate) fn literal_strings(value: &Expression<'_>) -> Option<Vec<String>> {
     if let Expression::ArrayExpression(array) = value.get_inner_expression() {
         return array
             .elements

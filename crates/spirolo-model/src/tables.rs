@@ -345,13 +345,18 @@ pub struct Each {
 
 /// One `expect(…)` chain, or a framework equivalent.
 ///
+/// A chain ends in a matcher call (`toBe(1)`, Chai's `to.equal(1)`) or in a Chai property
+/// that asserts by being read (`expect(x).to.be.null`, `expect(x).to.not.exist`), and counts
+/// once, by the last one.
+///
 /// Four booleans, each a fact a different reader turns on; `subject_is_query` and
 /// `subject_is_call` overlap (a query is a call) but are serialized apart, so the
 /// `struct_excessive_bools` lint is allowed here.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Assertion {
-    /// Matcher name, for example `toBe`, when it could be read.
+    /// Matcher name, for example `toBe`, when it could be read: for Chai, the last name of
+    /// the chain (`equal`, `exist`).
     pub matcher: Option<String>,
     /// Source text of the matcher's first argument: the `1` of `expect(x).toBe(1)`, the
     /// `0` of `toHaveBeenCalledTimes(0)`, the expected value of an `assert.equal(x, y)`.
@@ -840,13 +845,13 @@ impl FlakeNames {
 ///
 /// It is reduced to what decides how it bears on a render: its matcher, its negation and
 /// its first argument. The chain opens the way an [`Assertion`] does (`expect`,
-/// `expectTypeOf`, `expect.soft`, `expect.poll`, `expect.element`), with `.not` toggled on
-/// the way down.
+/// `expectTypeOf`, `expect.soft`, `expect.poll`, `expect.element`), negated by a `.not` on
+/// the way down. A Chai property (`expect(x).to.exist`) is one too.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Expectation {
     /// Matcher name, for example `toHaveBeenCalledTimes`.
     pub matcher: String,
-    /// True when the chain goes through `.not` an odd number of times.
+    /// True when the chain goes through `.not`.
     pub negated: bool,
     /// Source text of the matcher's first argument: the `0` of `toHaveBeenCalledTimes(0)`.
     /// `None` when the matcher takes none.

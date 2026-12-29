@@ -7,7 +7,8 @@
 //! such a subject, or
 //! the Testing Library absence idiom: a `queryBy*` / `queryAllBy*` subject, which yields
 //! `null` or `[]` for a missing element, under `toBeNull()`, `toBeUndefined()`, `toBeFalsy()`,
-//! `not.toBeTruthy()`, `toHaveLength(0)`, `toEqual([])` or `toStrictEqual([])`. An anchor is
+//! `not.toBeTruthy()`, `toHaveLength(0)`, `toEqual([])` or `toStrictEqual([])`, or Chai's
+//! `to.equal(null)`, `to.be.null`, `to.not.exist` or `to.have.length(0)` ([`chai`]). An anchor is
 //! a plain jest-dom matcher (`toBeInTheDocument`, `toBeVisible`, `toHaveTextContent`,
 //! `toHaveAttribute`, ... the table on [`DOM_MATCHERS`]), a negated one but
 //! `not.toBeInTheDocument` on an element read off the render (`expect(container
@@ -63,6 +64,8 @@ use spirolo_model::{
 use crate::finding::{number_collisions, sort, Evidence, Finding, Location, Outcome, TestPath};
 use crate::{tests, Config, Family, Rule, Severity};
 
+mod chai;
+
 /// The jest-dom matchers that anchor a render when written plain: each asserts something an
 /// empty body does not have, so it fails after a crashed render. Negated, each is an absence
 /// read instead. The full bearing table, with `not.` marking a negated chain and `query`
@@ -79,6 +82,10 @@ use crate::{tests, Config, Family, Rule, Severity};
 /// | `toBeNull`, `toBeUndefined`, `toBeFalsy`, `not.toBeTruthy`, `toHaveLength(0)`, `toEqual([])`, `toStrictEqual([])` on `query` | absence |
 /// | `not.toHaveBeenCalled`, `not.toHaveBeenCalledWith(…)`, `toHaveBeenCalledTimes(0)` | inert (holds against an empty body) |
 /// | `not.toBeNull`, `toBeTruthy`, `toHaveLength(n)` on `query` | unread (presence, but not a jest-dom read) |
+/// | `to.equal(null)`, `to.be.null`, `to.not.exist`, `to.have.length(0)` on `query` (Chai) | absence |
+/// | `to.exist`, `to.not.equal(null)`, `to.not.be.null` on `query` or an element read (Chai) | anchor |
+/// | `to.have.text(…)`, `to.be.visible`, every other plain chai-dom assertion | anchor |
+/// | every other Chai assertion, a negated chai-dom one included | unread |
 /// | `toBe`, `toEqual`, `toMatchSnapshot`, every other matcher on a plain subject | unread |
 ///
 /// The list is the jest-dom matcher surface (`@testing-library/jest-dom`): presence,
@@ -265,6 +272,12 @@ fn bearing(assertion: &Assertion) -> Bearing {
         && is_query_absence(matcher, assertion.negated, assertion.argument.as_deref())
     {
         return Bearing::Absence;
+    }
+    if chai::query_absence(assertion).is_some() {
+        return Bearing::Absence;
+    }
+    if chai::anchors(assertion) {
+        return Bearing::Anchor;
     }
     if is_spy_matcher(matcher) {
         return if !assertion.negated && is_spy_anchor(matcher, assertion.argument.as_deref()) {
@@ -479,7 +492,8 @@ fn expectation_anchors(expectation: &Expectation) -> bool {
     if is_dom_matcher(matcher) {
         return expectation.negated == EMPTINESS_MATCHERS.contains(&matcher);
     }
-    !expectation.negated && is_spy_anchor(matcher, expectation.argument.as_deref())
+    chai::expectation_anchors(expectation)
+        || (!expectation.negated && is_spy_anchor(matcher, expectation.argument.as_deref()))
 }
 
 impl AbsenceAnchor {
@@ -546,6 +560,9 @@ fn negated_dom_matchers(case: &TestCase) -> Vec<String> {
 
 /// One absence read as it reads in source, for the evidence and the message.
 fn spelled(assertion: &Assertion) -> String {
+    if let Some(form) = chai::query_absence(assertion) {
+        return format!("queryBy*.{form}");
+    }
     let matcher = assertion.matcher.as_deref().unwrap_or_default();
     let not = if assertion.negated { "not." } else { "" };
     if assertion.subject_is_query && !is_dom_matcher(matcher) {
