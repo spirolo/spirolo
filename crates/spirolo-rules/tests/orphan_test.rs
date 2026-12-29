@@ -11,7 +11,9 @@
 // functions only, and the helpers of this crate sit outside one.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use spirolo_model::{Import, ImportKind, Model, Module, Span, TestCase, TestKind, Uncollected};
+use spirolo_model::{
+    Diagnostic, Import, ImportKind, Model, Module, Span, TestCase, TestKind, Uncollected,
+};
 use spirolo_rules::{Config, Finding, OrphanTest, Outcome, Proposal, Rule, Severity};
 
 /// A recognised, collected test case in `file` — a real test, so `file` is a test file.
@@ -70,6 +72,7 @@ fn module(path: &str, imports: &[(&str, Option<&str>)]) -> Module {
                     specifier: (*specifier).to_owned(),
                     resolved: None,
                     reason: reason.map(str::to_owned),
+                    unread_manifest: false,
                     kind: ImportKind::Static,
                     span: Span {
                         start: index * 100,
@@ -319,4 +322,104 @@ fn both_kinds_are_reported_together() {
     let findings = findings(&model);
     assert_eq!(findings.len(), 2, "one of each kind: {findings:#?}");
     assert!(findings.iter().all(|f| f.rule == "orphan-test"));
+}
+
+/// `src/a.test.ts` importing `./b`, left unknown, with the tsconfigs in `unloadable` failed.
+fn unknown_import(unloadable: &[&str]) -> Model {
+    Model {
+        test_cases: vec![test_case("src/a.test.ts")],
+        modules: vec![module("src/a.test.ts", &[("./b", Some("unknown"))])],
+        diagnostics: unloadable
+            .iter()
+            .map(|config| Diagnostic {
+                code: "tsconfig_unloadable".to_owned(),
+                severity: spirolo_model::Severity::Warning,
+                file: Some((*config).to_owned()),
+                span: None,
+                message: String::new(),
+            })
+            .collect(),
+        ..Model::default()
+    }
+}
+
+#[test]
+fn an_unknown_import_blames_a_tsconfig_only_when_one_above_it_failed() {
+    let tsconfig = "src/a.test.ts imports ./b, and no file is at that path, but the resolver \
+                    could not load the tsconfig that applies to it";
+    for unloadable in ["tsconfig.json", "src/tsconfig.json"] {
+        let findings = proposed(&unknown_import(&[unloadable]));
+        assert!(
+            findings[0].explain.starts_with(tsconfig),
+            "{unloadable}: {}",
+            findings[0].explain
+        );
+        assert_eq!(
+            findings[0].proposal,
+            Some(Proposal::Keep {
+                reason: "install the tsconfig's extends and re-check".to_owned()
+            })
+        );
+    }
+    for unloadable in [&[][..], &["app/tsconfig.json", "sr/tsconfig.json"]] {
+        let findings = proposed(&unknown_import(unloadable));
+        assert_eq!(findings[0].outcome, Outcome::CouldNotDecide);
+        assert_eq!(
+            findings[0].explain,
+            "src/a.test.ts imports ./b, and the resolver failed before it could tell whether a \
+             module is there, so whether the source is gone is not known. Check that the path \
+             can be read and run again.",
+            "{unloadable:?}"
+        );
+        assert_eq!(
+            findings[0].proposal,
+            Some(Proposal::Keep {
+                reason: "check that the path can be read and re-check".to_owned()
+            })
+        );
+    }
+}
+
+#[test]
+fn an_unknown_import_of_a_directory_with_an_unread_manifest_asks_to_fix_the_manifest() {
+    let mut model = unknown_import(&["tsconfig.json"]);
+    model.modules[0].imports[0].unread_manifest = true;
+    assert_eq!(
+        proposed(&model)[0].proposal,
+        Some(Proposal::Keep {
+            reason: "fix the package.json that applies and re-check".to_owned()
+        })
+    );
+}
+
+#[test]
+fn an_import_of_the_build_output_asks_to_build_the_package() {
+    let model = Model {
+        test_cases: vec![test_case("src/a.test.ts")],
+        modules: vec![module(
+            "src/a.test.ts",
+            &[("../dist", Some("build_output"))],
+        )],
+        ..Model::default()
+    };
+    let findings = proposed(&model);
+    assert_eq!(findings.len(), 1, "{findings:#?}");
+    assert_eq!(findings[0].outcome, Outcome::CouldNotDecide);
+    assert_eq!(
+        findings[0].message,
+        "the test imports ../dist, the package's build output, which is not built here"
+    );
+    assert!(
+        findings[0]
+            .explain
+            .ends_with("Build the package and run again."),
+        "{}",
+        findings[0].explain
+    );
+    assert_eq!(
+        findings[0].proposal,
+        Some(Proposal::Keep {
+            reason: "build the package and re-check".to_owned()
+        })
+    );
 }

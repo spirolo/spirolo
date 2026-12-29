@@ -60,6 +60,7 @@ fn import(specifier: &str, resolved: Option<&str>, reason: Option<&str>, line: u
         specifier: specifier.to_owned(),
         resolved: resolved.map(str::to_owned),
         reason: reason.map(str::to_owned),
+        unread_manifest: false,
         kind: ImportKind::Static,
         span: span(line),
     }

@@ -22,6 +22,7 @@ fn module(path: &str, targets: &[Option<&str>]) -> Module {
                 specifier: format!("./dep{index}"),
                 resolved: target.map(str::to_owned),
                 reason: target.is_none().then(|| "missing".to_owned()),
+                unread_manifest: false,
                 kind: ImportKind::Static,
                 span: Span::default(),
             })

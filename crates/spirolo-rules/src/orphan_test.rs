@@ -11,9 +11,10 @@
 //! behind by a deleted or moved module is found before the runner errors on it. Both carry
 //! severity `warn`. A relative import the model left `unknown` is a source-gone the rule could
 //! not decide, never a finding: nothing is at its path, but the resolver could not load the
-//! tsconfig that applies to it, typically for an `extends` preset only an install provides. So
-//! is a relative import into the package's build output (`../lib`, `../dist/store`), which a
-//! clean checkout lacks and the build makes before the suite runs.
+//! tsconfig that applies to it, typically for an `extends` preset only an install provides; or
+//! it names a directory and the `package.json` that applies to it is not valid JSON. So is a
+//! relative import into the package's build output (`../lib`, `../dist/store`), which a clean
+//! checkout lacks and the build makes before the suite runs.
 
 use std::collections::BTreeSet;
 
@@ -141,7 +142,8 @@ impl OrphanTest {
             }
             for import in &module.imports {
                 if is_undecided(import) {
-                    findings.push(self.undecided(&module.path, import, severity, propose));
+                    let cause = unknown_cause(model, &module.path, import);
+                    findings.push(self.undecided(&module.path, import, severity, propose, cause));
                     continue;
                 }
                 if is_build_output(import) {
@@ -192,11 +194,7 @@ impl OrphanTest {
     /// from a clean checkout, made by the build before the suite runs, so whether the module
     /// is gone is not known.
     fn unbuilt(&self, file: &str, import: &Import, severity: Severity, propose: bool) -> Finding {
-        Finding {
-            message: format!(
-                "the test imports {}, the package's build output, which is not built here",
-                import.specifier
-            ),
+        let cause = Cause {
             explain: format!(
                 "{file} imports {}, which lands in a directory the package builds into (named \
                  by its package.json entries or a build script's output directory, or a lib/ \
@@ -204,16 +202,26 @@ impl OrphanTest {
                  module exists after the build cannot be told. Build the package and run again.",
                 import.specifier,
             ),
-            proposal: propose.then(|| Proposal::Keep {
-                reason: "build the package and re-check".to_owned(),
-            }),
-            ..self.undecided(file, import, severity, propose)
+            repair: "build the package and re-check",
+        };
+        Finding {
+            message: format!(
+                "the test imports {}, the package's build output, which is not built here",
+                import.specifier
+            ),
+            ..self.undecided(file, import, severity, propose, cause)
         }
     }
 
-    /// A relative import with nothing at its path, under a tsconfig that could not be loaded:
-    /// one of the config's `rootDirs` may hold the module, so whether it is gone is not known.
-    fn undecided(&self, file: &str, import: &Import, severity: Severity, propose: bool) -> Finding {
+    /// A relative import whose module may or may not be gone, for `cause`.
+    fn undecided(
+        &self,
+        file: &str,
+        import: &Import,
+        severity: Severity,
+        propose: bool,
+        cause: Cause,
+    ) -> Finding {
         Finding {
             rule: self.name(),
             severity,
@@ -228,20 +236,67 @@ impl OrphanTest {
                 Evidence::new("kind", "source-gone"),
                 Evidence::new("specifier", import.specifier.clone()),
             ],
-            explain: format!(
-                "{file} imports {}, and no file is at that path, but the resolver could not \
-                 load the tsconfig that applies to it (see the tsconfig_unloadable diagnostic), \
-                 whose rootDirs may place the module elsewhere. Install the dependencies the \
-                 config extends and run again.",
-                import.specifier,
-            ),
+            explain: cause.explain,
             anchor: import.specifier.clone(),
             test: None,
             ordinal: 0,
             proposal: propose.then(|| Proposal::Keep {
-                reason: "install the tsconfig's extends and re-check".to_owned(),
+                reason: cause.repair.to_owned(),
             }),
         }
+    }
+}
+
+/// Why a relative import could not be decided, and what to do about it.
+struct Cause {
+    explain: String,
+    repair: &'static str,
+}
+
+/// Why `import`, a relative one written in `file`, was left `unknown`: it names a directory
+/// and the `package.json` that applies to it is not valid JSON; or nothing is at its path,
+/// under a tsconfig that could not be loaded and whose `rootDirs` may hold the module; or the
+/// resolver failed on it before it could tell.
+fn unknown_cause(model: &Model, file: &str, import: &Import) -> Cause {
+    let specifier = &import.specifier;
+    if import.unread_manifest {
+        return Cause {
+            explain: format!(
+                "{file} imports {specifier}, a directory, and the package.json that applies to it \
+                 is not valid JSON, so which file the import loads is not known. Fix that \
+                 package.json and run again."
+            ),
+            repair: "fix the package.json that applies and re-check",
+        };
+    }
+    let is_tsconfig = model
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "tsconfig_unloadable")
+        .filter_map(|diagnostic| diagnostic.file.as_deref())
+        .any(|config| {
+            // The directory with its final slash, empty at the root.
+            let dir = config.rfind('/').map_or("", |slash| &config[..=slash]);
+            file.starts_with(dir)
+        });
+    if is_tsconfig {
+        return Cause {
+            explain: format!(
+                "{file} imports {specifier}, and no file is at that path, but the resolver \
+                 could not load the tsconfig that applies to it (see the tsconfig_unloadable \
+                 diagnostic), whose rootDirs may place the module elsewhere. Install the \
+                 dependencies the config extends and run again."
+            ),
+            repair: "install the tsconfig's extends and re-check",
+        };
+    }
+    Cause {
+        explain: format!(
+            "{file} imports {specifier}, and the resolver failed before it could tell whether a \
+             module is there, so whether the source is gone is not known. Check that the path \
+             can be read and run again."
+        ),
+        repair: "check that the path can be read and re-check",
     }
 }
 
@@ -251,8 +306,8 @@ fn is_build_output(import: &Import) -> bool {
     import.reason.as_deref() == Some("build_output")
 }
 
-/// Whether an import is a relative one the model left `unknown`: nothing is at the path, under
-/// a config that could not be loaded. An unknown bare specifier is no project import for sure.
+/// Whether an import is a relative one the model left `unknown`, for one of the reasons
+/// [`unknown_cause`] tells apart. An unknown bare specifier is no project import for sure.
 fn is_undecided(import: &Import) -> bool {
     import.reason.as_deref() == Some("unknown") && import.specifier.starts_with('.')
 }

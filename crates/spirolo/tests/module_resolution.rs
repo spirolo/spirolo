@@ -1,5 +1,6 @@
 //! `spirolo check` on a project whose `tsconfig.json` cannot be loaded, as a checkout before
-//! its install: which imports still resolve, which stay unknown, and which rows say so.
+//! its install, or whose `package.json` cannot be read: which imports still resolve, which
+//! stay unknown, and which rows say so.
 
 // Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
 // functions only, and the helpers of this crate sit outside one.
@@ -802,4 +803,210 @@ fn only_rows_under_the_config_that_failed_are_unreliable() {
             row("src/price.ts", "finding", false),
         ]
     );
+}
+
+/// A `package.json` a merge left half written.
+const BROKEN: &str = r#"{ "name": "shop", "#;
+
+#[test]
+fn a_relative_import_resolves_when_a_package_json_cannot_be_read() {
+    let test =
+        adds("import { vi } from 'vitest';\nimport { sum } from './sum.js';\nvi.mock('./sum.js');");
+    let sum = (
+        "src/sum.js",
+        "export const sum = (left, right) => left + right;\n",
+    );
+    let tsconfig = ("tsconfig.json", r#"{ "extends": "@acme/tsconfig" }"#);
+    for (name, files) in [
+        ("manifest-root", vec![("package.json", BROKEN)]),
+        ("manifest-empty", vec![("package.json", "")]),
+        (
+            "manifest-nested",
+            vec![PACKAGE, ("src/package.json", BROKEN)],
+        ),
+        (
+            "manifest-and-base",
+            vec![("package.json", BROKEN), tsconfig],
+        ),
+        (
+            "manifest-and-tsconfig",
+            vec![("package.json", BROKEN), ("tsconfig.json", "{ ")],
+        ),
+    ] {
+        let mut files = files;
+        files.extend([sum, ("src/sum.test.js", test.as_str())]);
+        let report = check(&project(name, &files));
+        assert!(codes(&report).contains(&"manifest_invalid"), "{name}");
+        assert!(!codes(&report).contains(&"unresolved_mock"), "{name}");
+        assert_eq!(
+            import(&report, "src/sum.test.js", "./sum.js"),
+            (Some("src/sum.js"), None),
+            "{name}"
+        );
+        assert_eq!(rows(&report, "orphan-test"), [], "{name}");
+    }
+}
+
+#[test]
+fn a_directory_whose_package_json_cannot_be_read_stays_unknown() {
+    let index = ("src/kit/index.ts", "export const kit = 1;\n");
+    let own = ("src/kit/package.json", BROKEN);
+    let root_dirs = (
+        "tsconfig.json",
+        r#"{ "compilerOptions": { "rootDirs": ["src", "generated"] } }"#,
+    );
+    for (name, specifier, files) in [
+        ("entry", "./kit", vec![PACKAGE, own, index]),
+        ("entry-no-index", "./kit", vec![PACKAGE, own]),
+        (
+            "entry-and-base",
+            "./kit",
+            vec![PACKAGE, HIDDEN_BASE, own, index],
+        ),
+        (
+            "entry-and-root",
+            "./kit",
+            vec![("package.json", BROKEN), own, index],
+        ),
+        ("entry-query", "./kit?raw", vec![PACKAGE, own, index]),
+        (
+            "entry-root-dirs",
+            "./kit",
+            vec![
+                PACKAGE,
+                root_dirs,
+                ("generated/kit/package.json", BROKEN),
+                ("generated/kit/index.ts", "export const kit = 1;\n"),
+            ],
+        ),
+        // The manifest above, not the directory's own, says what the build makes.
+        (
+            "entry-unbuilt",
+            "../dist",
+            vec![("package.json", BROKEN), ("dist/.gitkeep", "")],
+        ),
+    ] {
+        let test = adds(&format!("import {{ kit }} from '{specifier}';"));
+        let mut files = files;
+        files.push(("src/kit.test.ts", test.as_str()));
+        let report = check(&project(name, &files));
+        // Its `main` may name any file, or the build may fill it.
+        assert_eq!(
+            import(&report, "src/kit.test.ts", specifier),
+            (None, Some("unknown")),
+            "{name}"
+        );
+        assert_eq!(
+            orphan_explain(&report),
+            format!(
+                "src/kit.test.ts imports {specifier}, a directory, and the package.json that \
+                 applies to it is not valid JSON, so which file the import loads is not known. \
+                 Fix that package.json and run again."
+            ),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_alias_of_a_directory_whose_package_json_cannot_be_read_stays_unresolved() {
+    let root = project(
+        "entry-alias",
+        &[
+            PACKAGE,
+            (
+                "tsconfig.json",
+                r#"{ "extends": "@acme/tsconfig", "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] } } }"#,
+            ),
+            ("src/kit/package.json", BROKEN),
+            ("src/kit/index.ts", "export const kit = 1;\n"),
+            ("src/kit.test.ts", &adds("import { kit } from '@/kit';")),
+        ],
+    );
+    assert_eq!(
+        import(&check(&root), "src/kit.test.ts", "@/kit"),
+        (None, Some("unknown_package"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_index_is_not_the_entry_a_package_json_that_cannot_be_read_names() {
+    let root = project(
+        "entry-link",
+        &[
+            PACKAGE,
+            ("src/kit/package.json", BROKEN),
+            ("src/other.js", "export const kit = 1;\n"),
+            ("src/kit.test.js", &adds("import { kit } from './kit';")),
+        ],
+    );
+    std::os::unix::fs::symlink("../other.js", root.join("src/kit/index.js")).unwrap();
+    assert_eq!(
+        import(&check(&root), "src/kit.test.js", "./kit"),
+        (None, Some("unknown"))
+    );
+}
+
+#[test]
+fn a_module_beside_a_directory_whose_package_json_cannot_be_read_resolves() {
+    let root = project(
+        "manifest-beside",
+        &[
+            ("package.json", BROKEN),
+            ("src/kit/package.json", BROKEN),
+            ("src/kit.js", "export const kit = 1;\n"),
+            (
+                "src/all.test.js",
+                &adds("import { kit } from './kit';\nimport { gone } from './gone.js';"),
+            ),
+        ],
+    );
+    let report = check(&root);
+    let import = |specifier| import(&report, "src/all.test.js", specifier);
+    assert_eq!(import("./kit"), (Some("src/kit.js"), None));
+    assert_eq!(import("./gone.js"), (None, Some("missing")));
+}
+
+/// The explain of the only `orphan-test` row of `report`.
+fn orphan_explain(report: &Value) -> &str {
+    let rows: Vec<&Value> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|finding| finding["rule"] == "orphan-test")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["outcome"], "could_not_decide");
+    rows[0]["explain"].as_str().unwrap()
+}
+
+#[test]
+fn an_undecided_orphan_test_row_names_the_file_that_left_it_undecided() {
+    let kit = adds("import { kit } from './kit';");
+    let gone = adds("import { gone } from './gone';");
+    let directory = "src/a.test.js imports ./kit, a directory, and the package.json that applies \
+                     to it is not valid JSON, so which file the import loads is not known. Fix \
+                     that package.json and run again.";
+    let nothing = "src/a.test.js imports ./gone, and no file is at that path, but the resolver \
+                   could not load the tsconfig that applies to it (see the tsconfig_unloadable \
+                   diagnostic), whose rootDirs may place the module elsewhere. Install the \
+                   dependencies the config extends and run again.";
+    for (name, test, config, expected) in [
+        ("cause-manifest", &kit, PACKAGE, directory),
+        // The tsconfig fails too, but it is not what hides the module.
+        ("cause-both", &kit, HIDDEN_BASE, directory),
+        ("cause-tsconfig", &gone, HIDDEN_BASE, nothing),
+    ] {
+        let root = project(
+            name,
+            &[
+                config,
+                ("src/kit/package.json", BROKEN),
+                ("src/kit/index.js", "export const kit = 1;\n"),
+                ("src/a.test.js", test),
+            ],
+        );
+        assert_eq!(orphan_explain(&check(&root)), expected, "{name}");
+    }
 }

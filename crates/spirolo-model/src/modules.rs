@@ -148,6 +148,7 @@ impl Collector<'_> {
             specifier: specifier.to_owned(),
             resolved: None,
             reason: None,
+            unread_manifest: false,
             kind,
             span: self.span(span),
         });
@@ -162,6 +163,7 @@ impl Collector<'_> {
             specifier: written.to_owned(),
             resolved: None,
             reason: Some("computed".to_owned()),
+            unread_manifest: false,
             kind,
             span: self.span(span),
         });
