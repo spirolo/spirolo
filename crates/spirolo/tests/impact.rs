@@ -169,6 +169,46 @@ fn the_json_diagnostics_carry_the_entry_check_has_for_a_file_that_was_not_read()
     assert_eq!(&diagnostics[1], unread);
 }
 
+/// The human view names three files and counts the rest; the document leaves none out. Its
+/// entries are sorted by code before path, so the manifest comes ahead of the test files.
+#[test]
+fn the_json_diagnostics_carry_every_file_that_was_not_read() {
+    let root = broken_test_project("unread-json-every");
+    std::fs::create_dir(root.join("a")).unwrap();
+    for name in ["a", "b", "c"] {
+        std::fs::copy(
+            root.join("src/price.test.ts"),
+            root.join(format!("a/{name}.test.ts")),
+        )
+        .unwrap();
+    }
+    std::fs::write(root.join("package.json"), "{ broken").unwrap();
+
+    let view = impact(&root, &["src/price.ts"], "");
+
+    let entries: Vec<(&str, &str)> = view["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["code"].as_str().unwrap(),
+                entry["file"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("manifest_invalid", "package.json"),
+            ("parse_failed", "a/a.test.ts"),
+            ("parse_failed", "a/b.test.ts"),
+            ("parse_failed", "a/c.test.ts"),
+            ("parse_failed", "src/price.test.ts"),
+        ]
+    );
+}
+
 /// The list goes into a runner's arguments, so the warning is not on stdout, and a runner that
 /// is given nothing is told why on stderr.
 #[test]
