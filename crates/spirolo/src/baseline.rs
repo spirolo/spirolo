@@ -15,7 +15,7 @@ const STATE_DIR: &str = ".spirolo";
 const BASELINE_FILE: &str = "baseline.json";
 
 /// The path `.spirolo/baseline.json` under `root`.
-pub fn path(root: &Path) -> PathBuf {
+pub(crate) fn path(root: &Path) -> PathBuf {
     root.join(STATE_DIR).join(BASELINE_FILE)
 }
 
@@ -23,7 +23,7 @@ pub fn path(root: &Path) -> PathBuf {
 ///
 /// A file that does not parse is an error, so a corrupt baseline is caught rather than
 /// silently treated as absent — that would turn every finding new and mask the corruption.
-pub fn load(root: &Path) -> Result<Option<Baseline>, String> {
+pub(crate) fn load(root: &Path) -> Result<Option<Baseline>, String> {
     let file = path(root);
     let source = match std::fs::read_to_string(&file) {
         Ok(source) => source,
@@ -36,7 +36,7 @@ pub fn load(root: &Path) -> Result<Option<Baseline>, String> {
 }
 
 /// Write `baseline` to `.spirolo/baseline.json` under `root`, creating `.spirolo/` if needed.
-pub fn store(root: &Path, baseline: &Baseline) -> Result<(), String> {
+pub(crate) fn store(root: &Path, baseline: &Baseline) -> Result<(), String> {
     let file = path(root);
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent)

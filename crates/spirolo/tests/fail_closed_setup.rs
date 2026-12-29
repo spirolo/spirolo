@@ -15,9 +15,12 @@
 //! The rule's branches are covered on hand-built models in `spirolo-rules`; here we prove the
 //! wiring — the setup-file analysis, the preset chain, the rule and the report — is whole.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 use serde_json::Value;
 
@@ -28,9 +31,9 @@ mod policy_support;
 #[path = "support/status.rs"]
 mod status_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 fn project(name: &str) -> PathBuf {

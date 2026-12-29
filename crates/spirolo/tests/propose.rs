@@ -8,17 +8,20 @@
 //! accept it, that the field is absent without it, that the tree is untouched, and that two
 //! runs match byte for byte.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[path = "support/git.rs"]
 mod git_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 fn project(name: &str) -> PathBuf {

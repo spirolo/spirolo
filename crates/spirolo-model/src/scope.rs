@@ -38,10 +38,10 @@ use crate::{Diagnostic, Gate, GateTool, Model, Severity, TestFile, TestKind, Unc
 
 /// Vitest's default `include`, as Vitest documents it
 /// (`**/*.{test,spec}.?(c|m)[jt]s?(x)`), spelled for [`globset`].
-pub const VITEST_DEFAULT_INCLUDE: [&str; 1] = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"];
+pub(crate) const VITEST_DEFAULT_INCLUDE: [&str; 1] = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"];
 
 /// Vitest's default `exclude`, as Vitest documents it.
-pub const VITEST_DEFAULT_EXCLUDE: [&str; 5] = [
+pub(crate) const VITEST_DEFAULT_EXCLUDE: [&str; 5] = [
     "**/node_modules/**",
     "**/dist/**",
     "**/cypress/**",
@@ -50,7 +50,7 @@ pub const VITEST_DEFAULT_EXCLUDE: [&str; 5] = [
 ];
 
 /// Jest 30's default `testMatch`, including CommonJS/ES-module extensions.
-pub const JEST_DEFAULT_TEST_MATCH: [&str; 2] = [
+pub(crate) const JEST_DEFAULT_TEST_MATCH: [&str; 2] = [
     "**/__tests__/**/*.?([mc])[jt]s?(x)",
     "**/?(*.)+(spec|test).?([mc])[jt]s?(x)",
 ];
@@ -76,10 +76,10 @@ fn jest_default_match(manifests: &[Manifest], dir: &str) -> &'static [&'static s
 }
 
 /// Jest's default `testPathIgnorePatterns` — regular expressions, not globs.
-pub const JEST_DEFAULT_IGNORE: [&str; 1] = ["/node_modules/"];
+pub(crate) const JEST_DEFAULT_IGNORE: [&str; 1] = ["/node_modules/"];
 
 /// Playwright's default `testMatch`, as Playwright documents it.
-pub const PLAYWRIGHT_DEFAULT_TEST_MATCH: [&str; 1] = ["**/*.@(spec|test).?(c|m)[jt]s?(x)"];
+pub(crate) const PLAYWRIGHT_DEFAULT_TEST_MATCH: [&str; 1] = ["**/*.@(spec|test).?(c|m)[jt]s?(x)"];
 
 /// Drop every recognised case in a file its framework's runner would not collect, and
 /// hand back the compiled scopes so a later step can ask the same question. `package_dirs`
@@ -87,7 +87,7 @@ pub const PLAYWRIGHT_DEFAULT_TEST_MATCH: [&str; 1] = ["**/*.@(spec|test).?(c|m)[
 /// boundary needs to tell a member package from a bare directory. A config glob
 /// that does not compile is skipped and reported as a `glob_invalid` (or, for a Jest
 /// ignore pattern, `regex_invalid`) diagnostic on the config that declared it.
-pub fn apply(
+pub(crate) fn apply(
     model: &mut Model,
     package_dirs: &HashSet<String>,
     manifests: &[Manifest],
@@ -328,7 +328,7 @@ fn imported_by_collected(model: &Model) -> HashSet<String> {
 }
 
 /// The per-framework config scopes of one project, compiled once.
-pub struct Scopes {
+pub(crate) struct Scopes {
     /// Vitest and Jest configs, one entry each, plus the defaults for a file with none.
     runner: Family,
     jest_defaults: Matcher,
@@ -658,7 +658,7 @@ impl Scopes {
     /// `playwright.config.*`'s `testDir` that its `testMatch` names. A project with no
     /// Playwright config collects nothing here — the defaults are not consulted, or every
     /// `*.spec.ts` in a Vitest project would read as an end-to-end test.
-    pub fn playwright_collects(&self, file: &str) -> bool {
+    pub(crate) fn playwright_collects(&self, file: &str) -> bool {
         let nearest = self.playwright.nearest(file);
         !self.outside_reach(file, nearest)
             && nearest.is_some_and(|entry| entry.matcher.is_match(file))
@@ -734,7 +734,7 @@ fn runs_runner(manifests: &[Manifest], dir: &str, tool: GateTool) -> bool {
 
 /// Whether a script command runs the binary `name`: as a word, or through a path ending
 /// in it (`./node_modules/jest/bin/jest.js`).
-pub fn invokes(script: &str, name: &str) -> bool {
+pub(crate) fn invokes(script: &str, name: &str) -> bool {
     script
         .split(|c: char| c.is_whitespace() || c == '&' || c == ';' || c == '|')
         .any(|word| {
@@ -1016,7 +1016,7 @@ fn add(builder: &mut GlobSetBuilder, dir: &str, glob: &str) -> Result<(), globse
 /// `a` and `b` in its place; `@(a|b)` and `+(a|b)` become the brace alternation `{a,b}`
 /// (`+` is read as exactly one occurrence — the only spelling runners' defaults use). A
 /// glob with no extglob comes back as itself.
-pub fn extglob_variants(glob: &str) -> Vec<String> {
+pub(crate) fn extglob_variants(glob: &str) -> Vec<String> {
     let mut variants = vec![String::with_capacity(glob.len())];
     let bytes = glob.as_bytes();
     let mut index = 0;

@@ -11,6 +11,10 @@ the call, stopping at a blank or code line. In Vitest and
 Jest files it reads the comments of the `describe` directly around the skip the same
 way, so one link above a `describe` covers the skips written in it. Issue numbers,
 issue and pull-request URLs, merge-request URLs and ticket keys are recognized.
+A word with the shape of a ticket key whose letters before the hyphen are `UTF`,
+`ISO`, `SHA`, `TS`, `ES` or `RFC` names an encoding, a standard, a hash, a compiler
+code or a language version (`UTF-8`, `TS-2345`), so it is not read as a ticket.
+A tracker key with one of these prefixes (`TS-12`) is not read either.
 
 Environment-dependent skips are reported separately. Focused tests using `only`
 are also reported. Every skip site has an informational inventory row.

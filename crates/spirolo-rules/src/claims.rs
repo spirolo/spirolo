@@ -17,7 +17,7 @@
 
 /// Which gate a claim line asserts is enforced, so the rule knows which config fact backs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClaimKind {
+pub(crate) enum ClaimKind {
     /// A coverage-threshold claim: backed by a runner gate that declares coverage thresholds.
     Coverage,
     /// A mutation-score claim: backed by a Stryker gate whose `break` is above zero.
@@ -33,7 +33,7 @@ pub enum ClaimKind {
 /// or a config value plus a CI step that runs the suite. Reading the CI scope from the line, not
 /// the surrounding prose, keeps the grammar a pure per-line query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Claim {
+pub(crate) struct Claim {
     /// The gate the line claims is enforced.
     pub kind: ClaimKind,
     /// Whether the line says the gate is enforced in CI, so a CI step must run it too.
@@ -91,7 +91,7 @@ const CI_WORDS: [&str; 5] = ["ci", "pipeline", "pull request", "merge", "pre-mer
 /// with a metric but no assertion is prose and returns `None`. A line that names CI, a pipeline,
 /// a pull request or a merge is CI-scoped, so the rule requires a CI step to back it.
 #[must_use]
-pub fn classify(line: &str) -> Option<Claim> {
+pub(crate) fn classify(line: &str) -> Option<Claim> {
     let lower = line.to_ascii_lowercase();
     if WAIVER_WORDS.iter().any(|w| lower.contains(w)) {
         return None;

@@ -1,0 +1,1 @@
+crates/spirolo-inputs/src/churn.rs: replace + with * in new_path # equivalent: `open * 1` only moves the { of a rename group into the old side, which is discarded

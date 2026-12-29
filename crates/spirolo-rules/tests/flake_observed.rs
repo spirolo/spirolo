@@ -6,6 +6,10 @@
 //! The rule is a pure function of the `Run` table, so these tests build the rows by hand. The
 //! binary fixture (Seam 2) proves the same rule end to end from real vitest reports.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use spirolo_model::{JoinedCase, Model, Run, RunOutcome, Span};
 use spirolo_rules::{Config, Finding, FlakeObserved, Rule};
 

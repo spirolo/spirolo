@@ -1,0 +1,4 @@
+# Tests keep `unwrap` and `expect` (denied in production code by [workspace.lints.clippy]): a test
+# that panics on a value it did not expect is a failing test.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

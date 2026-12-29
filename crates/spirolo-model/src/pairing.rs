@@ -28,7 +28,7 @@ use crate::{Diagnostic, Model, Pairing, PairingReason, Severity};
 /// are the directories holding a `package.json` the walk found — the package boundary
 /// the `import` strategy respects. Files for which `playwright_collects` holds are
 /// end-to-end specs and are left out. Mutates `model` in place; callers sort afterwards.
-pub fn pair(
+pub(crate) fn pair(
     model: &mut Model,
     package_dirs: &HashSet<String>,
     playwright_collects: &dyn Fn(&str) -> bool,

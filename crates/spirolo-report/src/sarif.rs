@@ -34,8 +34,8 @@ const SCHEMA_URI: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 ///
 /// # Panics
 ///
-/// Never in practice: the document is a plain tree of owned values, and `serde_json` only
-/// fails to serialize a value whose `Serialize` implementation errors, which none here has.
+/// Never in practice: the only `expect`s left insert a key into an object literal built just
+/// above them.
 pub fn to_sarif(findings: &[Finding], version: &str) -> String {
     let decided: Vec<&Finding> = findings
         .iter()
@@ -59,9 +59,7 @@ pub fn to_sarif(findings: &[Finding], version: &str) -> String {
     });
     crate::canonicalise(&mut document);
 
-    let mut json = serde_json::to_string_pretty(&document).expect("a JSON value re-serializes");
-    json.push('\n');
-    json
+    format!("{document:#}\n")
 }
 
 /// The `rules` array: one descriptor per rule that a result references, in id order, each
@@ -102,6 +100,8 @@ fn result_json(finding: &Finding) -> serde_json::Value {
         "locations": physical_location(&finding.location).into_iter().collect::<Vec<_>>(),
         "relatedLocations": finding.related.iter().filter_map(|related| {
             let mut location = physical_location(&related.location)?;
+            // `physical_location` builds an object literal.
+            #[allow(clippy::expect_used)]
             location
                 .as_object_mut()
                 .expect("a physical location is an object")
@@ -126,6 +126,8 @@ fn result_json(finding: &Finding) -> serde_json::Value {
             crate::proposal::proposal_json(proposal),
         );
     }
+    // `result` is the object literal above.
+    #[allow(clippy::expect_used)]
     result
         .as_object_mut()
         .expect("a result is an object")

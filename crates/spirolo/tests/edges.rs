@@ -11,6 +11,10 @@
 //! crate's output would be a legitimate cargo pattern and a scope leak here: the lower
 //! crate would start caring about an output format. Take the assertion as the rule.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 /// Position in the chain. Lower may be depended upon by higher, never the reverse.
 fn rank(crate_name: &str) -> Option<usize> {
     [

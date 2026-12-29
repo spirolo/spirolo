@@ -21,7 +21,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 /// The member globs of one workspace, compiled, with a memo of the directories already
 /// decided.
 #[derive(Debug)]
-pub struct Workspace {
+pub(crate) struct Workspace {
     members: GlobSet,
     negated: GlobSet,
     /// The directories holding a `package.json` the walk found.
@@ -37,7 +37,7 @@ impl Workspace {
     ///
     /// `pnpm-workspace.yaml` wins over `package.json` `workspaces` when both exist, as
     /// pnpm ignores the latter.
-    pub fn read(root: &Path, package_dirs: &HashSet<String>) -> Option<Self> {
+    pub(crate) fn read(root: &Path, package_dirs: &HashSet<String>) -> Option<Self> {
         let globs = pnpm_globs(root).or_else(|| package_json_globs(root))?;
         if globs.is_empty() {
             return None;
@@ -68,7 +68,7 @@ impl Workspace {
     ///
     /// Every ancestor directory is tried, so a file deep inside `packages/a/src/` is
     /// inside when `packages/a` is a member.
-    pub fn contains(&self, path: &str) -> bool {
+    pub(crate) fn contains(&self, path: &str) -> bool {
         let mut end = path.len();
         while let Some(slash) = path[..end].rfind('/') {
             let dir = &path[..slash];

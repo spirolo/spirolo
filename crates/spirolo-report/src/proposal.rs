@@ -9,7 +9,7 @@ use spirolo_rules::Proposal;
 /// `target` for a merge (the member to merge into, with `from` naming the members merged
 /// away) or a delete that names what to remove, and `reason` for a keep. A bare delete is just its action. This object is both the JSON
 /// `proposal` value and the SARIF `properties.proposal` bag, so the two never disagree.
-pub fn proposal_json(proposal: &Proposal) -> serde_json::Value {
+pub(crate) fn proposal_json(proposal: &Proposal) -> serde_json::Value {
     match proposal {
         Proposal::Merge { from, into } => {
             json!({ "action": "merge", "from": from, "target": into })
@@ -24,7 +24,7 @@ pub fn proposal_json(proposal: &Proposal) -> serde_json::Value {
 
 /// The proposal as one related-location-free line for the human and agent views: the action
 /// and what it points at, no second location and no decoration.
-pub fn proposal_line(proposal: &Proposal) -> String {
+pub(crate) fn proposal_line(proposal: &Proposal) -> String {
     match proposal {
         Proposal::Merge { from, into } => format!("merge {from} into {into}"),
         Proposal::Delete { what: Some(target) } => format!("delete {target}"),

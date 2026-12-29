@@ -117,6 +117,8 @@ impl Baseline {
     /// Never in practice: the baseline is plain maps of owned values, which `serde_json`
     /// serializes infallibly.
     pub fn to_json(&self) -> String {
+        // Why it cannot fail: the `# Panics` section above.
+        #[allow(clippy::expect_used)]
         let mut json = serde_json::to_string_pretty(self).expect("a baseline serializes");
         json.push('\n');
         json

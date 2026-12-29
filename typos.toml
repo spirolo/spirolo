@@ -1,11 +1,21 @@
 # typos: spelling in hand-written source and docs.
 [files]
+# Read hidden files and directories too: .github/, .config/ and .cargo/ hold prose we write.
+ignore-hidden = false
 extend-exclude = [
-  # Test fixtures are vendored from real projects, and snapshots pin output about them.
+  # Git's own store, a directory in a clone and a file in a worktree.
+  ".git",
+  # Installed dependencies (`just node-tests` writes .github/node_modules/). .gitignore keeps
+  # them out only inside a git checkout; this keeps them out of an exported source tree too.
+  "node_modules/",
+  # Test fixtures stand in for what other projects and tools write, captured or written for
+  # the test (see CONTRIBUTING.md), so their spelling is not ours. Snapshots pin output about them.
   "fixtures/",
   "snapshots/",
   # Generated from the dependency tree; crate names are not prose.
   "THIRD_PARTY_NOTICES.md",
+  # Written by scripts/public/structure.mjs: file paths and crate names, not prose.
+  "scripts/public/structure-baseline.json",
 ]
 
 [default.extend-identifiers]

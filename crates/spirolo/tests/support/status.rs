@@ -6,10 +6,10 @@ use serde_json::Value;
 use spirolo_rules::{Evidence, Finding, Location, Outcome, RelatedLocation, Severity, TestPath};
 
 #[path = "../../../spirolo-rules/tests/support/status.rs"]
-pub mod captured;
+pub(crate) mod captured;
 
 /// The table this test binary's CLI actually reports, without assuming any verdict.
-pub fn current() -> &'static spirolo_rules::status::Table {
+pub(crate) fn current() -> &'static spirolo_rules::status::Table {
     static TABLE: OnceLock<spirolo_rules::status::Table> = OnceLock::new();
     TABLE.get_or_init(|| {
         let output = Command::new(env!("CARGO_BIN_EXE_spirolo"))
@@ -22,18 +22,18 @@ pub fn current() -> &'static spirolo_rules::status::Table {
 }
 
 /// The verdict token the binary's own table gives `rule`: the `rule_status` its formats print.
-pub fn rule_status(rule: &str) -> &'static str {
+pub(crate) fn rule_status(rule: &str) -> &'static str {
     spirolo_rules::status::with_table(current(), || {
         spirolo_rules::status::status(rule).verdict.name()
     })
 }
 
 /// What a snapshot holds in place of a rule status, which moves whenever the corpus does.
-pub const REDACTED_STATUS: &str = "<rule_status>";
+pub(crate) const REDACTED_STATUS: &str = "<rule_status>";
 
 /// `document` with each check-JSON `rule_status` and each SARIF `properties.ruleStatus`
 /// replaced by [`REDACTED_STATUS`], after asserting it is the binary's verdict for its rule.
-pub fn redact_status(document: &Value) -> Value {
+pub(crate) fn redact_status(document: &Value) -> Value {
     let mut document = document.clone();
     redact_in(&mut document);
     document
@@ -71,7 +71,7 @@ fn redact_in(value: &mut Value) {
 
 /// A printed JSON document (SARIF) with its rule statuses redacted as [`redact_status`] does,
 /// keeping the binary's own layout: the document is canonical pretty JSON with a newline.
-pub fn redact_status_text(text: &str) -> String {
+pub(crate) fn redact_status_text(text: &str) -> String {
     let document: Value = serde_json::from_str(text).unwrap();
     let mut redacted = serde_json::to_string_pretty(&redact_status(&document)).unwrap();
     redacted.push('\n');
@@ -85,7 +85,7 @@ pub fn redact_status_text(text: &str) -> String {
 
 /// An `--agent` view with each finding row's status column (the second) replaced by
 /// [`REDACTED_STATUS`], after asserting it is the binary's verdict for the row's rule.
-pub fn redact_agent_status(text: &str) -> String {
+pub(crate) fn redact_agent_status(text: &str) -> String {
     let mut out = String::new();
     for line in text.lines() {
         if line.starts_with('\t') {
@@ -103,12 +103,12 @@ pub fn redact_agent_status(text: &str) -> String {
 
 /// What a snapshot holds in place of a human heading's trust suffix (` · advisory: …`,
 /// ` · experimental: …`, ` · rule: DROPPED`, or nothing for a proven rule).
-pub const REDACTED_TIER: &str = " · <tier>";
+pub(crate) const REDACTED_TIER: &str = " · <tier>";
 
 /// A human `check` view with each rule heading's trust suffix replaced by [`REDACTED_TIER`],
 /// after asserting it is the label the binary's own table gives the rule. The label forms
 /// are pinned by the seam tests under supplied tables; these snapshots pin the layout.
-pub fn redact_heading_status(text: &str) -> String {
+pub(crate) fn redact_heading_status(text: &str) -> String {
     let mut out = String::new();
     for line in text.split_inclusive('\n') {
         let Some(rule) = line
@@ -135,7 +135,7 @@ pub fn redact_heading_status(text: &str) -> String {
 }
 
 /// Execute a real check and recover its model and findings for a supplied-table rendering.
-pub fn check(root: &Path) -> (spirolo_model::Model, Vec<Finding>) {
+pub(crate) fn check(root: &Path) -> (spirolo_model::Model, Vec<Finding>) {
     let output = Command::new(env!("CARGO_BIN_EXE_spirolo"))
         .args(["check", "--all", "--format", "json"])
         .arg(root)
@@ -157,7 +157,7 @@ pub fn check(root: &Path) -> (spirolo_model::Model, Vec<Finding>) {
 }
 
 /// Decode the public check finding shape; never fabricate a status-dependent finding.
-pub fn finding(value: &Value) -> Finding {
+pub(crate) fn finding(value: &Value) -> Finding {
     let string = |key: &str| value[key].as_str().unwrap().to_owned();
     let id = string("id");
     let rule = spirolo_rules::registry()

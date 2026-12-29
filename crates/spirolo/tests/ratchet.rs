@@ -7,17 +7,20 @@
 //! covered on hand-built findings in `spirolo-report`; here we prove the wiring — model,
 //! rules, baseline read/write, exit codes — is whole.
 
+// Test code: `unwrap` and `expect` are how a test fails. clippy.toml allows them in `#[test]`
+// functions only, and the helpers of this crate sit outside one.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
 use std::path::{Path, PathBuf};
 
-use assert_cmd::Command;
 use predicates::prelude::*;
 
 #[path = "support/policy.rs"]
 mod policy_support;
 
-fn spirolo() -> Command {
-    Command::cargo_bin("spirolo").unwrap()
-}
+#[path = "support/command.rs"]
+mod command_support;
+use command_support::spirolo;
 
 /// A fresh project directory under the target tree, named after the test that asked for it.
 fn project(name: &str) -> PathBuf {
@@ -42,6 +45,16 @@ fn weak_test(title: &str) -> String {
     format!(
         "import {{ it, expect }} from 'vitest'\n\
          it('{title}', () => {{ expect(widget()).toBeTruthy() }})\n"
+    )
+}
+
+/// A test file of one skipped test per title, each with a real assertion.
+fn skips(titles: &[&str]) -> String {
+    titles.iter().fold(
+        "import { it, expect } from 'vitest'\n".to_owned(),
+        |file, title| {
+            file + &format!("it.skip('{title}', () => {{ expect(sum(1, 2)).toBe(3) }})\n")
+        },
     )
 }
 
@@ -104,14 +117,6 @@ fn adding_a_finding_surfaces_all_of_that_rule_in_the_file_and_error_exits_one() 
         spirolo_rules::status::Verdict::Dropped,
         "{GATING_RULE} is DROPPED, so no override can gate it: pick another rule for this test"
     );
-    let skips = |titles: &[&str]| {
-        titles.iter().fold(
-            "import { it, expect } from 'vitest'\n".to_owned(),
-            |file, title| {
-                file + &format!("it.skip('{title}', () => {{ expect(sum(1, 2)).toBe(3) }})\n")
-            },
-        )
-    };
     let root = project("ratchet-rise");
     write(&root, "src/a.test.ts", &skips(&["a one", "a two"]));
     write(&root, "src/b.test.ts", &skips(&["b one"]));
@@ -151,6 +156,33 @@ fn adding_a_finding_surfaces_all_of_that_rule_in_the_file_and_error_exits_one() 
         .arg(&root)
         .assert()
         .code(1);
+}
+
+#[test]
+fn a_baselined_human_check_with_all_and_no_rule_still_caps_a_file_at_five_rows() {
+    let root = project("ratchet-rise-capped");
+    write(&root, "src/a.test.ts", &skips(&["a one"]));
+    spirolo().arg("ratchet").arg(&root).assert().success();
+
+    // Six untracked skips: the file's count rises and all six surface.
+    write(
+        &root,
+        "src/a.test.ts",
+        &skips(&["a one", "a two", "a three", "a four", "a five", "a six"]),
+    );
+
+    // `--all` alone shows every rule; only `--rule <name> --all` lifts the five-row cap.
+    spirolo()
+        .args(["check", "--all"])
+        .arg(&root)
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("6 new")
+                .and(predicate::str::contains("  src/a.test.ts (6)\n"))
+                .and(predicate::str::contains("    … and 1 more\n"))
+                .and(predicate::str::contains("a six").not()),
+        );
 }
 
 // ------------------------------------------------------------------- a falling count prunes
@@ -373,6 +405,34 @@ fn tighten_lowers_a_duplicate_test_count_to_the_current_run() {
         baseline_of(&root).contains("\"duplicate-test\": 1"),
         "the count was tightened to the surviving group: {}",
         baseline_of(&root)
+    );
+}
+
+#[test]
+fn tighten_alone_edits_the_existing_baseline_and_never_raises_a_count() {
+    let root = three_findings("ratchet-tighten-rise");
+    spirolo().arg("ratchet").arg(&root).assert().success();
+
+    // A third weak test in `src/a.test.ts`: the file's count rises from 2 to 3.
+    write(
+        &root,
+        "src/a.test.ts",
+        "import { it, expect } from 'vitest'\n\
+         it('a one', () => { expect(widget()).toBeTruthy() })\n\
+         it('a two', () => { expect(widget()).toBeDefined() })\n\
+         it('a three', () => { expect(gadget()).toBeTruthy() })\n",
+    );
+    spirolo()
+        .args(["ratchet", "--tighten"])
+        .arg(&root)
+        .assert()
+        .success();
+
+    // `--tighten` lowers what the baseline holds; a fresh recording would hold 3.
+    let tightened: serde_json::Value = serde_json::from_str(&baseline_of(&root)).unwrap();
+    assert_eq!(
+        tightened["files"]["src/a.test.ts"]["weak-assertion"], 2,
+        "the risen count keeps its recorded value: {tightened}"
     );
 }
 
