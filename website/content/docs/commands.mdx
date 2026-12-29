@@ -28,6 +28,7 @@ Most commands take the project root as their last argument; `impact` and `flake 
 | --- | --- |
 | `--format <format>` | `human` (default), `json`, `sarif`, `agent`, `markdown` or `github-annotations`. |
 | `--agent` | Short for `--format agent`: tab-separated rows, no decoration. |
+| `--findings-only` | With `--format json` only: print `schema_version`, `findings`, `diagnostics` and `gates`, without the tables of modules and test cases. |
 | `--all` | Show every rule's findings, each section labelled with its tier. With `--rule`, also lift the display caps. |
 | `--rule <rule>` | Run one rule. |
 | `--config <file>` | Read another config file. |

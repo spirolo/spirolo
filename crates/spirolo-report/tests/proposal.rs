@@ -38,7 +38,12 @@ fn finding(rule: &'static str, proposal: Option<Proposal>) -> Finding {
 }
 
 fn check_json(findings: &[Finding]) -> serde_json::Value {
-    serde_json::from_str(&spirolo_report::to_check_json(&Model::default(), findings)).unwrap()
+    serde_json::from_str(&spirolo_report::to_check_json(
+        &Model::default(),
+        findings,
+        false,
+    ))
+    .unwrap()
 }
 
 /// The `proposal` value of the first finding in the JSON document.
