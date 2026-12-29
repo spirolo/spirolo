@@ -241,10 +241,10 @@ fn directories_are_counted_in_the_plural_and_never_as_files() {
 
 #[test]
 fn the_rest_is_called_files_only_when_it_holds_no_directory() {
-    let file = "manifest_invalid";
+    let (file, deep) = ("manifest_invalid", "nesting_too_deep");
     let rest = |unread: &[(&str, &str)]| counts(&without_rows(unread)).1;
     assert_eq!(
-        rest(&[(file, "a"), (file, "b"), (file, "c"), (file, "d")]).as_deref(),
+        rest(&[(file, "a"), (deep, "b"), (file, "c"), (file, "d")]).as_deref(),
         Some("and 1 more file (spirolo list shows them)")
     );
     // The directory is among the three named, so the rest is files.
