@@ -324,7 +324,7 @@ fn reach(module: &Module, referenced: Option<&BTreeSet<&str>>) -> Option<Reach> 
     }
     let touched = named.intersection(referenced).count();
     #[allow(clippy::cast_precision_loss)]
-    (touched < named.len()).then(|| Reach::Share(touched as f64 / named.len() as f64))
+    (touched < named.len()).then_some(Reach::Share(touched as f64 / named.len() as f64))
 }
 
 /// How little of a module its tests touch: 1.0 when no test file reaches it,
