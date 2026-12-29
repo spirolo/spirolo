@@ -399,7 +399,8 @@ fn findings_only_json_against_a_baseline_holds_what_rose_and_still_fails_the_bui
 
 #[test]
 fn findings_only_without_the_json_format_is_an_error_that_names_it() {
-    let root = weak_and_strong("findings-only-format");
+    // No project is there, so the message also shows that the options are checked first.
+    let root = weak_and_strong("findings-only-format").join("missing");
 
     for format in [
         &[][..],
