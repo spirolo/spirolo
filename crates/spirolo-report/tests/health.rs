@@ -68,7 +68,7 @@ fn no_flagged_subjects_means_zero_penalties_in_every_family() {
     let answer = health(&[], &Model::default(), table());
     assert_eq!(
         (answer.score, answer.grade, answer.formula_version),
-        (100.0, 'A', 1)
+        (Some(100.0), Some('A'), 1)
     );
     assert_eq!(
         answer
@@ -121,7 +121,7 @@ fn an_advisory_rule_deducts_its_full_flagged_share() {
         .find(|rule| rule.rule == "weak-assertion")
         .unwrap();
     assert_eq!((rule.weight, rule.flagged, rule.subjects), (1.0, 1, 20));
-    close(answer.score, 87.5);
+    close(answer.score.unwrap(), 87.5);
 }
 
 #[test]
@@ -237,11 +237,11 @@ fn grades_use_the_unrounded_score_at_every_boundary() {
         }));
         let answer = health(&findings, &model, &proven_table());
         assert!(
-            (answer.score - score).abs() < 1e-8,
+            (answer.score.unwrap() - score).abs() < 1e-8,
             "{} != {score}",
-            answer.score
+            answer.score.unwrap()
         );
-        assert_eq!(answer.grade, grade, "{score}");
+        assert_eq!(answer.grade, Some(grade), "{score}");
     }
 }
 
@@ -393,7 +393,7 @@ fn undecided_and_listed_rows_flag_nothing_in_any_subject_population() {
         }
     }
     let answer = health(&findings, &model(), table());
-    close(answer.score, 100.0);
+    close(answer.score.unwrap(), 100.0);
     // Nothing decided is still unproven evidence: the clean score stays provisional (ADR 0003).
     assert!(answer.provisional);
     assert!(answer
@@ -462,7 +462,7 @@ fn a_rule_with_no_subjects_contributes_zero_even_with_a_finding() {
         &model,
         table(),
     );
-    close(answer.score, 100.0);
+    close(answer.score.unwrap(), 100.0);
     // No rule has a subject, so none contributes and nothing makes the score provisional.
     assert!(!answer.provisional);
     assert!(answer.parts.iter().all(|part| part.ratio == 0.0));
