@@ -12,6 +12,10 @@ cause: a `tsconfig.json` that could not be loaded, when no file is at the path, 
 `package.json` above an imported file that is not valid JSON does not stop its import
 from resolving.
 
+A test file no runner collects as far as Spirolo can tell is undecided, not a finding, when
+a `package.json` above it could not be read and no runner configuration or declared runner
+sits nearer the file: that manifest may name what runs it. The row names the manifest.
+
 ## What to do
 
 Use your runner's own test listing with the same arguments and configuration as CI.

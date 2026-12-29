@@ -94,10 +94,14 @@ pub(crate) fn apply(
     selected: &[crate::commands::Selection],
 ) -> Scopes {
     let mut diagnostics = Vec::new();
+    let unread_manifests = unread_manifests(model, package_dirs);
+    let every_package = package_dirs.union(&unread_manifests).cloned().collect();
     let mut scopes = Scopes::build(
         &model.gates,
         Workspace::read(&model.root, package_dirs),
+        Workspace::read(&model.root, &every_package),
         manifests,
+        unread_manifests,
         selected,
         &mut diagnostics,
     );
@@ -115,6 +119,19 @@ pub(crate) fn apply(
             exclude.push("**/node_modules/**");
             matcher(&check.dir, &include, &exclude, &[]).0
         })
+        .collect();
+    scopes.imports_runner = model
+        .modules
+        .iter()
+        .filter(|module| {
+            module.imports.iter().any(|import| {
+                matches!(
+                    import.specifier.as_str(),
+                    "vitest" | "vite-plus/test" | "@jest/globals" | "@playwright/test"
+                )
+            })
+        })
+        .map(|module| module.path.clone())
         .collect();
     // Explicit runner imports label their own vocabulary. Injected globals take
     // their label from the governing config, once the whole project's gates exist.
@@ -327,6 +344,20 @@ fn imported_by_collected(model: &Model) -> HashSet<String> {
     reached.into_iter().map(str::to_owned).collect()
 }
 
+/// The directories whose `package.json` the walk found and could not read. `package_dirs` are
+/// those of the ones it read.
+fn unread_manifests(model: &Model, package_dirs: &HashSet<String>) -> HashSet<String> {
+    model
+        .diagnostics
+        .iter()
+        .filter_map(|diagnostic| diagnostic.file.as_deref())
+        .filter(|file| file.rsplit('/').next() == Some("package.json"))
+        .map(config_dir)
+        .filter(|dir| !package_dirs.contains(*dir))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The per-framework config scopes of one project, compiled once.
 pub(crate) struct Scopes {
     /// Vitest and Jest configs, one entry each, plus the defaults for a file with none.
@@ -341,6 +372,12 @@ pub(crate) struct Scopes {
     playwright: Family,
     /// The workspace boundary, when the project declares one.
     workspace: Option<Workspace>,
+    /// The same boundary with the members whose `package.json` could not be read.
+    named_workspace: Option<Workspace>,
+    /// The directories whose `package.json` could not be read.
+    unread_manifests: HashSet<String>,
+    /// The files that import a runner by name, which says what runs them without a manifest.
+    imports_runner: HashSet<String>,
     /// Configs outside every workspace member that their own package runs from a script.
     outside: Vec<Entry>,
     /// The type checks package scripts run, which collect type tests.
@@ -421,7 +458,9 @@ impl Scopes {
     fn build(
         gates: &[Gate],
         workspace: Option<Workspace>,
+        named_workspace: Option<Workspace>,
         manifests: &[Manifest],
+        unread_manifests: HashSet<String>,
         selected: &[crate::commands::Selection],
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Self {
@@ -445,9 +484,10 @@ impl Scopes {
             // A config outside every workspace member is never run by the workspace's
             // runner; a root config is, over the whole tree. One whose own package runs
             // the runner from a script is run there, on its own: it is kept aside, to
-            // speak only for the files it collects.
+            // speak only for the files it collects. A member whose manifest cannot be read
+            // is still one here: its config says what its runner collects.
             let standalone = !dir.is_empty()
-                && workspace
+                && named_workspace
                     .as_ref()
                     .is_some_and(|workspace| !workspace.contains(dir));
             if standalone && !runs_runner(manifests, dir, gate.tool) {
@@ -558,6 +598,9 @@ impl Scopes {
                 default_exclude: strings(&["**/node_modules/**"]),
             },
             workspace,
+            named_workspace,
+            unread_manifests,
+            imports_runner: HashSet::new(),
             outside,
             typecheck: Vec::new(),
             cypress: Vec::new(),
@@ -590,6 +633,7 @@ impl Scopes {
         };
         let nearest = family.nearest(file);
         let outside_workspace = self.outside_reach(file, nearest);
+        let unread_manifest = self.undecided_by(file, nearest);
         nearest.map_or_else(
             || Uncollected {
                 file: file.to_owned(),
@@ -606,6 +650,7 @@ impl Scopes {
                     family.default_exclude.clone()
                 },
                 outside_workspace,
+                unread_manifest: unread_manifest.clone(),
             },
             |entry| Uncollected {
                 file: file.to_owned(),
@@ -614,8 +659,29 @@ impl Scopes {
                 include: entry.include.clone(),
                 exclude: entry.exclude.clone(),
                 outside_workspace,
+                unread_manifest: unread_manifest.clone(),
             },
         )
+    }
+
+    /// The nearest `package.json` above `file` that could not be read, unless a config or a
+    /// manifest that declares a runner sits deeper and speaks for the file in its place.
+    fn undecided_by(&self, file: &str, nearest: Option<&Entry>) -> Option<String> {
+        let unread = self
+            .unread_manifests
+            .iter()
+            .filter(|dir| contains(dir, file))
+            .max_by_key(|dir| dir.len())?;
+        let config = nearest.map(|entry| entry.dir.as_str());
+        let hints = self.runner_hints.iter().map(|(dir, _)| dir.as_str());
+        let spoken_for = config
+            .into_iter()
+            .chain(hints)
+            .any(|dir| dir.len() > unread.len() && contains(dir, file));
+        if spoken_for {
+            return None;
+        }
+        crate::paths::join_relative(unread, "package.json")
     }
 
     /// Whether the runner of `framework` would collect `file`.
@@ -696,9 +762,15 @@ impl Scopes {
             })
     }
 
-    /// Outside every workspace member only a root config can reach the file.
+    /// Outside every workspace member only a root config can reach the file. A file that
+    /// imports its runner is not outside for a member's `package.json` that cannot be read.
     fn outside_reach(&self, file: &str, nearest: Option<&Entry>) -> bool {
-        self.workspace
+        let workspace = if self.imports_runner.contains(file) {
+            &self.named_workspace
+        } else {
+            &self.workspace
+        };
+        workspace
             .as_ref()
             .is_some_and(|workspace| !workspace.contains(file))
             && nearest.is_none_or(|entry| !entry.dir.is_empty() && !entry.matcher.is_match(file))

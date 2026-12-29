@@ -93,6 +93,15 @@ markdown report say so:
 Health not graded: no test found in the files that were read
 ```
 
+A test file that imports its runner (`vitest`, `vite-plus/test`, `@jest/globals`,
+`@playwright/test`) is recognised in a workspace package whose `package.json` could not be
+read. When a test file was read, no test counts, and only a `package.json` that could not be
+read could say whether that file runs, the reason is that manifest:
+
+```
+Health not graded: the package.json above a test file could not be read, so whether that test runs is not known
+```
+
 The score itself is computed from the findings in the files that were read, and so are the rule
 sections, so they can move either way: the findings of an unread file are gone, and the files it
 tested can look untested. An unread test file still counts among the test files the score divides
