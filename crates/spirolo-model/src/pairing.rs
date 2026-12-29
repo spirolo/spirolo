@@ -6,7 +6,8 @@
 //!
 //! 1. **import** — the test imports exactly one non-test module in its own package; when
 //!    it imports several, the one whose name matches the test's own wins and the pairing
-//!    is marked ambiguous so a later rule can weigh it accordingly;
+//!    is marked ambiguous so a later rule can weigh it accordingly. When another import of
+//!    the test was left `unknown`, a single module needs the test's name too;
 //! 2. **sibling** — `x.test.ts` sits next to `x.ts` (`.spec`, `.msw.test` and other
 //!    flavour tags are stripped the same way);
 //! 3. **tests-dir** — `__tests__/x.test.ts` sits one directory above `x.ts`.
@@ -81,7 +82,9 @@ type Paired = (String, PairingReason, bool);
 /// Candidates are the in-project, non-test modules the test imports from its own package,
 /// deduplicated. One candidate pairs outright; several pair only if exactly one carries
 /// the test's own base name, and that pairing is marked ambiguous. Zero candidates, or an
-/// unbreakable tie, fall through to the naming strategies.
+/// unbreakable tie, fall through to the naming strategies. So does one candidate under
+/// another name when an import was left `unknown`: that import may be the module under test,
+/// and the candidate a helper.
 fn pair_by_import(
     test: &crate::Module,
     source_paths: &HashSet<&str>,
@@ -101,14 +104,18 @@ fn pair_by_import(
         }
     }
 
+    let bases = source_bases(basename(&test.path));
+    let is_named = |target: &str| bases.iter().any(|base| stem(basename(target)) == base);
+    let has_unknown = test
+        .imports
+        .iter()
+        .any(|import| import.reason.as_deref() == Some("unknown"));
     match candidates.as_slice() {
         [] => None,
+        [only] if has_unknown && !is_named(only) => None,
         [only] => Some(((*only).to_owned(), PairingReason::DirectImport, false)),
         many => {
-            let bases = source_bases(basename(&test.path));
-            let mut named = many
-                .iter()
-                .filter(|target| bases.iter().any(|base| stem(basename(target)) == base));
+            let mut named = many.iter().filter(|target| is_named(target));
             let first = named.next()?;
             // Only a single name match breaks the tie; two would be ambiguous again.
             if named.next().is_some() {

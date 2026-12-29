@@ -232,6 +232,9 @@ fn an_import_only_the_missing_base_could_explain_stays_unknown() {
             (
                 "src/Banner.test.tsx",
                 "import { readFileSync } from 'fs';\n\
+                 import { jest } from '@jest/globals';\n\
+                 import { mock } from 'bun:test';\n\
+                 import { getCollection } from 'astro:content';\n\
                  import type { Node } from 'estree';\n\
                  import { it, expect } from 'vitest';\n\
                  import { render } from '@testing-library/react/pure';\n\
@@ -254,6 +257,46 @@ fn an_import_only_the_missing_base_could_explain_stays_unknown() {
     );
     assert_eq!(reason("estree"), (None, Some("unknown_package")));
     assert_eq!(reason("fs"), (None, Some("builtin")));
+    // A runner, a runtime or a bundler supplies these: no `paths` entry does.
+    for specifier in ["@jest/globals", "bun:test", "astro:content"] {
+        assert_eq!(
+            reason(specifier),
+            (None, Some("unknown_package")),
+            "{specifier}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_root_dirs_of_a_symlinked_tsconfig_start_from_the_real_file() {
+    let root = project(
+        "symlinked",
+        &[
+            PACKAGE,
+            (
+                "config/web/tsconfig.json",
+                r#"{ "extends": "@acme/tsconfig/react.json",
+                     "compilerOptions": { "rootDirs": ["../../web/src", "../../web/generated"] } }"#,
+            ),
+            ("web/generated/rows.ts", "export const rows = [];\n"),
+            (
+                "web/src/rows.test.ts",
+                "import { it, expect } from 'vitest';\n\
+                 import { rows } from './rows';\n\
+                 it('is empty', () => { expect(rows).toEqual([]); });\n",
+            ),
+        ],
+    );
+    std::os::unix::fs::symlink(
+        "../config/web/tsconfig.json",
+        root.join("web/tsconfig.json"),
+    )
+    .unwrap();
+    assert_eq!(
+        import(&check(&root), "web/src/rows.test.ts", "./rows"),
+        (Some("web/generated/rows.ts"), None)
+    );
 }
 
 const HIDDEN_BASE: (&str, &str) = (

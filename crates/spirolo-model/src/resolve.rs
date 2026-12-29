@@ -289,8 +289,12 @@ impl WorkspaceResolver {
 
     /// Whether `specifier` names an outside package, or the types of one, that a manifest at
     /// or above `file` declares: what it lacks is the install, not a path alias. A workspace
-    /// package is not one, since a `paths` entry often points at its source.
+    /// package is not one, since a `paths` entry often points at its source. A module that a
+    /// runner, a runtime or a bundler supplies itself needs no declaration.
     fn declares(&self, file: &Path, specifier: &str) -> bool {
+        if is_supplied(specifier) {
+            return true;
+        }
         if self.workspace_dir(specifier).is_some() {
             return false;
         }
@@ -346,7 +350,9 @@ impl WithoutMissingBases {
     /// `source`, the tsconfig at `path`, without the bases it is missing, or `None` when it
     /// misses none or is no tsconfig. Only the fields resolution reads are kept.
     fn without_missing(&self, path: &Path, source: &str) -> Option<String> {
-        let config = TsConfig::parse(true, path, path, source.to_owned()).ok()?;
+        // `rootDirs` start from the real directory of a symlinked config.
+        let real = FileSystem::canonicalize(&self.disk, path).ok()?;
+        let config = TsConfig::parse(true, path, &real, source.to_owned()).ok()?;
         let bases = match config.extends? {
             ExtendsField::Single(base) => vec![base],
             ExtendsField::Multiple(bases) => bases,
@@ -696,6 +702,15 @@ fn is_relative(specifier: &str) -> bool {
         || specifier.starts_with("../")
         || specifier == "."
         || specifier == ".."
+}
+
+/// Whether `specifier` names a module no manifest declares under that name and no path alias
+/// stands for: Jest's own API, or a module behind a scheme (`bun:test`, `astro:content`).
+fn is_supplied(specifier: &str) -> bool {
+    specifier == "@jest/globals"
+        || specifier.split_once(':').is_some_and(|(scheme, _)| {
+            !scheme.is_empty() && scheme.bytes().all(|byte| byte.is_ascii_alphabetic())
+        })
 }
 
 /// Resolver options tuned for a TypeScript/JavaScript test suite: every dialect
