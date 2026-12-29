@@ -4,16 +4,18 @@
 //! Under a `tsconfig` it cannot load (one `tsconfig_unloadable` diagnostic per config), the
 //! model resolves what does not depend on the part it could not read, and leaves the other
 //! imports `unknown`. The usual cause is a checkout before its install: `"extends":
-//! "astro/tsconfigs/strict"` names a package `node_modules` does not have yet. A rule that reads imports then sees a graph with holes in it and reports the
-//! holes: the dogfood run on a repo before `npm ci` (PR #505) printed 49 orphan-test rows
-//! and a dozen untested-hotspot rows that were gone after the install.
+//! "astro/tsconfigs/strict"` names a package `node_modules` does not have yet. A rule that
+//! reads imports then sees a graph with holes in it and reports the holes: the dogfood run on
+//! a repo before `npm ci` (PR #505) printed 49 orphan-test rows and a dozen untested-hotspot
+//! rows that were gone after the install.
 //!
 //! The run gets one `module_resolution_failed` diagnostic, which JSON carries, and every
 //! row of a rule in [`DEPENDENT`] whose file lies under a config that failed, and whose
-//! verdict depends on an import left unknown, is marked: an `unreliable` evidence entry and a suffix on its message, so the flag reaches the formats
-//! that carry no diagnostics (SARIF, Markdown, annotations, the agent view). A root config
-//! that fails can mark rows in the whole project; one stale package's config (an `archive/` app
-//! extending a removed preset) marks only the rows under it.
+//! verdict depends on an import left unknown, is marked: an `unreliable` evidence entry and a
+//! suffix on its message, so the flag reaches the formats that carry no diagnostics (SARIF,
+//! Markdown, annotations, the agent view). A root config that fails can mark rows in the whole
+//! project; one stale package's config (an `archive/` app extending a removed preset) marks
+//! only the rows under it.
 //!
 //! How loudly the human report says so follows how much of the project is affected. The
 //! diagnostic is a `warning`, printed under the health line, when the root config failed or
@@ -25,16 +27,18 @@
 //! what they would be, so a CI job without an install neither passes silently nor sees
 //! rows vanish and come back.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
-use spirolo_model::{Diagnostic, Model, Severity};
+use spirolo_model::{Diagnostic, Import, Model, Severity};
 use spirolo_rules::{Evidence, Finding, Outcome};
 
 /// The rules a hole in the import graph turns into rows that should not be there, and the
 /// imports a row of each depends on:
 /// - `orphan-test`: a source-gone row is a relative import that did not resolve; one left
-///   unknown is a `could not decide` that names it;
+///   unknown is a `could not decide` that names it. A never-collected row names no import: the
+///   file would run after all if a collected test imported it, and any hole in what those
+///   import may lead to it;
 /// - `untested-hotspot`: weakness is whether a test reaches the module through imports, so
 ///   an unreached module scores 1.0, and any hole in what the tests import may lead to it;
 /// - `unused-mock`: a mock whose test's import closure has an unresolved import is a
@@ -47,9 +51,9 @@ use spirolo_rules::{Evidence, Finding, Outcome};
 /// a relative import that way (a bare worktree gives `flake-candidate` the findings an
 /// installed one does), and `data-layer-mock` also matches a mock by its specifier.
 const DEPENDENT: [(&str, Reads); 4] = [
-    ("orphan-test", Reads::Named("specifier")),
+    ("orphan-test", Reads::NamedOrCollected),
     ("untested-hotspot", Reads::TestImports),
-    ("unused-mock", Reads::Named("unresolved")),
+    ("unused-mock", Reads::Unresolved),
     ("absence-anchor", Reads::OwnImports),
 ];
 
@@ -60,8 +64,11 @@ enum Reads {
     TestImports,
     /// The imports of the row's own file.
     OwnImports,
-    /// The specifiers a row that could not be decided lists under this evidence key.
-    Named(&'static str),
+    /// The import of the row's own file that its `specifier` evidence names; without one, the
+    /// imports of every file a runner collects, and of what they import in turn.
+    NamedOrCollected,
+    /// The specifiers a row that could not be decided lists as `unresolved` evidence.
+    Unresolved,
 }
 
 /// The diagnostic code of a run whose module resolution could not load.
@@ -84,6 +91,8 @@ pub(crate) struct Failure {
     specifiers: BTreeSet<String>,
     /// Whether a test file has one of those imports, itself or in what it imports in turn.
     tests_reach_unknown: bool,
+    /// The same for the files a runner collects, those with no recognised test included.
+    collected_reach_unknown: bool,
     /// Whether the root's dependencies are declared and not installed.
     uninstalled: bool,
 }
@@ -110,6 +119,7 @@ impl Failure {
             unknown: Vec::new(),
             specifiers: BTreeSet::new(),
             tests_reach_unknown: false,
+            collected_reach_unknown: false,
             uninstalled: uninstalled(root),
         };
         let is_unknown = |reason: &Option<String>| reason.as_deref() == Some("unknown");
@@ -133,6 +143,7 @@ impl Failure {
         }
         let importers: Vec<&str> = failure.unknown.iter().map(|(file, _)| &**file).collect();
         failure.tests_reach_unknown = !model.test_distances(&importers).is_empty();
+        failure.collected_reach_unknown = collected_reach(model, &importers);
         Some(failure)
     }
 
@@ -233,14 +244,20 @@ impl Failure {
             && match reads {
                 Reads::TestImports => self.tests_reach_unknown,
                 Reads::OwnImports => self.unknown.iter().any(|(importer, _)| importer == file),
-                Reads::Named(key) => {
-                    finding.outcome == Outcome::CouldNotDecide
-                        && finding
-                            .evidence
+                Reads::NamedOrCollected => {
+                    evidence(finding, "specifier").map_or(self.collected_reach_unknown, |named| {
+                        self.unknown
                             .iter()
-                            .filter(|entry| entry.key == *key)
-                            .flat_map(|entry| entry.value.split(", "))
-                            .any(|named| self.specifiers.contains(named))
+                            .any(|(importer, specifier)| importer == file && specifier == named)
+                    })
+                }
+                Reads::Unresolved => {
+                    finding.outcome == Outcome::CouldNotDecide
+                        && evidence(finding, "unresolved").is_some_and(|listed| {
+                            listed
+                                .split(", ")
+                                .any(|named| self.specifiers.contains(named))
+                        })
                 }
             }
     }
@@ -254,6 +271,41 @@ impl Failure {
                     .is_some_and(|rest| rest.starts_with('/'))
         })
     }
+}
+
+/// The value of the evidence `finding` gives under `key`.
+fn evidence<'f>(finding: &'f Finding, key: &str) -> Option<&'f str> {
+    finding
+        .evidence
+        .iter()
+        .find(|entry| entry.key == key)
+        .map(|entry| entry.value.as_str())
+}
+
+/// Whether a file a runner collects is one of `modules`, or imports one directly or through
+/// others.
+fn collected_reach(model: &Model, modules: &[&str]) -> bool {
+    let imports: HashMap<&str, &[Import]> = model
+        .modules
+        .iter()
+        .map(|module| (module.path.as_str(), module.imports.as_slice()))
+        .collect();
+    let modules: HashSet<&str> = modules.iter().copied().collect();
+    let mut stack: Vec<&str> = model.test_files.iter().map(|test| &*test.file).collect();
+    let mut seen: HashSet<&str> = stack.iter().copied().collect();
+    while let Some(file) = stack.pop() {
+        if modules.contains(file) {
+            return true;
+        }
+        for import in imports.get(file).copied().unwrap_or_default() {
+            if let Some(target) = import.resolved.as_deref() {
+                if seen.insert(target) {
+                    stack.push(target);
+                }
+            }
+        }
+    }
+    false
 }
 
 /// The failed directories `scopes` for the message: the first few, then a count of the
@@ -322,6 +374,7 @@ mod tests {
             unknown: Vec::new(),
             specifiers: BTreeSet::new(),
             tests_reach_unknown: true,
+            collected_reach_unknown: true,
             uninstalled: false,
         }
     }

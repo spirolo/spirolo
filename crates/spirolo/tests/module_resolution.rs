@@ -540,40 +540,87 @@ fn an_absence_anchor_row_is_unreliable_only_when_its_own_file_has_an_unknown_imp
     );
 }
 
+/// A Vitest test under `import`.
+fn adds(import: &str) -> String {
+    format!(
+        "import {{ it, expect }} from 'vitest';\n{import}\nit('adds', () => {{ expect(1).toBe(1); }});\n"
+    )
+}
+
+/// A Vitest config that collects the tests under `src/` alone.
+const SRC_TESTS: (&str, &str) = (
+    "vitest.config.ts",
+    "import { defineConfig } from 'vitest/config';\n\
+     export default defineConfig({ test: { include: ['src/**/*.test.ts'] } });\n",
+);
+
 #[test]
 fn an_orphan_test_row_is_unreliable_only_when_its_import_stayed_unknown() {
-    let test = |import: &str| {
-        format!(
-            "import {{ it, expect }} from 'vitest';\n{import}\nit('adds', () => {{ expect(1).toBe(1); }});\n"
-        )
-    };
     let root = project(
         "marks-orphan",
         &[
             PACKAGE,
             HIDDEN_BASE,
-            (
-                "vitest.config.ts",
-                "import { defineConfig } from 'vitest/config';\n\
-                 export default defineConfig({ test: { include: ['src/**/*.test.ts'] } });\n",
-            ),
+            SRC_TESTS,
             // Not a project import for sure, so no row at all.
-            ("src/alias.test.ts", &test("import { a } from '@/a';")),
-            ("src/gone.test.ts", &test("import { b } from './b';")),
+            ("src/alias.test.ts", &adds("import { a } from '@/a';")),
+            ("src/gone.test.ts", &adds("import { b } from './b';")),
             // Its own config loads, so its import is missing, not unknown.
             ("src/own/tsconfig.json", "{}"),
-            ("src/own/gone.test.ts", &test("import { b } from './b';")),
-            ("other/never.test.ts", &test("import { a } from '@/a';")),
+            ("src/own/gone.test.ts", &adds("import { b } from './b';")),
+            // Only the build is missing here, though another file leaves the same specifier
+            // unknown.
+            ("src/kit/tsconfig.json", "{}"),
+            (
+                "src/kit/package.json",
+                r#"{ "name": "@shop/kit", "main": "./dist/index.js" }"#,
+            ),
+            (
+                "src/kit/test/built.test.ts",
+                &adds("import { kit } from '../dist/index';"),
+            ),
+            (
+                "src/deep/same.test.ts",
+                &adds("import { kit } from '../dist/index';"),
+            ),
         ],
     );
     assert_eq!(
         rows(&check(&root), "orphan-test"),
         [
-            row("other/never.test.ts", "finding", false),
+            row("src/deep/same.test.ts", "could_not_decide", true),
             row("src/gone.test.ts", "could_not_decide", true),
+            row("src/kit/test/built.test.ts", "could_not_decide", false),
             row("src/own/gone.test.ts", "finding", false),
         ]
     );
+}
+
+#[test]
+fn a_never_collected_row_is_unreliable_only_when_a_collected_test_may_import_the_file() {
+    // `contract.spec.ts` runs when a collected test imports it. That test holds no case of its
+    // own, and the runner loads it all the same.
+    for (name, import, marked) in [
+        ("hole", "import { contract } from '@/contract.spec';", true),
+        ("followed", "import { contract } from './contract';", false),
+    ] {
+        let root = project(
+            &format!("marks-never-{name}"),
+            &[
+                PACKAGE,
+                HIDDEN_BASE,
+                SRC_TESTS,
+                ("src/a.test.ts", &format!("{import}\ncontract('a');\n")),
+                ("src/contract.ts", "export const contract = () => {};\n"),
+                ("src/contract.spec.ts", &adds("")),
+            ],
+        );
+        assert_eq!(
+            rows(&check(&root), "orphan-test"),
+            [row("src/contract.spec.ts", "finding", marked)],
+            "{name}"
+        );
+    }
 }
 
 #[test]

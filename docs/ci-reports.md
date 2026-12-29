@@ -114,7 +114,8 @@ without that base:
 - the config's own `baseUrl` and `paths`, and those of any base that is there, still apply;
 - an import that still resolves to nothing, such as `@/Banner` when the base holds the alias,
   is left `unknown`. A package that a `package.json` above the file declares is not: it stays
-  `unknown_package`, as in any checkout before its install.
+  `unknown_package`, as in any checkout before its install. So does a module that a runner, a
+  runtime or a bundler supplies (`@jest/globals`, `bun:test`, `astro:content`).
 
 A `tsconfig.json` that cannot be parsed is not read at all, so only the first point applies.
 The rules that read imports would report the holes as findings, so every `check` format says so:
@@ -129,12 +130,14 @@ The rules that read imports would report the holes as findings, so every `check`
   `warning` in the first case, `info` in the second;
 - a row of orphan-test, untested-hotspot, unused-mock or absence-anchor under a config that
   failed (the whole project when it is the root `tsconfig.json`) gets, when its verdict
-  depends on an import left `unknown`, an `unreliable` evidence entry and ends its message with `(unreliable: module resolution failed)`, which
-  SARIF, Markdown, annotations and the agent view all show. These are the rules a hole in
-  the import graph turns into rows; the others that read imports only miss rows, or resolve
-  a relative import by its path. An orphan-test or unused-mock row depends on the imports it
-  names, an absence-anchor row on those of its own file, and an untested-hotspot row on those
-  of every test file and of what they import.
+  depends on an import left `unknown`, an `unreliable` evidence entry and ends its message
+  with `(unreliable: module resolution failed)`, which SARIF, Markdown, annotations and the
+  agent view all show. These are the rules a hole in the import graph turns into rows; the
+  others that read imports only miss rows, or resolve a relative import by its path. An
+  orphan-test or unused-mock row depends on the imports it names, an absence-anchor row on
+  those of its own file, and an untested-hotspot row on those of every test file and of what
+  they import. So does an orphan-test row for a file no runner collects, which names no
+  import: a collected test that imports the file would run it.
 
 These findings keep their severity and id. Marking them unreliable does not exempt
 them from gating: a new, decided finding at `warn` or `error` outside the baseline
