@@ -1,6 +1,6 @@
 A small synthetic Astro project that reproduces a run checked before `npm ci`: its
-`tsconfig.json` extends `astro/tsconfigs/strict`, which is not installed, so every import
-under it is left unknown.
+`tsconfig.json` extends `astro/tsconfigs/strict`, which is not installed, so
+Spirolo reads it without that base.
 
 `project/` holds a `package.json` with the two dependencies the run reads (`astro`,
 `vitest`), a `tsconfig.json`, a `vitest.config.ts`, one module (`src/lib/glossary.ts`) and
@@ -10,6 +10,6 @@ are written for this fixture. `installed/astro/` holds what the install puts und
 `tsconfigs/strict.json` verbatim from astro 6.3.8 (MIT), and its `package.json` cut to the
 `tsconfigs` exports.
 
-Without `installed/` copied to `node_modules/`, `check --all` reports one orphan-test row for
-`../../src/lib/glossary` and one untested-hotspot row for `src/lib/glossary.ts`, both marked
-unreliable; with it, neither.
+The test's relative import resolves with or without `installed/` copied to `node_modules/`, so
+`check --all` reports the same findings either way. A test that needs a hole rewrites that
+import to an alias the missing base would have to map.

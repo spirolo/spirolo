@@ -14,9 +14,13 @@
 //! - a *relative* specifier the resolver looked for and did not find → left unresolved as
 //!   `missing` with an `unresolved_import` diagnostic, because a broken relative import is
 //!   a real fault;
-//! - a *relative* specifier the resolver failed on for any other reason (a `tsconfig` whose
-//!   `extends` names an uninstalled preset fails every import in its package) → left
-//!   unresolved as `unknown`, because the failure says nothing about the file;
+//! - a specifier with no file behind it under a `tsconfig` that cannot be loaded, typically
+//!   because its `extends` names an uninstalled preset → left unresolved as `unknown`, because
+//!   the part that was not read may hold the alias or the `rootDirs` entry that explains it.
+//!   The config's own options and the bases that are there still apply, a relative specifier
+//!   resolves by its path, and a package the manifests declare is no unknown;
+//! - a *relative* specifier the resolver failed on for any other reason (an unreadable file)
+//!   → left unresolved as `unknown`, because the failure says nothing about the file;
 //! - a *relative* specifier that resolves once a React Native platform suffix (`.ios`,
 //!   `.android`, `.native`, `.web`) is put before the extension → that file;
 //! - a *relative* specifier that lands in a directory its package builds into (`lib/`,
@@ -39,12 +43,14 @@
 //! so a rule can compare the factory against the real module; a relative target that
 //! resolves to nothing is an `unresolved_mock` diagnostic, like a broken import.
 
-use std::path::Path;
-
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use oxc_resolver::{
-    Alias, AliasValue, Resolution, ResolveError, ResolveOptions, Resolver, TsconfigDiscovery,
+    Alias, AliasValue, ExtendsField, FileMetadata, FileSystem, FileSystemOs, Resolution,
+    ResolveError, ResolveOptions, Resolver, ResolverGeneric, TsConfig, TsconfigDiscovery,
 };
 
 use crate::manifest::Manifest;
@@ -74,18 +80,16 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
             if import.reason.is_some() {
                 continue;
             }
-            let result = resolver.resolve_file(&file, &import.specifier);
-            if let Err(error) = &result {
-                if is_tsconfig_failure(error) {
-                    unloadable
-                        .entry(nearest_tsconfig(&root, &module.path))
-                        .or_insert_with(|| error.to_string());
-                }
+            if let Some(error) = resolver.tsconfig_failure(&file) {
+                unloadable
+                    .entry(nearest_tsconfig(&root, &module.path))
+                    .or_insert_with(|| error.to_string());
             }
+            let result = resolver.resolve_file(&file, &import.specifier);
             let (mut path, mut why) = classify(&root, &import.specifier, result);
             // React Native's bundler, and jest-expo's resolver, try a platform suffix before
             // the extension: `../default-extension` loads `default-extension.ios.js`.
-            if why == Some("missing") {
+            if is_relative(&import.specifier) && matches!(why, Some("missing" | "unknown")) {
                 if let Some(platform) = PLATFORMS.iter().find_map(|platform| {
                     let suffixed = format!("{}.{platform}", import.specifier);
                     match classify(&root, &suffixed, resolver.resolve_file(&file, &suffixed)) {
@@ -99,7 +103,8 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
             }
             // Jest loads a bare specifier its `moduleNameMapper` matches from the mapped path
             // (`@scope/(.*)` → `<rootDir>/packages/$1/src`), not from the package's entries.
-            if why == Some("unknown_package") {
+            if !is_relative(&import.specifier) && matches!(why, Some("unknown_package" | "unknown"))
+            {
                 if let Some(mapped) =
                     map_module_name(&mappers, &module.path, &import.specifier, |target| {
                         classify(&root, target, resolver.resolve_file(&file, target))
@@ -158,7 +163,8 @@ pub(crate) fn resolve(model: &mut Model, manifests: &[Manifest]) -> WorkspaceRes
         code: "tsconfig_unloadable".to_owned(),
         severity: Severity::Warning,
         message: format!(
-            "cannot load {config} ({error}); imports under it are left unknown, not missing"
+            "cannot load {config} ({error}); an import under it that does not resolve is left \
+             unknown, not missing"
         ),
         file: Some(config),
         span: None,
@@ -180,9 +186,14 @@ pub(crate) struct WorkspaceResolver {
     aliased: Resolver,
     /// The same options and cache without the aliases, for the self-reference retry.
     unaliased: Resolver,
+    /// The same options over tsconfigs read without the bases they are missing, built when
+    /// the first tsconfig fails to load.
+    baseless: OnceLock<ResolverGeneric<WithoutMissingBases>>,
     /// Every workspace package's name and absolute directory, longest name first so a
     /// nested name wins.
     packages: Vec<(String, PathBuf)>,
+    /// Every package's absolute directory and the dependencies its manifest declares.
+    dependencies: Vec<(PathBuf, BTreeSet<String>)>,
 }
 
 impl WorkspaceResolver {
@@ -202,34 +213,213 @@ impl WorkspaceResolver {
         Self {
             aliased,
             unaliased,
+            baseless: OnceLock::new(),
             packages,
+            dependencies: manifests
+                .iter()
+                .map(|manifest| (root.join(&manifest.dir), manifest.dependencies.clone()))
+                .collect(),
         }
     }
 
-    /// Resolve `specifier` as an import written in `file` would resolve.
+    /// The resolver that reads a tsconfig without the bases it is missing.
+    fn baseless(&self) -> &ResolverGeneric<WithoutMissingBases> {
+        self.baseless.get_or_init(|| {
+            let options = self.aliased.options().clone();
+            let files = WithoutMissingBases::new(options.yarn_pnp);
+            ResolverGeneric::new_with_file_system(files, options)
+        })
+    }
+
+    /// Why the tsconfig that applies to `file` cannot be loaded, when it cannot.
+    fn tsconfig_failure(&self, file: &Path) -> Option<ResolveError> {
+        let error = self.aliased.find_tsconfig(file).err()?;
+        is_tsconfig_failure(&error).then_some(error)
+    }
+
+    /// Resolve `specifier` as an import written in `file` would resolve. Under a tsconfig
+    /// that cannot be loaded, the options it states apart from its missing bases apply; when
+    /// it cannot be read even so, a specifier that resolves without a tsconfig still does.
+    /// Any other fails with the tsconfig's own error, unless the manifests say what it is.
     pub(crate) fn resolve_file(
         &self,
         file: &Path,
         specifier: &str,
     ) -> Result<Resolution, ResolveError> {
-        let error = match self.aliased.resolve_file(file, specifier) {
+        let mut error = match self.aliased.resolve_file(file, specifier) {
             Ok(resolution) => return Ok(resolution),
             Err(error) => error,
         };
-        let Some((_, dir)) = self.packages.iter().find(|(name, _)| {
-            specifier == name
-                || specifier
-                    .strip_prefix(name.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
-        }) else {
+        if is_tsconfig_failure(&error) {
+            let dir = file.parent().unwrap_or(file);
+            let found = match self.baseless().resolve_file(file, specifier) {
+                Err(error) if is_tsconfig_failure(&error) => self.aliased.resolve(dir, specifier),
+                found => found,
+            };
+            match found {
+                Ok(resolution) => return Ok(resolution),
+                Err(builtin @ ResolveError::Builtin { .. }) => return Err(builtin),
+                Err(not_found)
+                    if !is_relative(specifier)
+                        && (self.declares(file, specifier) || self.states_aliases(file)) =>
+                {
+                    error = not_found;
+                }
+                Err(_) => {}
+            }
+        }
+        let Some(dir) = self.workspace_dir(specifier) else {
             return Err(error);
         };
         self.unaliased.resolve(dir, specifier).map_err(|_| error)
     }
 
+    /// The directory of the workspace package `specifier` names, itself or a path in it.
+    fn workspace_dir(&self, specifier: &str) -> Option<&PathBuf> {
+        self.packages
+            .iter()
+            .find(|(name, _)| {
+                specifier == name
+                    || specifier
+                        .strip_prefix(name.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+            .map(|(_, dir)| dir)
+    }
+
+    /// Whether `specifier` names an outside package, or the types of one, that a manifest at
+    /// or above `file` declares: what it lacks is the install, not a path alias. A workspace
+    /// package is not one, since a `paths` entry often points at its source.
+    fn declares(&self, file: &Path, specifier: &str) -> bool {
+        if self.workspace_dir(specifier).is_some() {
+            return false;
+        }
+        let segments = if specifier.starts_with('@') { 2 } else { 1 };
+        let package = specifier
+            .split('/')
+            .take(segments)
+            .collect::<Vec<_>>()
+            .join("/");
+        let types = format!(
+            "@types/{}",
+            package.trim_start_matches('@').replace('/', "__")
+        );
+        self.dependencies.iter().any(|(dir, declared)| {
+            file.starts_with(dir) && (declared.contains(&package) || declared.contains(&types))
+        })
+    }
+
+    /// Whether the tsconfig that applies to `file` states both `baseUrl` and `paths` itself.
+    /// They replace a base's, so the base it is missing hides no alias. Options that came from
+    /// a base that is there do not count: a later base may replace them.
+    fn states_aliases(&self, file: &Path) -> bool {
+        let Ok(Some(config)) = self.baseless().find_tsconfig(file) else {
+            return false;
+        };
+        let extends = match &config.extends {
+            None => false,
+            Some(ExtendsField::Single(_)) => true,
+            Some(ExtendsField::Multiple(bases)) => !bases.is_empty(),
+        };
+        !extends
+            && config.compiler_options.base_url.is_some()
+            && config.compiler_options.paths.is_some()
+    }
+
     /// The underlying oxc resolver, warm with every config and package read so far.
     pub(crate) const fn oxc(&self) -> &Resolver {
         &self.aliased
+    }
+}
+
+/// The disk, with each tsconfig read as if it did not extend the bases nothing satisfies: a
+/// package only an install provides, a file a build generates. The bases that are there
+/// still apply, and so does everything the config states itself.
+struct WithoutMissingBases {
+    disk: FileSystemOs,
+    /// Finds an `extends` target the way oxc does: a JSON file, a directory's
+    /// `tsconfig.json`, a package's `exports`.
+    bases: Resolver,
+}
+
+impl WithoutMissingBases {
+    /// `source`, the tsconfig at `path`, without the bases it is missing, or `None` when it
+    /// misses none or is no tsconfig. Only the fields resolution reads are kept.
+    fn without_missing(&self, path: &Path, source: &str) -> Option<String> {
+        let config = TsConfig::parse(true, path, path, source.to_owned()).ok()?;
+        let bases = match config.extends? {
+            ExtendsField::Single(base) => vec![base],
+            ExtendsField::Multiple(bases) => bases,
+        };
+        let dir = path.parent()?;
+        let present: Vec<&String> = bases
+            .iter()
+            .filter(|base| self.bases.resolve(dir, base).is_ok())
+            .collect();
+        if present.len() == bases.len() {
+            return None;
+        }
+        let references: Vec<serde_json::Value> = config
+            .references
+            .iter()
+            .map(|reference| serde_json::json!({ "path": reference.path }))
+            .collect();
+        let options = &config.compiler_options;
+        let kept = serde_json::json!({
+            "extends": present,
+            "files": config.files,
+            "include": config.include,
+            "exclude": config.exclude,
+            "references": references,
+            "compilerOptions": {
+                "allowJs": options.allow_js,
+                "baseUrl": options.base_url,
+                "paths": options.paths,
+                "rootDirs": options.root_dirs,
+            },
+        });
+        Some(kept.to_string())
+    }
+}
+
+impl FileSystem for WithoutMissingBases {
+    fn new(yarn_pnp: bool) -> Self {
+        Self {
+            disk: FileSystemOs::new(yarn_pnp),
+            bases: Resolver::new(ResolveOptions {
+                condition_names: vec!["node".to_owned(), "import".to_owned()],
+                extensions: vec![".json".to_owned()],
+                main_files: vec!["tsconfig".to_owned()],
+                yarn_pnp,
+                ..ResolveOptions::default()
+            }),
+        }
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.disk.read(path)
+    }
+
+    /// The resolver reads a tsconfig, and nothing else, as a string.
+    fn read_to_string(&self, path: &Path) -> io::Result<String> {
+        let source = FileSystem::read_to_string(&self.disk, path)?;
+        Ok(self.without_missing(path, &source).unwrap_or(source))
+    }
+
+    fn metadata(&self, path: &Path) -> io::Result<FileMetadata> {
+        FileSystem::metadata(&self.disk, path)
+    }
+
+    fn symlink_metadata(&self, path: &Path) -> io::Result<FileMetadata> {
+        FileSystem::symlink_metadata(&self.disk, path)
+    }
+
+    fn read_link(&self, path: &Path) -> Result<PathBuf, ResolveError> {
+        FileSystem::read_link(&self.disk, path)
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        FileSystem::canonicalize(&self.disk, path)
     }
 }
 
@@ -296,10 +486,12 @@ fn classify(root: &Path, specifier: &str, result: Result<Resolution, ResolveErro
         // Node's own modules (`node:fs`, `path`): no package supplies them.
         Err(ResolveError::Builtin { .. }) => (None, Some("builtin")),
         Err(error) if is_relative(specifier) && is_not_found(&error) => (None, Some("missing")),
-        // Any other failure on a relative specifier — a tsconfig that cannot be loaded, an
-        // unreadable file — says nothing about whether the module is there: unknown, never
-        // missing.
-        Err(_) if is_relative(specifier) => (None, Some("unknown")),
+        // Any other failure on a relative specifier (an unreadable file), and a tsconfig that
+        // cannot be loaded whatever the specifier (its base may hold the alias), says nothing
+        // about whether the module is there: unknown, never missing.
+        Err(error) if is_relative(specifier) || is_tsconfig_failure(&error) => {
+            (None, Some("unknown"))
+        }
         // A bare specifier that did not resolve is treated as an uninstalled external
         // dependency, not a fault: a reason, no diagnostic.
         Err(_) => (None, Some("unknown_package")),

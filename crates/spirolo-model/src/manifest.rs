@@ -18,6 +18,8 @@ pub(crate) struct Manifest {
     /// Every path the package publishes as an entry, as written relative to `dir`: the
     /// `main`, `module`, `types` and `source` fields and every string in `exports`.
     pub entries: Vec<String>,
+    /// Every package the manifest declares a dependency on, of any kind.
+    pub dependencies: std::collections::BTreeSet<String>,
     /// The runner directly declared in dependencies, when exactly one family is
     /// present. Configs and explicit imports take precedence over this fallback.
     pub runner: Option<GateTool>,
@@ -45,6 +47,16 @@ pub(crate) fn read(path: &str, source: &str) -> Result<Manifest, Diagnostic> {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned),
             entries: entries(&value),
+            dependencies: [
+                "dependencies",
+                "devDependencies",
+                "peerDependencies",
+                "optionalDependencies",
+            ]
+            .iter()
+            .filter_map(|field| value.get(field)?.as_object())
+            .flat_map(|packages| packages.keys().cloned())
+            .collect(),
             runner: runner(&value),
             jest_major: ["devDependencies", "dependencies"]
                 .iter()

@@ -374,6 +374,10 @@ mod tests {
                 .join("tests/fixtures/resolution-astro-site/project"),
             &root,
         );
+        // An alias only the uninstalled base could map: the hole the hotspot row depends on.
+        let test = root.join("tests/content/glossary-index.test.ts");
+        let source = std::fs::read_to_string(&test).unwrap();
+        std::fs::write(&test, source.replace("../../src/", "@/")).unwrap();
         let mut rules: serde_json::Map<String, serde_json::Value> = spirolo_rules::registry()
             .iter()
             .map(|rule| (rule.name().into(), "info".into()))
