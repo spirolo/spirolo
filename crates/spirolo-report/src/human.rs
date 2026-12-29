@@ -308,7 +308,8 @@ pub(crate) struct Unread<'a> {
     /// Why the run has no health grade, or `None` when it has one: files were not read and
     /// the others hold no test. The tests decide, not the test files: a helper under
     /// `__tests__` counts as a test file and holds none, and an unread test no runner config
-    /// claims is not known as a test file.
+    /// claims is not known as a test file. A test file was read all the same when only a
+    /// `package.json` that was not could say whether it runs.
     pub(crate) not_graded: Option<&'static str>,
     /// What the grade covers: `3 of 5 files`, and the directories it leaves out.
     pub(crate) read: String,
@@ -364,6 +365,10 @@ pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
         .test_cases
         .iter()
         .any(|case| case.kind == TestKind::Test);
+    let undecided_test = model
+        .uncollected
+        .iter()
+        .any(|file| file.unread_manifest.is_some());
     let more = named.split_off(named.len().min(UNREAD_SHOWN));
     let kind = match (more.len(), more.iter().any(is_directory)) {
         (1, false) => " file",
@@ -371,7 +376,12 @@ pub(crate) fn unread(model: &Model) -> Option<Unread<'_>> {
         (_, true) => "",
     };
     Some(Unread {
-        not_graded: (!read_a_test).then_some("no test found in the files that were read"),
+        not_graded: (!read_a_test).then_some(if undecided_test {
+            "the package.json above a test file could not be read, so whether that test runs is \
+             not known"
+        } else {
+            "no test found in the files that were read"
+        }),
         read: covers,
         count: format!("{what} could not be read: nothing in {them} was checked"),
         named,
