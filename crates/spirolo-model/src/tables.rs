@@ -1380,13 +1380,13 @@ pub struct Gate {
     /// [`Gate::unread`]: the config itself was read. Empty when there is no such preset.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preset_unread: Vec<String>,
-    /// True when the config writes Jest's `coverageThreshold` key, whatever its value: Jest
-    /// then ignores the preset's. An in-memory fact for [`crate::presets`].
+    /// The file that writes Jest's `coverageThreshold` key, whatever its value: the config, or
+    /// a shared one it imports. Jest then ignores the preset's. An in-memory fact.
     #[serde(skip)]
-    pub sets_coverage_threshold: bool,
-    /// True when the config's own `coverageThreshold` sets no global threshold and replaces
-    /// that of a Jest preset which does: the gap is the config's, not the preset's. An
-    /// in-memory fact.
+    pub coverage_threshold_in: Option<String>,
+    /// True when that key sets no global threshold and replaces that of a Jest preset which
+    /// does: the gap is in [`Gate::coverage_threshold_in`], not in the preset. An in-memory
+    /// fact.
     #[serde(skip)]
     pub drops_preset_thresholds: bool,
     /// True while the object read into this gate is that of a preset Jest's `preset` key
@@ -1477,7 +1477,7 @@ impl Gate {
             snapshot_resolver: false,
             jest_preset: None,
             preset_unread: Vec::new(),
-            sets_coverage_threshold: false,
+            coverage_threshold_in: None,
             drops_preset_thresholds: false,
             read_as_preset: false,
             preset_setup_files: Vec::new(),

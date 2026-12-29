@@ -592,6 +592,48 @@ fn a_config_that_replaces_the_thresholds_of_its_jest_preset_is_judged_on_its_own
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_shared_config_that_replaces_the_thresholds_of_its_jest_preset_is_reported_once() {
+    // The key that drops the preset's thresholds is in `shared/base.js`, which both packages
+    // re-export: one gap, in the file that has it.
+    let reexport = "module.exports = require('../../shared/base');\n";
+    let root = linked_preset(
+        "gt-preset-replaced-in-base",
+        PRESET_WITH_THRESHOLD,
+        &[("a", reexport), ("b", reexport)],
+    );
+    write(
+        &root,
+        "shared/base.js",
+        "module.exports = { preset: '@w/preset', coverageThreshold: {} };\n",
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(kind(&found[0]), "thresholds-absent");
+    assert_eq!(found[0]["file"], "shared/base.js");
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(message.contains("2 inheriting configs"), "{message}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_jest_preset_that_sets_no_threshold_keeps_the_finding_of_a_config_that_sets_none_either() {
+    // `app` drops nothing: the preset has no threshold to lose.
+    let root = linked_preset(
+        "gt-preset-nothing-to-replace",
+        "module.exports = { testEnvironment: 'node' };\n",
+        &[(
+            "app",
+            "module.exports = { preset: '@w/preset', coverageThreshold: {} };\n",
+        )],
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(kind(&found[0]), "thresholds-absent");
+    assert_eq!(found[0]["file"], "packages/preset/jest-preset.js");
+}
+
 #[test]
 fn the_thresholds_of_an_installed_jest_preset_count_for_the_config_that_names_it() {
     let root = jest_project(

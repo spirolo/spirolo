@@ -118,8 +118,8 @@ fn follow_imports(root: &Path, resolver: &Resolver, gate: &mut Gate) {
 ///
 /// Jest puts a preset's `setupFiles` and `setupFilesAfterEnv` before the config's own and
 /// lets every other key the config sets replace the preset's. Only what a rule judges is
-/// taken from the preset — its setup files, its mock-reset flags and its coverage
-/// thresholds — so the gate's collection keys stay the config's own.
+/// taken from the preset (its setup files, its mock-reset flags and its coverage
+/// thresholds), so the gate's collection keys stay the config's own.
 fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
     let Some(name) = gate.jest_preset.clone() else {
         return;
@@ -212,7 +212,7 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
     gate.reset_mocks = gate.reset_mocks.or(inherited.reset_mocks);
     // A config read in part may write `coverageThreshold` where the reader does not see it: the
     // preset's thresholds are then not taken, and the gate stays undecided.
-    if gate.sets_coverage_threshold {
+    if gate.coverage_threshold_in.is_some() {
         gate.drops_preset_thresholds =
             gate.thresholds.is_empty() && !inherited.thresholds.is_empty();
     } else if !gate.opaque {
@@ -311,6 +311,13 @@ impl Follower<'_> {
                     let mut sub = Gate::blank(&into.source, self.tool);
                     sub.read_as_preset = self.from_preset_key;
                     read_config(self.tool, object, &mut sub);
+                    // The key is this file's. One outside the root is no place for a finding:
+                    // it stays the config's.
+                    if sub.coverage_threshold_in.is_some() {
+                        if let Some(file) = crate::relative_slash(self.root, &preset) {
+                            sub.coverage_threshold_in = Some(file);
+                        }
+                    }
                     if self.tool == GateTool::Jest && root_dir_is_dirname(object) {
                         // `__dirname` is evaluated in the preset's own file, not in the config
                         // that imports it. Outside the root it is no directory the model can
