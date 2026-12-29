@@ -45,6 +45,7 @@ const GATED = {
   spirolo: [
     'crates/spirolo/src/inputs.rs',
     'crates/spirolo/src/ledger.rs',
+    'crates/spirolo/src/lib.rs',
     'crates/spirolo/src/mcp.rs',
   ],
   'spirolo-frameworks': [

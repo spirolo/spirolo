@@ -9,11 +9,11 @@
 //! smaller than it looks. *Source gone*: a test file whose project import does not
 //! resolve — an import the model left `missing` — reported at the specifier, so a test left
 //! behind by a deleted or moved module is found before the runner errors on it. Both carry
-//! severity `warn`. A relative import the model left `unknown` — the resolver could not load
-//! the tsconfig that applies to it, typically an `extends` preset only an install provides —
-//! is a source-gone the rule could not decide, never a finding; so is a relative import
-//! into the package's build output (`../lib`, `../dist/store`), which a clean checkout lacks
-//! and the build makes before the suite runs.
+//! severity `warn`. A relative import the model left `unknown` is a source-gone the rule could
+//! not decide, never a finding: nothing is at its path, but the resolver could not load the
+//! tsconfig that applies to it, typically for an `extends` preset only an install provides. So
+//! is a relative import into the package's build output (`../lib`, `../dist/store`), which a
+//! clean checkout lacks and the build makes before the suite runs.
 
 use std::collections::BTreeSet;
 
@@ -211,8 +211,8 @@ impl OrphanTest {
         }
     }
 
-    /// A relative import the resolver failed on without looking for the file — its package's
-    /// tsconfig could not be loaded — so whether the module is gone is not known.
+    /// A relative import with nothing at its path, under a tsconfig that could not be loaded:
+    /// one of the config's `rootDirs` may hold the module, so whether it is gone is not known.
     fn undecided(&self, file: &str, import: &Import, severity: Severity, propose: bool) -> Finding {
         Finding {
             rule: self.name(),
@@ -229,9 +229,10 @@ impl OrphanTest {
                 Evidence::new("specifier", import.specifier.clone()),
             ],
             explain: format!(
-                "{file} imports {}, but the resolver could not load the tsconfig that applies \
-                 to it (see the tsconfig_unloadable diagnostic), so it never looked for the \
-                 module. Install the dependencies the config extends and run again.",
+                "{file} imports {}, and no file is at that path, but the resolver could not \
+                 load the tsconfig that applies to it (see the tsconfig_unloadable diagnostic), \
+                 whose rootDirs may place the module elsewhere. Install the dependencies the \
+                 config extends and run again.",
                 import.specifier,
             ),
             anchor: import.specifier.clone(),
@@ -250,10 +251,10 @@ fn is_build_output(import: &Import) -> bool {
     import.reason.as_deref() == Some("build_output")
 }
 
-/// Whether an import is a relative one the model left `unknown`: the resolver failed on its
-/// config, not on the specifier.
+/// Whether an import is a relative one the model left `unknown`: nothing is at the path, under
+/// a config that could not be loaded. An unknown bare specifier is no project import for sure.
 fn is_undecided(import: &Import) -> bool {
-    import.reason.as_deref() == Some("unknown")
+    import.reason.as_deref() == Some("unknown") && import.specifier.starts_with('.')
 }
 
 /// Whether an import is a project import the model left unresolved — a dead relative or a

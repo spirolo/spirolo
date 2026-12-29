@@ -280,21 +280,23 @@ test('a survivor outside the gated scope is counted and does not fail the totals
   assert.equal(status, 0);
 });
 
-test('in spirolo a survivor in the run ledger or the input readers fails the totals, one elsewhere is only counted', () => {
+test('in spirolo a survivor in the command bodies, the run ledger or the input readers fails the totals, one elsewhere is only counted', () => {
   const binary = Object.fromEntries(shardPlan('spirolo').map(({ crate, shard, shards }) => [`mutants-${crate}-${shard}-of-${shards}`, { ...finished, total_mutants: 100, caught: 90, missed: 1, unviable: 9, timeout: 0 }]));
   const { status, summary } = totals('spirolo', binary, {
     survivors: {
       'mutants-spirolo-0-of-4': { missed: ['crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching'] },
       'mutants-spirolo-1-of-4': { missed: ['crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest'] },
       'mutants-spirolo-2-of-4': { missed: ['crates/spirolo/src/lsp.rs:88:5: replace publish -> bool with true'] },
+      'mutants-spirolo-3-of-4': { missed: ['crates/spirolo/src/lib.rs:746:36: replace || with && in ratchet'] },
     },
   });
   assert.ok(summary.endsWith([
     '',
-    'Not accepted: 2 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
+    'Not accepted: 3 survivors in the gated scope are not on their crate\'s list in mutants/accepted.',
     '',
     '- spirolo: `crates/spirolo/src/inputs.rs:227:67: replace && with || in walk_matching` (missed)',
     '- spirolo: `crates/spirolo/src/ledger.rs:59:50: replace > with >= in ingest` (missed)',
+    '- spirolo: `crates/spirolo/src/lib.rs:746:36: replace || with && in ratchet` (missed)',
     '',
   ].join('\n')), summary);
   assert.equal(status, 1);

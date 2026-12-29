@@ -25,7 +25,7 @@
       }
     },
     "restrictedItems": {
-      "count": 37,
+      "count": 36,
       "by": {
         "crates/spirolo/src/baseline.rs": 3,
         "crates/spirolo/src/detect.rs": 5,
@@ -35,7 +35,7 @@
         "crates/spirolo/src/lsp.rs": 1,
         "crates/spirolo/src/mcp.rs": 1,
         "crates/spirolo/src/rc.rs": 8,
-        "crates/spirolo/src/resolution.rs": 6
+        "crates/spirolo/src/resolution.rs": 5
       }
     },
     "stringPathFields": {

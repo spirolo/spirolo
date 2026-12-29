@@ -1721,3 +1721,41 @@ fn a_reason_that_quotes_an_escape_character_does_not_print_it() {
         .unwrap_or_else(|| panic!("{lines:#?}"));
     assert!(!line.contains('\u{1b}'), "{line:?}");
 }
+
+/// `spirolo check` over a small project, with `stdout` as its standard output.
+fn check_into(name: &str, stdout: impl Into<std::process::Stdio>) -> std::process::Output {
+    std::process::Command::new(assert_cmd::cargo::cargo_bin("spirolo"))
+        .arg("check")
+        .arg(weak_and_strong(name))
+        .stdout(stdout)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_reader_that_closed_the_pipe_ends_check_cleanly() {
+    // `spirolo check | head`, once `head` has gone: the reading end is closed before the
+    // binary starts, so its first write finds a broken pipe whatever the timing.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = check_into("stdout-closed-pipe", writer);
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+/// `/dev/full` refuses every write as a full disk does. Linux has it; macOS and Windows have
+/// no such target, so the test runs on Linux only.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stdout_that_cannot_be_written_fails_check_and_says_why() {
+    let full = std::fs::File::options()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let output = check_into("stdout-full", full);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "spirolo check: cannot write to stdout: No space left on device (os error 28)\n"
+    );
+    assert_eq!(output.status.code(), Some(2));
+}

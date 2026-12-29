@@ -92,11 +92,12 @@ pub struct Import {
     pub resolved: Option<String>,
     /// Why `resolved` is empty, when it is: `external` (an installed dependency under a
     /// `node_modules`, not a module the model tables), `missing` (a relative specifier
-    /// nothing satisfies — also an `unresolved_import` diagnostic), `unknown` (a relative
-    /// specifier the resolver failed on for another reason, such as a tsconfig that cannot
-    /// be loaded — a `tsconfig_unloadable` diagnostic, once per config), `unknown_package` (a
-    /// bare specifier nothing satisfies: uninstalled or misspelled, undecidable without
-    /// the install), `builtin` (a Node builtin such as `node:fs` or `path`), `computed` (an
+    /// nothing satisfies, also an `unresolved_import` diagnostic), `unknown` (nothing
+    /// satisfies the specifier under a tsconfig that cannot be loaded, a `tsconfig_unloadable`
+    /// diagnostic once per config, whose unread part may explain it; or a relative specifier
+    /// the resolver failed on for another reason), `unknown_package` (a bare specifier nothing
+    /// satisfies: uninstalled or misspelled, undecidable without the install), `builtin` (a
+    /// Node builtin such as `node:fs` or `path`), `computed` (an
     /// `import(x)` / `require(x)` whose specifier is an expression, recorded as written), or
     /// `outside_root` (resolved to a file above the project root), or `build_output` (a
     /// relative specifier into the package's build directory, which only a build fills).
