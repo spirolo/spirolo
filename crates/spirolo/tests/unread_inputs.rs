@@ -481,6 +481,11 @@ fn a_test_that_imports_its_runner_is_read_beside_a_broken_manifest() {
         ("vite-plus", "src/add.test.ts", "vite-plus/test"),
         ("jest", "__tests__/add.js", "@jest/globals"),
         ("playwright", "e2e/add.spec.ts", "@playwright/test"),
+        (
+            "playwright-components",
+            "src/add.spec.tsx",
+            "@playwright/experimental-ct-react",
+        ),
     ] {
         let file = format!("packages/a/{file}");
         let test = format!(

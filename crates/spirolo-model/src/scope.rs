@@ -132,6 +132,15 @@ pub(crate) fn apply(
             })
         })
         .map(|module| module.path.clone())
+        // Playwright injects no global: a case of its own comes from an import, which may be
+        // one of its component-testing packages.
+        .chain(
+            model
+                .test_cases
+                .iter()
+                .filter(|case| case.framework.as_deref() == Some("playwright"))
+                .map(|case| case.file.clone()),
+        )
         .collect();
     // Explicit runner imports label their own vocabulary. Injected globals take
     // their label from the governing config, once the whole project's gates exist.
