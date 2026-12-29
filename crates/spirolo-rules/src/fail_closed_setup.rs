@@ -15,8 +15,9 @@
 //!
 //! Each invariant that is [`Invariant::Absent`] is one finding naming it and the setup file;
 //! an invariant that holds is silent. A gate the reader could not see whole (an unresolvable
-//! preset, a function export: [`Gate::opaque`], with the cause in [`Gate::unread`]) has setup files it does not know, and so does a gate that lists a setup
-//! file the reader did not read (`SetupInvariants::unopened`), so each is one
+//! preset, a function export: [`Gate::opaque`], with the cause in [`Gate::unread`]) has setup
+//! files it does not know, and so does a gate that lists a setup file the reader did not read
+//! (`SetupInvariants::unopened`), so each is one
 //! [`Outcome::CouldNotDecide`] row saying what could not be read, never four decided
 //! absences. A Jest gate whose `preset` was not followed ([`Gate::preset_unread`]) was read
 //! itself: what it shows holds, and only the invariants it does not show are undecided, in
@@ -24,9 +25,9 @@
 //! invariant the config shows after the last spread holds, and the others are undecided. The
 //! two MSW invariants are judged only when a mock server is present
 //! ([`Invariant::NotApplicable`] otherwise), so a project with no MSW is never told to
-//! configure one. A gate that collects no test file and that no other run loads
-//! as a project ([`Gate::collects_no_tests`]: a fixture app's `jest` block) protects nothing,
-//! so it is not judged at all.
+//! configure one. A gate that collects no test file and that no other run loads as a project
+//! ([`Gate::collects_no_tests`]: a fixture app's `jest` block) protects nothing, so it is not
+//! judged at all.
 //!
 //! **Shared presets.** A monorepo whose packages compose one preset declares the setup once,
 //! in the preset, and inherits it everywhere. A gate that composes a preset and lacks an
