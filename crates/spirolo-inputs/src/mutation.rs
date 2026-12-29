@@ -1,7 +1,7 @@
 //! The mutation report reader: a Stryker `mutation.json` (the mutation-testing-elements
 //! schema) in, the model's three mutation row kinds and diagnostics out.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -36,6 +36,8 @@ pub struct MutationTables {
 /// it has them, and the rest is kept. A mutant whose location is past its line, past the
 /// source, or ends before it starts is kept with one `mutation_location_out_of_range`
 /// warning naming its file key and id. Per-test data and bail are read from the rows kept.
+/// The ids `killedBy` names and no kept test carries are one `mutation_test_undefined`
+/// warning, in a report that has per-test data.
 #[must_use]
 pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -> MutationTables {
     let root: Root = match serde_json::from_slice(bytes) {
@@ -68,7 +70,9 @@ pub fn read_mutation_report(path: &str, bytes: &[u8], test_cases: &[TestCase]) -
     let per_test_data = !tests.is_empty();
     let bail = bail_of(root.config.as_ref(), &mutants);
 
-    if !per_test_data {
+    if per_test_data {
+        diagnostics.extend(undefined_killers(path, &mutants, &tests));
+    } else {
         diagnostics.push(Diagnostic {
             code: "mutation_report_no_per_test".to_owned(),
             severity: Severity::Warning,
@@ -244,6 +248,37 @@ fn location_out_of_range(path: &str, file: &str, id: &str, reasons: &[String]) -
             reasons.join("; ")
         ),
     }
+}
+
+/// The warning for the ids `killedBy` names and no test row carries, each named once, or
+/// `None` when there is no such id.
+fn undefined_killers(
+    path: &str,
+    mutants: &[Mutants],
+    tests: &[MutationTest],
+) -> Option<Diagnostic> {
+    let defined: BTreeSet<&str> = tests.iter().map(|test| test.id.as_str()).collect();
+    let undefined: BTreeSet<&str> = mutants
+        .iter()
+        .flat_map(|mutant| &mutant.killed_by)
+        .map(String::as_str)
+        .filter(|id| !defined.contains(id))
+        .collect();
+    if undefined.is_empty() {
+        return None;
+    }
+    let ids: Vec<String> = undefined.iter().map(|id| format!("`{id}`")).collect();
+    Some(Diagnostic {
+        code: "mutation_test_undefined".to_owned(),
+        severity: Severity::Warning,
+        file: Some(path.to_owned()),
+        span: None,
+        message: format!(
+            "{path}: redundant-test leaves out the test ids `killedBy` names and no readable \
+             test definition carries: {}",
+            ids.join(", ")
+        ),
+    })
 }
 
 /// ` (id `…`)` when a record that does not fit the schema still carries a string `id`, so

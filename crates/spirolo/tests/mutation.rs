@@ -264,3 +264,63 @@ fn a_mutant_location_out_of_range_is_a_note_in_the_check_view() {
         "{stdout}"
     );
 }
+
+/// A project whose one mutation report defines the tests `t0` and `t1` and holds one killed
+/// `ArithmeticOperator` mutant per entry of `killers`, each entry being its `killedBy`.
+/// Stryker writes a definition for every id it references: an id outside `t0` and `t1` is a
+/// damaged report, one whose `testFiles` lost a definition.
+fn killed_by_project(name: &str, killers: &[&[&str]]) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    let mutants: Vec<Value> = killers
+        .iter()
+        .enumerate()
+        .map(|(id, killed_by)| {
+            serde_json::json!({
+                "id": id.to_string(),
+                "mutatorName": "ArithmeticOperator",
+                "location": {"start": {"line": 1, "column": 30}, "end": {"line": 1, "column": 35}},
+                "status": "Killed",
+                "coveredBy": killed_by,
+                "killedBy": killed_by,
+            })
+        })
+        .collect();
+    let report = serde_json::json!({
+        "schemaVersion": "1.0",
+        "config": {"disableBail": true},
+        "files": {"src/add.ts": {
+            "source": "export const add = (a, b) => a + b\n",
+            "mutants": mutants,
+        }},
+        "testFiles": {"src/add.test.ts": {"tests": [
+            {"id": "t0", "name": "add adds two numbers"},
+            {"id": "t1", "name": "add handles zero"},
+        ]}},
+    });
+    write(&root, "reports/mutation/mutation.json", &report.to_string());
+    root
+}
+
+#[test]
+fn the_test_ids_a_report_does_not_define_are_one_note_in_the_check_view() {
+    let root = killed_by_project(
+        "mutation-killers-note",
+        &[&["gone-1", "t0"], &["gone-1", "gone-2"]],
+    );
+
+    let output = spirolo().arg("check").arg(&root).output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.contains("gone-1"))
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            " note   reports/mutation/mutation.json: redundant-test leaves out the test ids \
+             `killedBy` names and no readable test definition carries: `gone-1`, `gone-2`"
+        ],
+        "{stdout}"
+    );
+}
