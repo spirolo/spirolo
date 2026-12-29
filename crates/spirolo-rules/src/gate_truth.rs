@@ -26,7 +26,9 @@
 //!   not see whole (an unresolvable preset, a function export, a spread) and that declares no
 //!   thresholds the reader *did* see. Whether it gates coverage is undecided, so the row is
 //!   [`Outcome::CouldNotDecide`] — never a decided "absent" — and its explain says what could
-//!   not be read. Counted apart from findings; never fails the build.
+//!   not be read. Counted apart from findings; never fails the build. A Jest gate that was read
+//!   itself, declares no thresholds and names a `preset` the reader did not read whole
+//!   ([`Gate::preset_unread`]) is the same row, naming the preset: the preset may set them.
 //! - **mutation break zero** (`mutation-break-zero`): a Stryker gate sets `break: 0`, the
 //!   explicit "mutation score never fails the build".
 //! - **mutation break null** (`mutation-break-null`): a Stryker gate whose `break` is `null`
@@ -182,6 +184,10 @@ impl GateTruth {
                     // The reader could not see the whole config: whether it declares
                     // thresholds is undecided, never a decided "absent".
                     findings.push(self.config_unread(gate));
+                } else if !gate.preset_unread.is_empty() {
+                    // The config was read and declares none, but the Jest preset it names
+                    // was not read whole and may.
+                    findings.push(self.preset_unread(gate));
                 } else if let Some(preset) = gate.preset_chain.last() {
                     *lifted.entry(preset.as_str()).or_default() += 1;
                 } else {
@@ -314,7 +320,9 @@ impl GateTruth {
     /// A could-not-decide row at a runner gate the reader could not see whole: whether it
     /// declares coverage thresholds is unknown, and the row says what could not be read.
     fn config_unread(&self, gate: &Gate) -> Finding {
-        let unread = gate.unread.join("; ");
+        let unread = [gate.unread.as_slice(), gate.preset_unread.as_slice()]
+            .concat()
+            .join("; ");
         Finding {
             rule: self.name(),
             severity: Severity::Info,
@@ -334,6 +342,37 @@ impl GateTruth {
                  not known — this row is not a finding and never fails the build. Make the \
                  config readable by AST (an object literal, or a preset the resolver can \
                  follow) so the gate can be judged, or check the thresholds by hand."
+            ),
+            anchor: "config-unread".to_owned(),
+            test: None,
+            ordinal: 0,
+            proposal: None,
+        }
+    }
+
+    /// A could-not-decide row at a Jest gate that declares no thresholds itself and names a
+    /// preset the reader did not read whole: the preset may declare them, and the row names it.
+    fn preset_unread(&self, gate: &Gate) -> Finding {
+        let unread = gate.preset_unread.join("; ");
+        Finding {
+            rule: self.name(),
+            severity: Severity::Info,
+            outcome: Outcome::CouldNotDecide,
+            location: Location::at(gate.source.clone(), spirolo_model::Span::default()),
+            related: Vec::new(),
+            message: "a Jest preset the runner config names was not read whole, so whether it \
+                      declares coverage thresholds is undecided"
+                .to_owned(),
+            evidence: vec![
+                Evidence::new("kind", "config-unread"),
+                Evidence::new("unread", unread.clone()),
+            ],
+            explain: format!(
+                "The config declares no coverage thresholds itself and names a Jest preset the \
+                 reader did not read whole: {unread}. A preset can set `coverageThreshold`, so \
+                 the thresholds cannot be called absent: this row is not a finding and never \
+                 fails the build. Install the project's dependencies, make the preset readable \
+                 by AST (an object literal), or check the thresholds by hand."
             ),
             anchor: "config-unread".to_owned(),
             test: None,
