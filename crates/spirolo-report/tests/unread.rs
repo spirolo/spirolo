@@ -170,3 +170,29 @@ fn a_unicode_line_separator_in_an_unread_path_or_reason_stays_in_its_row() {
          Invalid Character `\\u{2028}`\n"
     );
 }
+
+#[test]
+fn the_markdown_view_keeps_a_hostile_path_and_reason_inside_their_cells() {
+    // The path holds a newline that would end the table row, and both hold an escape.
+    let mut model = hostile_model();
+    let report = spirolo_report::render_check_markdown(&model, &[]);
+    assert!(!report.contains('\u{1b}'), "raw ESC in:\n{report}");
+    let row = report.lines().find(|line| line.starts_with("| src/a"));
+    assert_eq!(
+        row,
+        Some(
+            "| src/a&#92;u{1b}&#91;2J&#92;u{9}&#92;u{a}! 0 of 9 files could not be read\
+             &#92;u{202e}.js:1 | Invalid Character &#96;&#92;u{1b}&#91;2J&#96; \
+             &#96;&#92;u{9b}31m&#96; |"
+        ),
+        "{report}"
+    );
+
+    // A file the model gives no reason for still has its row.
+    model.diagnostics.clear();
+    let report = spirolo_report::render_check_markdown(&model, &[]);
+    assert!(
+        report.contains(".js | the file could not be read |\n"),
+        "{report}"
+    );
+}

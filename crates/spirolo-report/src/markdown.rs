@@ -2,14 +2,23 @@
 
 use std::fmt::Write as _;
 
+use spirolo_model::Model;
 use spirolo_rules::{status, Finding};
 
-/// Render a job summary: measured rule status, proven findings, then collapsed info.
+use crate::terminal::escape_controls;
+
+/// Render a job summary: the files the run could not read when there are some, measured rule
+/// status, proven findings, then collapsed info.
 ///
+/// The summary prints no health grade. When files were not read and the others hold no test,
+/// it says there is none and why, as the human report does, so an empty findings table is not
+/// taken for a clean run.
 /// Findings of unproven rules stay in the info section even under a severity override.
 /// The caller supplies the same (possibly baselined) findings as the JSON surface.
-pub fn render_check_markdown(findings: &[Finding]) -> String {
-    let mut out = String::from("# Spirolo\n\n## Rule status\n\n");
+pub fn render_check_markdown(model: &Model, findings: &[Finding]) -> String {
+    let mut out = String::from("# Spirolo\n\n");
+    write_unread(&mut out, model);
+    out.push_str("## Rule status\n\n");
     let entries = &status::table().entries;
     let _ = writeln!(
         out,
@@ -58,6 +67,39 @@ pub fn render_check_markdown(findings: &[Finding]) -> String {
     }
     out.push_str("\n</details>\n");
     out
+}
+
+/// The files the run could not read, before anything the summary says about the others: why
+/// there is no grade when there is none, how many files of how many, then a table of the first
+/// ones with the line and the reason, then a count of the rest. Nothing when every file was
+/// read.
+fn write_unread(out: &mut String, model: &Model) {
+    let Some(unread) = crate::human::unread(model) else {
+        return;
+    };
+    if let Some(why) = unread.not_graded {
+        let _ = writeln!(out, "Health not graded: {why}.\n");
+    }
+    let _ = writeln!(out, "{}.\n", unread.count);
+    out.push_str("| File | Reason |\n| --- | --- |\n");
+    for (module, why) in unread.named {
+        let line = why
+            .and_then(|diagnostic| diagnostic.span)
+            .map_or_else(String::new, |span| format!(":{}", span.line));
+        let reason = why.map_or("the file could not be read", |diagnostic| {
+            diagnostic.message.as_str()
+        });
+        let _ = writeln!(
+            out,
+            "| {}{line} | {} |",
+            cell(&escape_controls(&module.path)),
+            cell(&escape_controls(reason)),
+        );
+    }
+    out.push('\n');
+    if let Some(rest) = unread.rest {
+        let _ = writeln!(out, "{rest}\n");
+    }
 }
 
 /// The most info rows the summary prints. GitHub refuses a step summary over 1 MiB, and a
