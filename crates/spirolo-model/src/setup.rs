@@ -213,6 +213,8 @@ impl SetupPath {
     /// Read one spelling of `gate`'s `setup_files`. `None` for a bare package name, which is
     /// not a file the model reads.
     ///
+    /// - A file a Jest preset lists by its own path is spelled from the root, also when that
+    ///   is `setup.js` or `.config/setup.js`.
     /// - A relative path joins the config's directory.
     /// - An absolute path is taken as is.
     /// - On a Jest gate, `<rootDir>` is the `rootDir` the config sets or, without one, the
@@ -223,6 +225,17 @@ impl SetupPath {
         let config_dir = Path::new(&gate.source)
             .parent()
             .map_or_else(|| root.to_path_buf(), |dir| root.join(dir));
+        let listed_by_preset = gate
+            .preset_setup_files
+            .iter()
+            .any(|(as_listed, _)| as_listed == spelling);
+        if listed_by_preset && !spelling.starts_with("<rootDir>") {
+            return Some(Self {
+                file: normalise(&root.join(spelling)),
+                by_path: false,
+                root_dir_outside: false,
+            });
+        }
         if spelling.starts_with('.') {
             return Some(Self {
                 file: normalise(&config_dir.join(spelling)),

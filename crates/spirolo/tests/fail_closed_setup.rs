@@ -2851,3 +2851,29 @@ fn a_package_a_preset_lists_as_setup_is_passed_over() {
         "{found:#?}"
     );
 }
+
+#[test]
+fn a_setup_file_beside_a_preset_at_the_root_is_read() {
+    // `./setup.js` is the preset's own file, wherever the preset sits: at the root, or in a
+    // directory whose name starts with a dot.
+    for dir in ["", ".config/"] {
+        let root = preset_project(
+            "fcs-preset-at-root",
+            &format!(r#"{{ "preset": "../../{dir}jest-preset.js" }}"#),
+        );
+        write(&root, &format!("{dir}jest-preset.js"), GUARDING_PRESET);
+        assert_eq!(
+            undecided_on_preset(&root),
+            (
+                format!(
+                    "setup file './setup.js' that preset '../../{dir}jest-preset.js' lists was \
+                     not read"
+                ),
+                "console-guard".to_owned(),
+            )
+        );
+        write(&root, &format!("{dir}setup.js"), THROWING_CONSOLE);
+        let found = findings(&root);
+        assert!(found.is_empty(), "{dir}: {found:#?}");
+    }
+}
