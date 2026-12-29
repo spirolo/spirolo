@@ -150,5 +150,6 @@ Contributions are accepted under the [Apache 2.0 licence](LICENSE). Dependency v
 recorded in [Cargo.lock](Cargo.lock). Third-party dependencies retain their own
 licences. Each crate declares its licence or licence-file path in its package
 manifest; see the [Cargo manifest reference](https://doc.rust-lang.org/cargo/reference/manifest.html#the-license-and-license-file-fields).
-If a pull request changes `Cargo.lock`, say so in its description: a maintainer regenerates
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before it merges.
+If a pull request changes `Cargo.lock`, say so in its description: a maintainer brings
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) up to date with
+`node scripts/public/notices.mjs write` before the next release.
