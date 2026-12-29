@@ -1105,3 +1105,1049 @@ fn a_helper_with_only_absence_or_inert_assertions_does_not_anchor() {
         ]
     );
 }
+
+// ------------------------------------------- code that throws on a missing element (#219)
+
+/// The titles flagged in a project of these files, sorted.
+fn flagged_in(name: &str, files: &[(&str, &str)]) -> Vec<String> {
+    let root = project(name);
+    for (path, contents) in files {
+        write(&root, path, contents);
+    }
+    let mut titles = flagged(&root);
+    titles.sort();
+    titles
+}
+
+/// `fireEvent.*` throws on `null` ("Unable to fire a "mouseDown" event - please provide a DOM
+/// element."), so a test that hands it an element looked up off the render fails when nothing
+/// rendered, whether it does so before the absence check or after it.
+#[test]
+fn an_element_off_the_render_handed_to_fire_event_anchors() {
+    let titles = flagged_in(
+        "aa-219-fire-event",
+        &[(
+            "src/picker.test.tsx",
+            r"import { fireEvent, render, screen } from '@testing-library/react';
+
+it('before the check', () => {
+  const { container } = render(<Picker />);
+  const input = container.querySelector('input');
+  fireEvent.mouseDown(input);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('after the check', () => {
+  const view = render(<Picker />);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  fireEvent['mouseDown'](view.container.querySelector('input')!);
+});
+
+it('of a query', () => {
+  const { queryByRole } = render(<Picker />);
+  fireEvent.click(queryByRole('button') as HTMLElement);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('of a list', () => {
+  render(<Picker />);
+  const options = screen.queryAllByRole('option');
+  fireEvent.click(options[0]);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('on the document', () => {
+  const { container } = render(<Picker />);
+  fireEvent.mouseUp(document.body);
+  fireEvent.mouseUp(container);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+",
+        )],
+    );
+    assert_eq!(titles, ["on the document"]);
+}
+
+/// Reading or calling a member of `null` throws a `TypeError`, unless `?.` guards it. Writing
+/// one is left out: the rule does not read it.
+#[test]
+fn a_member_of_an_element_off_the_render_anchors_unless_the_chain_is_optional() {
+    let titles = flagged_in(
+        "aa-219-member",
+        &[(
+            "src/picker.test.tsx",
+            r"import { render, screen } from '@testing-library/react';
+
+it('called', () => {
+  const { container } = render(<Picker />);
+  const input = container.querySelector('input');
+  input!.focus();
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('read', () => {
+  const { container } = render(<Picker />);
+  const value = container.querySelector('input').value;
+  expect(screen.queryByText('none')).toBeNull();
+});
+
+it('read by a key', () => {
+  render(<Picker />);
+  open(screen.queryByRole('button')['id']);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('read, then called if there', () => {
+  const { container } = render(<Picker />);
+  container.querySelector('input')!.focus?.();
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('optional call', () => {
+  const { container } = render(<Picker />);
+  const input = container.querySelector('input');
+  input?.focus();
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('optional all along', () => {
+  const { container } = render(<Picker />);
+  const input = container.querySelector('input');
+  input?.form.reset();
+  input?.['form'].reset();
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('in the argument of an optional call', () => {
+  const { container } = render(<Picker onReady={onReady} />);
+  const input = container.querySelector('input');
+  onReady?.(input.value);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('length of a list', () => {
+  render(<Picker />);
+  count(screen.queryAllByRole('option').length);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('member of the container', () => {
+  const { container } = render(<Picker />);
+  container.click();
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('written', () => {
+  const { container } = render(<Picker />);
+  const input = container.querySelector('input');
+  input.value = 'a';
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('read on the way to a write', () => {
+  const { container } = render(<Picker />);
+  const input = container.querySelector('input');
+  input.style.color = 'red';
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+",
+        )],
+    );
+    assert_eq!(
+        titles,
+        [
+            "in the argument of an optional call",
+            "length of a list",
+            "member of the container",
+            "optional all along",
+            "optional call",
+            "written",
+        ]
+    );
+}
+
+/// One test per title and body of `cases`, each body after a render that binds `input` to an
+/// element looked up off it and before an absence check.
+fn picker_tests(cases: &[(&str, &str)]) -> String {
+    use std::fmt::Write as _;
+    let mut source = String::from(
+        "import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';\n",
+    );
+    for (title, body) in cases {
+        write!(
+            source,
+            "it('{title}', async (ctx) => {{\n\
+             \x20 const {{ container }} = render(<Picker />);\n\
+             \x20 const input = container.querySelector('input');\n\
+             \x20 {body}\n\
+             \x20 expect(screen.queryByRole('listbox')).toBeNull();\n\
+             }});\n"
+        )
+        .unwrap();
+    }
+    source
+}
+
+/// A use anchors only when the test cannot pass without running it: not in a branch, in a loop
+/// that may not turn, behind an early exit, in a `try` that catches, or in a callback.
+#[test]
+fn a_use_that_may_not_run_does_not_anchor() {
+    let silent = [
+        "if (ready) { input.focus(); }",
+        "if (ready) { log(); } else input.focus();",
+        "ready ? input.focus() : log();",
+        "ready && input.focus();",
+        "value ??= input.value;",
+        "for (const key of keys) { input.focus(); }",
+        "for (const key in keys) { input.focus(); }",
+        "for (let i = 0; i < n; i++) input.focus();",
+        "while (busy()) { input.focus(); }",
+        "do { if (busy()) break; input.focus(); } while (busy());",
+        "switch (mode) { case 'a': input.focus(); }",
+        "again: { if (ready) break again; input.focus(); }",
+        "try { input.focus(); } catch {}",
+        "try { input.focus(); } finally { return; }",
+        "if (!input) return; input.focus();",
+        "{ if (!input) return; } input.focus();",
+        "if (!input) { ctx.skip(); } input.focus();",
+        "try { log(); } catch { return; } input.focus();",
+        "for (const key of keys) { return; } input.focus();",
+        "keys.forEach(() => { input.focus(); });",
+        "const focus = () => input.focus();",
+        "function focus() { input.focus(); }",
+        "class Focus { value = input.value; }",
+        "const { value = input.value } = props;",
+        "({ value = input.value } = props);",
+        "input || ctx.skip(); input.focus();",
+        "input ? log() : ctx.skip(); input.focus();",
+        "ctx?.skip(!input); input.focus();",
+        "ctx.skip(!input); input.focus();",
+        "ctx.skip(); input.focus();",
+        "return; input.focus();",
+    ];
+    let anchored = [
+        "if (input.value) { log(); } else { log(); }",
+        "input.value ? log() : log();",
+        "input.value && log();",
+        "for (const option of input.children) { log(option); }",
+        "for (const key in input.dataset) { log(key); }",
+        "for (let i = input.value; i < n; i++) log(i);",
+        "while (input.value) { log(); }",
+        "switch (input.value) { case 'a': log(); }",
+        "try { input.focus(); } finally { log(); }",
+        "try { log(); } catch {} finally { input.focus(); }",
+        "{ input.focus(); }",
+        "input.focus(); if (ready) return;",
+        "return input.focus();",
+        "keys.forEach((key) => { return key; }); input.focus();",
+        "if (!input) throw new Error('no input'); input.focus();",
+    ];
+    // A title is the body it holds, without the quotes and with a mark for its list.
+    let title = |mark: &str, body: &str| format!("{mark}: {}", body.replace('\'', ""));
+    let titles: Vec<(String, &str)> = silent
+        .iter()
+        .map(|body| (title("silent", body), *body))
+        .chain(anchored.iter().map(|body| (title("anchored", body), *body)))
+        .collect();
+    let cases: Vec<(&str, &str)> = titles.iter().map(|(t, b)| (t.as_str(), *b)).collect();
+    let mut expected: Vec<String> = silent.iter().map(|body| title("silent", body)).collect();
+    expected.sort();
+    assert_eq!(
+        flagged_in(
+            "aa-219-may-not-run",
+            &[("src/picker.test.tsx", &picker_tests(&cases))]
+        ),
+        expected
+    );
+}
+
+/// `act` runs its callback and throws what it throws. An async callback throws into the
+/// promise `act` returns, so it counts only when that is awaited or returned.
+#[test]
+fn a_use_inside_act_anchors() {
+    let source = picker_tests(&[
+        ("sync", "act(() => { input!.focus(); });"),
+        ("concise", "act(() => input!.focus());"),
+        ("function", "act(function () { input!.focus(); });"),
+        (
+            "async, awaited",
+            "await act(async () => { fireEvent.click(input); });",
+        ),
+        ("async, returned", "return act(async () => input!.focus());"),
+        ("of React", "React.act(() => { input!.focus(); });"),
+        (
+            "nested",
+            "await act(async () => { act(() => { input!.focus(); }); });",
+        ),
+        (
+            "looked up inside",
+            "act(() => { const button = container.querySelector('button'); button.click(); });",
+        ),
+        (
+            "after an act that returns early",
+            "act(() => { if (busy()) return; log(); }); input!.focus();",
+        ),
+        (
+            "silent: async, dropped",
+            "act(async () => { input!.focus(); });",
+        ),
+        (
+            "silent: branch in act",
+            "act(() => { if (input) { input.focus(); } });",
+        ),
+        (
+            "silent: early return in act",
+            "act(() => { if (busy()) return; input!.focus(); });",
+        ),
+        (
+            "silent: name bound inside act",
+            "act(() => { const other = container.querySelector('a'); log(other); }); other.focus();",
+        ),
+        (
+            "silent: act in a branch",
+            "if (ready) act(() => { input!.focus(); });",
+        ),
+        (
+            "silent: shadowed in act",
+            "act(() => { const input = make(); input.focus(); });",
+        ),
+        ("silent: other wrapper", "later(() => { input!.focus(); });"),
+        (
+            "silent: skip in an act dropped",
+            "act(async () => { if (!input) ctx.skip(); }); input!.focus();",
+        ),
+        (
+            "silent: skip in act",
+            "act(() => { if (!input) ctx.skip(); }); input!.focus();",
+        ),
+    ]);
+    assert_eq!(
+        flagged_in("aa-219-act", &[("src/picker.test.tsx", &source)]),
+        [
+            "silent: act in a branch",
+            "silent: async, dropped",
+            "silent: branch in act",
+            "silent: early return in act",
+            "silent: name bound inside act",
+            "silent: other wrapper",
+            "silent: shadowed in act",
+            "silent: skip in act",
+            "silent: skip in an act dropped",
+        ]
+    );
+}
+
+/// Files that make nodes by hand, or name a function of their own as the library names its.
+const OWN_NODES: [(&str, &str); 9] = [
+    (
+        "src/fixture.test.tsx",
+        r#"import { render, screen } from '@testing-library/react';
+
+it('markup of the test', () => {
+  const { container } = render(<Copy />);
+  page.innerHTML = '<pre class="code">x</pre>';
+  document.querySelector('.code')!.click();
+  container.querySelector('.code')!.click();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+"#,
+    ),
+    (
+        "src/element.test.tsx",
+        r"import { render, screen } from '@testing-library/react';
+
+function mountEditor() {
+  const editor = document.createElement('textarea');
+  document.body.append(editor);
+}
+
+it('element of the test', () => {
+  render(<Copy />);
+  mountEditor();
+  document.querySelector('textarea').focus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+    ),
+    (
+        "src/imported.test.tsx",
+        r"import { render, screen } from '@testing-library/react';
+import { mountPage } from './page';
+
+beforeEach(() => { mountPage(); });
+
+it('element of an imported helper', () => {
+  render(<Copy />);
+  document.querySelector('main').focus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+    ),
+    (
+        "src/reference.test.tsx",
+        r"import { render, screen } from '@testing-library/react';
+import { mountShell } from './page';
+
+beforeEach(mountShell);
+
+it('element of a helper two calls away', () => {
+  render(<Copy />);
+  document.querySelector('main').focus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+    ),
+    (
+        "src/unnamed.test.tsx",
+        r"import { render, screen } from '@testing-library/react';
+import mount from './unnamed';
+
+it('element of a helper with no name', () => {
+  if (ready) mount();
+  render(<Copy />);
+  document.querySelector('main').focus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+    ),
+    (
+        "src/unnamed.js",
+        "export default () => { document.body.append(document.createElement('main')); };\n",
+    ),
+    (
+        "src/window.test.tsx",
+        r"import { render, screen } from '@testing-library/react';
+
+it('element made through the window', () => {
+  window.document.body.append(window.document.createElement('main'));
+  render(<Copy />);
+  document.querySelector('main').focus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+    ),
+    (
+        "src/page.js",
+        "export function mountPage() { document.body.append(document.createElement('main')); }\n\
+         export function mountShell() { mountPage(); }\n",
+    ),
+    (
+        "src/own.test.tsx",
+        r"import { render, screen } from '@testing-library/react';
+
+const fireEvent = { click: (node) => log(node) };
+const act = (later) => queue.push(later);
+
+it('functions of the test', () => {
+  const { container } = render(<Copy />);
+  fireEvent.click(container.querySelector('a'));
+  act(() => { container.querySelector('a').click(); });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+    ),
+];
+
+/// A test's element counts only when it is missing after an empty render: one the test made,
+/// one it may have replaced, a node the document or the testing library supplies, or a lookup
+/// the reader cannot tell apart from these does not anchor.
+#[test]
+fn an_element_that_does_not_come_from_the_render_does_not_anchor() {
+    let source = picker_tests(&[
+        ("own element", "const own = makeInput(); own.focus(); fireEvent.click(own);"),
+        ("reassigned", "let el = container.querySelector('a'); el = makeInput(); el.focus();"),
+        (
+            "reassigned by destructuring",
+            "let el = container.querySelector('a'); ({ el } = makeInputs()); el.focus();",
+        ),
+        (
+            "container of the test",
+            "const { container: host } = render(<Picker />, { container: page }); host.querySelector('a').click();",
+        ),
+        (
+            "hydrated",
+            "const view = render(<Picker />, { hydrate: true }); view.container.querySelector('a').click();",
+        ),
+        (
+            "container of something else",
+            "const { container: host } = makePage(); host.querySelector('a').click();",
+        ),
+        (
+            "container in options of a name",
+            "const view = render(<Picker />, options); view.container.querySelector('a').click();",
+        ),
+        (
+            "container in options that spread",
+            "const view = render(<Picker />, { ...options }); view.container.querySelector('a').click();",
+        ),
+        ("any div", "container.querySelector('div').click();"),
+        ("any div in capitals", "container.querySelector('DIV').click();"),
+        ("any node", "container.querySelector('section > *').click();"),
+        ("a div by position", "container.querySelector('p, div:first-child').click();"),
+        ("unknown selector", "container.querySelector(selector).click();"),
+        ("unknown tag", "container.querySelector(`${tag}.wide`).click();"),
+        ("base element", "render(<Picker />).baseElement.querySelector('a').click();"),
+        ("document body", "document.querySelector('body').click();"),
+        ("document head", "log(document.querySelector('head > style[data-x]').textContent);"),
+        ("root of the document", "log(document.querySelector(':root').lang);"),
+        ("document by id", "document.querySelector('#page a').click();"),
+        ("document by its id", "document.getElementById('page').click();"),
+        ("shadowed screen", "const screen = makeScreen(); screen.queryByRole('a').click();"),
+    ]);
+    let mut files = vec![("src/picker.test.tsx", source.as_str())];
+    files.extend(OWN_NODES);
+    let titles = flagged_in("aa-219-not-off-the-render", &files);
+    let expected = [
+        "a div by position",
+        "any div",
+        "any div in capitals",
+        "any node",
+        "base element",
+        "container in options of a name",
+        "container in options that spread",
+        "container of something else",
+        "container of the test",
+        "document body",
+        "document by id",
+        "document by its id",
+        "document head",
+        "element made through the window",
+        "element of a helper two calls away",
+        "element of a helper with no name",
+        "element of an imported helper",
+        "element of the test",
+        "functions of the test",
+        "hydrated",
+        "markup of the test",
+        "own element",
+        "reassigned",
+        "reassigned by destructuring",
+        "root of the document",
+        "shadowed screen",
+        "unknown selector",
+        "unknown tag",
+    ];
+    assert_eq!(titles, expected);
+}
+
+/// A render is attached to the document, so a node of its own can be looked up there too, and
+/// a helper of the file whose whole body is a lookup stands for it.
+#[test]
+fn a_lookup_on_the_document_or_through_a_helper_of_the_file_anchors() {
+    let titles = flagged_in(
+        "aa-219-document-lookup",
+        &[(
+            "src/timeline.test.tsx",
+            r#"import { act, fireEvent, render, screen } from '@testing-library/react';
+
+const titleCell = (id: string) =>
+  document.querySelector(`[id$="-title-${id}"]`) as HTMLElement | null;
+
+function link() {
+  return screen.queryAllByRole('link')[0];
+}
+
+function cellOrNothing(id: string) {
+  if (!id) return null;
+  return document.querySelector('td.cell');
+}
+
+const laterCell = async () => document.querySelector('td.cell');
+
+const cellIn = (container: Element) => container.querySelector('td.cell');
+
+it('on the document', () => {
+  render(<Timeline />);
+  fireEvent.click(document.querySelector('.toggle')!);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('by class', () => {
+  render(<Timeline />);
+  document.getElementsByClassName('cell')[0].remove();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('by tag', () => {
+  const { container } = render(<Timeline />);
+  container.getElementsByTagName('td')[0].remove();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('through a helper', () => {
+  render(<Timeline />);
+  const cell = titleCell('a')!;
+  act(() => {
+    cell.focus();
+  });
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('through a function', () => {
+  render(<Timeline />);
+  fireEvent.click(link());
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('silent: document tag', () => {
+  render(<Timeline />);
+  document.getElementsByTagName('body')[0].click();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('silent: length', () => {
+  render(<Timeline />);
+  log(document.getElementsByClassName('cell').length);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('silent: optional', () => {
+  render(<Timeline />);
+  titleCell('a')?.focus();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('silent: a helper that does more', () => {
+  render(<Timeline />);
+  cellOrNothing('a').focus();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('silent: an async helper', () => {
+  render(<Timeline />);
+  laterCell().then(log);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('silent: a helper handed its container', () => {
+  render(<Timeline />);
+  cellIn(page).focus();
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+"#,
+        )],
+    );
+    assert_eq!(
+        titles,
+        [
+            "silent: a helper handed its container",
+            "silent: a helper that does more",
+            "silent: an async helper",
+            "silent: document tag",
+            "silent: length",
+            "silent: optional",
+        ]
+    );
+}
+
+/// A helper stands for its lookup only when its name has one body in the file.
+#[test]
+fn a_lookup_helper_whose_name_has_two_bodies_does_not_anchor() {
+    let source = String::from(
+        "const twice = () => document.querySelector('td.cell');\n\
+         let swapped = () => document.querySelector('td.cell');\n\
+         beforeAll(() => { swapped = () => makeCell(); });\n\
+         const once = () => document.querySelector('td.cell');\n",
+    ) + &picker_tests(&[
+        ("one body", "once().focus();"),
+        (
+            "silent: declared twice",
+            "const twice = () => makeCell(); twice().focus();",
+        ),
+        ("silent: assigned another", "swapped().focus();"),
+    ]);
+    assert_eq!(
+        flagged_in("aa-219-two-bodies", &[("src/timeline.test.tsx", &source)]),
+        ["silent: assigned another", "silent: declared twice"]
+    );
+}
+
+/// The helpers of the tests below, in a module of their own: `startTouch` hands the element on
+/// to a function that fires at it, the way a suite of async helpers does.
+const TOUCH_HELPERS: &str = r"import { act, fireEvent } from '@testing-library/react';
+
+export async function asyncFireEvent(node, event, options) {
+  await act(async () => {
+    fireEvent[event](node, options);
+    await delay(1);
+  });
+}
+
+export function startTouch(node, options) {
+  return asyncFireEvent(node, 'mouseDown', options);
+}
+
+export const press = (label, node) => { fireEvent.click(node); };
+
+export default function hover(node) {
+  fireEvent.mouseOver(node);
+}
+
+export function pressIfAny(node) {
+  if (node) fireEvent.click(node);
+}
+
+export function pressOther(node) {
+  node = fallback(node);
+  fireEvent.click(node);
+}
+
+export function pressAll(...nodes) {
+  fireEvent.click(nodes);
+}
+
+export async function dropped(node) {
+  asyncFireEvent(node, 'click');
+}
+
+export function describe(node) {
+  log(node);
+}
+
+export function* steps(node) {
+  fireEvent.click(node);
+}
+
+export function around(node) {
+  return around(node);
+}
+";
+
+/// A helper that hands its parameter to `fireEvent.*` throws on a missing element as the
+/// event itself does, in the test's file or in a module it imports.
+#[test]
+fn an_element_handed_to_a_helper_that_fires_at_it_anchors() {
+    let source = String::from(
+        "import hover, { startTouch, press, pressIfAny, pressOther, pressAll, dropped, describe as describeNode, around, steps } from './touch';\n\
+         import * as touch from './touch';\n\
+         import { startTouch as start } from './barrel';\n\
+         import { gone } from './nowhere';\n\
+         const pressHere = (node) => { press('a', node); };\n\
+         function own(node) { fireEvent.click(node); }\n",
+    ) + &picker_tests(&[
+        ("own", "own(input);"),
+        ("own, through another module", "pressHere(input);"),
+        ("imported", "press('a', input);"),
+        ("imported default", "hover(container.querySelector('a'));"),
+        ("awaited", "await startTouch(input);"),
+        ("of a namespace", "await touch.startTouch(input);"),
+        ("through a barrel", "await start(input);"),
+        ("inside act", "await act(async () => { await startTouch(input); });"),
+        ("returned from act", "await act(() => startTouch(input));"),
+        ("silent: not awaited", "startTouch(input);"),
+        ("silent: its promise dropped", "await dropped(input);"),
+        ("silent: fires if there is one", "pressIfAny(input);"),
+        ("silent: fires at another", "pressOther(input);"),
+        ("silent: a rest parameter", "pressAll(input);"),
+        ("silent: another argument", "press(input, screen.getAll()[0]);"),
+        ("silent: after a spread", "press(...labels, input);"),
+        ("silent: fires at nothing", "describeNode(input);"),
+        ("silent: calls itself", "await around(input);"),
+        ("silent: unresolved", "gone(input);"),
+        ("silent: a generator", "steps(input);"),
+        ("silent: optional", "press?.('a', input);"),
+        ("silent: in a branch", "if (ready) press('a', input);"),
+        ("silent: a method of the same name", "tools.press('a', input);"),
+        ("silent: no element", "press('a', makeInput());"),
+    ]);
+    let shadowing = picker_tests(&[(
+        "silent: a function of the test",
+        "const press = (label, node) => log(node); press('a', input);",
+    )]);
+    assert_eq!(
+        flagged_in(
+            "aa-219-fire-helper",
+            &[
+                ("src/picker.test.tsx", &source),
+                (
+                    "src/shadow.test.tsx",
+                    &format!("import {{ press }} from './touch';\n{shadowing}"),
+                ),
+                ("src/touch.js", TOUCH_HELPERS),
+                ("src/barrel.js", "export * from './touch';\n"),
+            ]
+        ),
+        [
+            "silent: a function of the test",
+            "silent: a generator",
+            "silent: a method of the same name",
+            "silent: a rest parameter",
+            "silent: after a spread",
+            "silent: another argument",
+            "silent: calls itself",
+            "silent: fires at another",
+            "silent: fires at nothing",
+            "silent: fires if there is one",
+            "silent: in a branch",
+            "silent: its promise dropped",
+            "silent: no element",
+            "silent: not awaited",
+            "silent: optional",
+            "silent: unresolved",
+        ]
+    );
+}
+
+/// The helpers of the test below, behind the modules that re-export them.
+const QUERY_HELPERS: &str = r"import { screen, waitFor } from '@testing-library/react';
+
+export async function openMenu() {
+  log(await screen.findByRole('menu'));
+}
+export function showMenu() {
+  screen.getByRole('menu').focus();
+}
+export const findRow = () => screen.findByRole('row');
+export const near = () => showMenu();
+export async function polled() {
+  await waitFor(() => { expect(screen.getByRole('menu')).toHaveFocus(); });
+}
+export function openIfAny() {
+  if (ready) screen.getByRole('menu');
+}
+export function later() {
+  setTimeout(() => screen.getByRole('menu'));
+}
+export function expectOpen() {
+  expect(screen.queryByRole('menu')).toBeVisible();
+}
+const hidden = () => screen.getByRole('menu');
+";
+
+/// A helper that runs a throwing query anchors when the test's file imports it from a module
+/// that only re-exports it, provided the query certainly runs and its error is not lost.
+#[test]
+fn a_throwing_query_in_a_helper_behind_a_re_export_anchors() {
+    let source = String::from(
+        "import { openMenu, renamed, passedOn, hidden, openIfAny, findRow, near, inner, later, polled, expectOpen, loop } from './index';\n\
+         import * as utils from './index';\n\
+         const openHere = async () => { await openMenu(); };\n\
+         const row = () => findRow();\n",
+    ) + &picker_tests(&[
+        ("export all", "await openMenu();"),
+        ("renamed", "renamed();"),
+        ("imported, then exported", "passedOn();"),
+        ("of a namespace", "await utils.openMenu();"),
+        ("through a helper here", "await openHere();"),
+        ("returned promise", "await findRow();"),
+        ("through another function there", "near();"),
+        ("polled", "await polled();"),
+        ("in an argument", "log(near());"),
+        ("silent: not awaited", "openMenu();"),
+        ("silent: a promise not awaited", "findRow();"),
+        ("silent: not awaited here", "openHere();"),
+        ("silent: nor there", "row();"),
+        ("silent: in a branch", "if (ready) await openMenu();"),
+        ("silent: a branch of the helper", "openIfAny();"),
+        ("silent: a callback of the helper", "later();"),
+        ("silent: an assertion of the helper", "expectOpen();"),
+        ("silent: not exported", "hidden();"),
+        ("silent: exported by nothing", "inner();"),
+        ("silent: a method of the same name", "await tools.openMenu();"),
+        ("silent: re-exports that turn in a circle", "loop();"),
+    ]);
+    assert_eq!(
+        flagged_in(
+            "aa-219-re-export",
+            &[
+                ("src/picker.test.tsx", &source),
+                (
+                    "src/hooked.test.tsx",
+                    r"import { near } from './index';
+
+describe('hooked', () => {
+  beforeEach(() => { near(); });
+  it('under a hook', () => { expect(screen.queryByRole('listbox')).toBeNull(); });
+});
+it('silent: beside the hook', () => { expect(screen.queryByRole('listbox')).toBeNull(); });
+",
+                ),
+                (
+                    "src/index.ts",
+                    "import { showMenu } from './helpers';\n\
+                     export * from './more';\n\
+                     export { showMenu as renamed } from './helpers';\n\
+                     export { showMenu as passedOn };\n\
+                     export { loop } from './index';\n"
+                ),
+                (
+                    "src/more.ts",
+                    "export * from './empty';\nexport * from './helpers';\n"
+                ),
+                (
+                    "src/empty.ts",
+                    "export const nothing = 1;\nexport * from './more';\n"
+                ),
+                ("src/helpers.ts", QUERY_HELPERS,),
+            ]
+        ),
+        [
+            "silent: a branch of the helper",
+            "silent: a callback of the helper",
+            "silent: a method of the same name",
+            "silent: a promise not awaited",
+            "silent: an assertion of the helper",
+            "silent: beside the hook",
+            "silent: exported by nothing",
+            "silent: in a branch",
+            "silent: nor there",
+            "silent: not awaited",
+            "silent: not awaited here",
+            "silent: not exported",
+            "silent: re-exports that turn in a circle",
+        ]
+    );
+}
+
+/// The document holds nodes of the page before any render, so a lookup on it in a hook counts
+/// only after a render in that hook, and none counts in a file that marks `<body>` or `<html>`,
+/// which a class or an attribute then finds.
+#[test]
+fn a_lookup_that_may_find_a_node_of_the_page_does_not_anchor() {
+    let hooked = |title: &str, hook: &str| {
+        format!(
+            "describe('{title}', () => {{\n\
+             \x20 {hook}\n\
+             \x20 it('{title}', () => {{ render(<Panel />); expect(screen.queryByRole('dialog')).toBeNull(); }});\n\
+             }});\n"
+        )
+    };
+    let hooks = String::from(
+        "import { render, screen } from '@testing-library/react';\n\
+         const app = () => document.querySelector('.app');\n",
+    ) + &hooked(
+        "render, then lookup",
+        "beforeEach(() => { render(<Panel />); document.querySelector('.app').click(); });",
+    ) + &hooked(
+        "silent: lookup before the render",
+        "beforeEach(() => { document.querySelector('.app').click(); render(<Panel />); });",
+    ) + &hooked(
+        "silent: lookup after the tests",
+        "afterAll(() => { document.querySelector('.app').remove(); });",
+    ) + &hooked(
+        "silent: lookup of a helper",
+        "beforeEach(() => { app().click(); });",
+    );
+    assert_eq!(
+        flagged_in(
+            "aa-219-page-node",
+            &[
+                ("src/hooks.test.tsx", &hooks),
+                (
+                    "src/theme.test.tsx",
+                    r"import { fireEvent, render, screen } from '@testing-library/react';
+
+it('silent: a class of the root', () => {
+  document.documentElement.classList.add('dark');
+  render(<Panel />);
+  fireEvent.click(document.querySelector('.dark'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+",
+                ),
+            ]
+        ),
+        [
+            "silent: a class of the root",
+            "silent: lookup after the tests",
+            "silent: lookup before the render",
+            "silent: lookup of a helper",
+        ]
+    );
+}
+
+/// Vue's and Svelte's `fireEvent` and Svelte's `act` are async: a missing element rejects their
+/// promise, so the event counts only when that is awaited or returned.
+#[test]
+fn an_event_of_an_async_library_anchors_only_when_awaited() {
+    let cases = [
+        ("awaited", "await fireEvent.click(input);"),
+        ("returned", "return fireEvent.click(input);"),
+        ("helper awaited", "await press(input);"),
+        ("member", "input.focus();"),
+        ("silent: dropped", "fireEvent.click(input);"),
+        ("silent: helper drops it", "await drop(input);"),
+        ("passed on, awaited", "await pass(input);"),
+        ("silent: passed on, dropped", "pass(input);"),
+        ("silent: act dropped", "act(() => { input.focus(); });"),
+    ];
+    let source = |library: &str, name: &str| {
+        let cases: Vec<(String, &str)> = cases
+            .iter()
+            .map(|(title, body)| (format!("{title} ({name})"), *body))
+            .collect();
+        let cases: Vec<(&str, &str)> = cases.iter().map(|(t, b)| (t.as_str(), *b)).collect();
+        format!(
+            "{}const press = async (node) => {{ await fireEvent.click(node); }};\n\
+             const drop = async (node) => {{ fireEvent.click(node); }};\n\
+             const pass = (node) => fireEvent.click(node);\n",
+            picker_tests(&cases).replace("'@testing-library/react'", library)
+        )
+    };
+    let vue = source("'@testing-library/vue'", "vue");
+    let svelte = source("'@testing-library/svelte'", "svelte");
+    let own = source("'./utils';\nimport Picker from './Picker.vue'", "own utils");
+    let mut expected: Vec<String> = ["vue", "svelte", "own utils"]
+        .iter()
+        .flat_map(|name| {
+            cases
+                .iter()
+                .filter(|(title, _)| title.starts_with("silent"))
+                .map(move |(title, _)| format!("{title} ({name})"))
+        })
+        .collect();
+    expected.sort();
+    assert_eq!(
+        flagged_in(
+            "aa-219-async-events",
+            &[
+                ("src/vue.test.tsx", &vue),
+                ("src/svelte.test.tsx", &svelte),
+                ("src/own.test.tsx", &own),
+            ]
+        ),
+        expected
+    );
+}
+
+/// What the test renders is no reason to doubt a lookup: a component that makes nodes, an
+/// element or props held in a name, or markup being emptied.
+#[test]
+fn a_file_that_makes_no_node_of_its_own_still_anchors() {
+    let portal = String::from("import { Portal } from './portal';\n")
+        + &picker_tests(&[
+            ("a component that makes nodes", "render(<Portal />); input.focus();"),
+            (
+                "an element of a name",
+                "const view = render(picker); view.container.querySelector('a').click();",
+            ),
+            (
+                "props that spread",
+                "const view = renderPicker({ ...props }); view.container.querySelector('a').click();",
+            ),
+        ]);
+    let emptied = picker_tests(&[(
+        "markup emptied",
+        "document.body.innerHTML = ''; input.focus();",
+    )]);
+    let image = picker_tests(&[(
+        "silent: an image of the test",
+        "document.body.append(new Image()); document.querySelector('img').click();",
+    )]);
+    assert_eq!(
+        flagged_in(
+            "aa-219-no-own-node",
+            &[
+                ("src/portal.test.tsx", &portal),
+                ("src/emptied.test.tsx", &emptied),
+                ("src/image.test.tsx", &image),
+                (
+                    "src/portal.jsx",
+                    "export function Portal() { return createPortal(null, document.createElement('main')); }\n",
+                ),
+            ]
+        ),
+        ["silent: an image of the test"]
+    );
+}

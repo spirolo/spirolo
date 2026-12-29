@@ -828,6 +828,10 @@ pub struct FlakeNames {
     /// from one that only checks absence. Code of no name, a test's callback included,
     /// records none.
     pub expects: std::collections::BTreeMap<String, std::collections::BTreeSet<Expectation>>,
+    /// The byte ranges of the calls (`it(…)`, `beforeEach(…)`) whose callback certainly fails
+    /// when the render came up empty, because it uses an element that is then missing (see
+    /// `empty_render`). Read by `absence-anchor`, which knows a test or a hook by its range.
+    pub fails_on_empty_render: Vec<(u32, u32)>,
 }
 
 impl FlakeNames {
