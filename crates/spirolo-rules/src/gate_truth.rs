@@ -21,7 +21,8 @@
 //!   preset and neither inherits nor adds thresholds lacks them because the preset does: those
 //!   are reported once at the preset (the root of the gate's chain) with the count of
 //!   inheriting configs as `packages` evidence, never once per package; a config that composes
-//!   no preset keeps its own finding.
+//!   no preset, or whose own `coverageThreshold` drops the thresholds its Jest preset sets,
+//!   keeps its own finding.
 //! - **config unread** (`config-unread`, could not decide): a runner gate the reader could
 //!   not see whole (an unresolvable preset, a function export, a spread) and that declares no
 //!   thresholds the reader *did* see. Whether it gates coverage is undecided, so the row is
@@ -188,7 +189,11 @@ impl GateTruth {
                     // The config was read and declares none, but the Jest preset it names
                     // was not read whole and may.
                     findings.push(self.preset_unread(gate));
-                } else if let Some(preset) = gate.preset_chain.last() {
+                } else if let Some(preset) = gate
+                    .preset_chain
+                    .last()
+                    .filter(|_| !gate.drops_preset_thresholds)
+                {
                     *lifted.entry(preset.as_str()).or_default() += 1;
                 } else {
                     findings.push(self.thresholds_absent(gate, severity));

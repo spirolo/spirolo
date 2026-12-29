@@ -522,6 +522,115 @@ fn a_jest_preset_read_whole_that_sets_no_threshold_is_still_a_finding() {
     assert_eq!(found[0]["file"], "package.json");
 }
 
+/// A workspace whose `packages/preset` is linked into `node_modules` as `@w/preset`, with its
+/// `jest-preset.js` as given, and one package per `(name, jest.config.js)` pair.
+#[cfg(unix)]
+fn linked_preset(name: &str, preset: &str, configs: &[(&str, &str)]) -> PathBuf {
+    let root = project(name);
+    write(
+        &root,
+        "packages/preset/package.json",
+        r#"{ "name": "@w/preset", "version": "1.0.0" }"#,
+    );
+    write(&root, "packages/preset/jest-preset.js", preset);
+    std::fs::create_dir_all(root.join("node_modules/@w")).unwrap();
+    std::os::unix::fs::symlink("../../packages/preset", root.join("node_modules/@w/preset"))
+        .unwrap();
+    for (package, config) in configs {
+        write(&root, &format!("packages/{package}/jest.config.js"), config);
+    }
+    root
+}
+
+/// A preset that sets a coverage threshold.
+#[cfg(unix)]
+const PRESET_WITH_THRESHOLD: &str =
+    "module.exports = { coverageThreshold: { global: { lines: 80 } } };\n";
+
+#[cfg(unix)]
+#[test]
+fn the_thresholds_of_a_linked_jest_preset_count_for_the_config_that_names_it() {
+    let root = linked_preset(
+        "gt-preset-linked-threshold",
+        PRESET_WITH_THRESHOLD,
+        &[("app", "module.exports = { preset: '@w/preset' };\n")],
+    );
+    let found = findings(&root);
+    assert!(found.is_empty(), "the preset sets the gate: {found:#?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_that_replaces_the_thresholds_of_its_jest_preset_is_judged_on_its_own() {
+    // Jest takes `coverageThreshold` from the config when it writes the key, never a mix of
+    // the two: `emptied` loses the preset's `global`, `app` keeps it.
+    let root = linked_preset(
+        "gt-preset-replaced-threshold",
+        PRESET_WITH_THRESHOLD,
+        &[
+            ("app", "module.exports = { preset: '@w/preset' };\n"),
+            (
+                "emptied",
+                "module.exports = { preset: '@w/preset', coverageThreshold: {} };\n",
+            ),
+            (
+                "own",
+                "module.exports = { preset: '@w/preset', \
+                 coverageThreshold: { global: { branches: 70 } } };\n",
+            ),
+        ],
+    );
+    let found = findings(&root);
+    let rows: Vec<(&str, &str)> = found
+        .iter()
+        .map(|row| (row["file"].as_str().unwrap(), kind(row)))
+        .collect();
+    assert_eq!(
+        rows,
+        [("packages/emptied/jest.config.js", "thresholds-absent")],
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn the_thresholds_of_an_installed_jest_preset_count_for_the_config_that_names_it() {
+    let root = jest_project(
+        "gt-preset-installed-threshold",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    write(
+        &root,
+        "node_modules/@acme/jest-preset/package.json",
+        r#"{ "name": "@acme/jest-preset", "version": "1.0.0" }"#,
+    );
+    write(
+        &root,
+        "node_modules/@acme/jest-preset/jest-preset.js",
+        "module.exports = { coverageThreshold: { global: { lines: 80 } } };\n",
+    );
+    let found = findings(&root);
+    assert!(found.is_empty(), "the preset sets the gate: {found:#?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_read_in_part_may_replace_the_thresholds_of_its_jest_preset() {
+    // The spread may write `coverageThreshold`, which Jest would take over the preset's.
+    let root = linked_preset(
+        "gt-preset-threshold-spread",
+        PRESET_WITH_THRESHOLD,
+        &[(
+            "app",
+            "module.exports = { ...shared, preset: '@w/preset' };\n",
+        )],
+    );
+    let found = findings(&root);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["outcome"], "could_not_decide");
+    assert_eq!(found[0]["file"], "packages/app/jest.config.js");
+    assert_eq!(unread(&found[0]), "a spread (`...`) in the config object");
+}
+
 #[test]
 fn configs_that_share_an_unread_jest_preset_are_each_undecided() {
     // The shared config declares no threshold, but the preset it names may: the gap is not
