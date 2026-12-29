@@ -151,6 +151,9 @@ fn follow_jest_preset(root: &Path, resolver: &Resolver, gate: &mut Gate) {
         name: None,
     };
     follower.follow(&import, &path, 0, &mut inherited);
+    if !inherited.collection_projects.is_empty() {
+        inherited.could_not_read("what a `projects` entry sets up is not followed");
+    }
     // Nothing is taken from a preset the reader cannot see whole (expo's
     // `withWatchPlugins({ ...require(…) })`): the gate keeps what its own config says, and
     // says that the preset may add to it.

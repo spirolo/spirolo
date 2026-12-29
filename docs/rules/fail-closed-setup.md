@@ -36,8 +36,8 @@ workspace or under `node_modules`, and is read whole: an object literal whose se
 are literal paths, `path.join(__dirname, ...)` or `require.resolve('./setup.js')`. A
 safeguard the preset sets then counts as set. When the preset does not resolve, resolves
 outside the analysed directory, is read only in part (`ts-jest` exports a `require`), is
-not a string literal, is named by an entry of `projects`, or lists by path a setup file
-that is not read, a safeguard the configuration shows itself stays decided. The others
+not a string literal, is named by an entry of `projects`, sets up its tests in `projects`
+objects of its own, or lists by path a setup file that is not read, a safeguard the configuration shows itself stays decided. The others
 give one undecided result: `unread` names the preset, and `undecided` lists the
 safeguards. A safeguard missing from an installed preset is reported at your
 configuration, not at the installed file.

@@ -2877,3 +2877,28 @@ fn a_setup_file_beside_a_preset_at_the_root_is_read() {
         assert!(found.is_empty(), "{dir}: {found:#?}");
     }
 }
+
+#[test]
+fn a_jest_preset_whose_projects_are_objects_leaves_the_gate_undecided() {
+    // Each entry sets up its own tests, and only what an entry collects is read.
+    let root = preset_project(
+        "fcs-preset-projects",
+        r#"{ "preset": "@acme/jest-preset" }"#,
+    );
+    install_preset(
+        &root,
+        "module.exports = {
+           projects: [{ restoreMocks: true, setupFiles: [require.resolve('./setup.js')] }],
+         };\n",
+        THROWING_CONSOLE,
+    );
+    assert_eq!(
+        undecided_on_preset(&root),
+        (
+            "preset '@acme/jest-preset' was not read whole: what a `projects` entry sets up is \
+             not followed"
+                .to_owned(),
+            "console-guard, restore-mocks".to_owned(),
+        )
+    );
+}
