@@ -26,7 +26,7 @@ ignore = "0.4"
 regex = "1"
 roxmltree = "0.21"
 insta = { version = "1", features = ["json"] }
-jsonc-parser = "0.34"
+jsonc-parser = "0.35"
 lsp-server = "0.10"
 oxc_allocator = "0.162"
 oxc_ast = "0.162"
